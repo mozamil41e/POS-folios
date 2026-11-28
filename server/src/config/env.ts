@@ -16,9 +16,29 @@ const schema = z.object({
   TRUST_PROXY: z.string().trim().optional(),
   MIZAN_DB_PATH: z.string().trim().optional(),
   LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
+  // MySQL / MariaDB (R3.1). The password is never trimmed: spaces may belong to it.
+  DB_HOST: z.string().trim().optional(),
+  DB_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  DB_NAME: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_]{1,64}$/, 'letters, digits and _ only, at most 64')
+    .optional(),
+  DB_USER: z.string().trim().optional(),
+  DB_PASSWORD: z.string().optional(),
 });
 
 export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** A MySQL / MariaDB server and database (R3.1). */
+export interface DatabaseConfig {
+  host: string;
+  port: number;
+  name: string;
+  user: string;
+  /** Empty when the account has none (local development only). */
+  password: string;
+}
 
 export interface AppConfig {
   /** True for NODE_ENV=production and for the compiled bundle (npm start). */
@@ -30,6 +50,13 @@ export interface AppConfig {
   trustProxy: string | undefined;
   dbPath: string | undefined;
   logLevel: LogLevel;
+  /**
+   * The MySQL / MariaDB connection (R3.1), or undefined when no DB_* variable
+   * is set. Optional everywhere for now: nothing uses it until the switch from
+   * SQLite (R3.3), which makes it required in production. Requiring it earlier
+   * would stop the live site, whose hPanel has no DB_* variables yet.
+   */
+  database: DatabaseConfig | undefined;
 }
 
 export class ConfigError extends Error {
@@ -42,6 +69,24 @@ export class ConfigError extends Error {
 
 /** The setup token guards first-run setup, which reopens on every deploy until MariaDB (R3). */
 export const MIN_SETUP_TOKEN_LENGTH = 16;
+
+const DB_REQUIRED = ['DB_HOST', 'DB_NAME', 'DB_USER'] as const;
+
+/** All or nothing: one DB_* variable set means the connection must be complete. */
+function databaseFrom(values: z.infer<typeof schema>, problems: string[]): DatabaseConfig | undefined {
+  const anySet = [values.DB_HOST, values.DB_PORT, values.DB_NAME, values.DB_USER, values.DB_PASSWORD].some(
+    (value) => value !== undefined
+  );
+  if (!anySet) return undefined;
+  const { DB_HOST: host, DB_NAME: name, DB_USER: user } = values;
+  if (!host || !name || !user) {
+    for (const key of DB_REQUIRED) {
+      if (!values[key]) problems.push(`${key}: required when any DB_* variable is set.`);
+    }
+    return undefined;
+  }
+  return { host, port: values.DB_PORT ?? 3306, name, user, password: values.DB_PASSWORD ?? '' };
+}
 
 // Empty strings count as "not set" (hPanel and .env.example leave them blank).
 function withoutBlanks(env: NodeJS.ProcessEnv): Record<string, string> {
@@ -71,6 +116,7 @@ export function loadConfig(
       problems.push(`SETUP_TOKEN: must be at least ${MIN_SETUP_TOKEN_LENGTH} characters.`);
     }
   }
+  const database = databaseFrom(values, problems);
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -81,5 +127,6 @@ export function loadConfig(
     trustProxy: values.TRUST_PROXY,
     dbPath: values.MIZAN_DB_PATH,
     logLevel: values.LOG_LEVEL ?? (values.NODE_ENV === 'test' ? 'silent' : 'info'),
+    database,
   };
 }

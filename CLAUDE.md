@@ -56,7 +56,7 @@ Kysely (D3) and TanStack Query (D4) are **proposed** and still awaiting the owne
 | Backend | Express ^5 (R2.1): `server/src/app.ts` (`createApp`), `main.ts` (entry), every route in a module under `server/src/modules/*` (R2.4, the legacy router is gone) | + API v1 envelope (R2.5), cookie sessions (R2.6) |
 | Validation | Manual `String(b.x ?? '')` checks | zod schemas in `shared/schemas` |
 | Data access | Kysely 0.29 (`server/src/db/kysely.ts`) in each module's `repository.ts`, on the better-sqlite3 connection that `src/server/db.ts` opens; table types in `server/src/db/schema.ts`; writes through `withTransaction()` (`server/src/db/transaction.ts`). `db.ts` keeps only schema creation, migrations and what the demo seed needs | Kysely on **MariaDB via mysql2** (R3) |
-| Database | SQLite file in `./data` | **MariaDB** (Hostinger; MySQL-compatible SQL only) |
+| Database | SQLite file in `./data`. R3 in progress: the MySQL / MariaDB connection exists (`server/src/db/mysql.ts`, R3.1) but nothing uses it until the switch (R3.3) | **MySQL / MariaDB** (Hostinger's database; SQL common to both engines, owner 2026-11-28) |
 | Auth | The UI sends a Bearer token held in React state; since R2.6 the server also accepts the httpOnly session cookie set at sign-in, with CSRF protection | The UI on the cookie, Bearer off (R4.3) |
 | Logging | pino JSON on stdout, one line per API request with `X-Request-Id`, credentials redacted (R2.1) | + optional Sentry |
 | Tests | Vitest: API tests with Supertest (`tests/api`, temp SQLite per file) and UI tests with Testing Library + jsdom (`tests/ui/*.test.tsx`); CI on Node 22/24 | + MariaDB integration tests, Playwright E2E |
@@ -163,6 +163,7 @@ These facts come from Hostinger's support pages. Design around them:
   - Hostinger runs Node 22, `npm install` (npm 10, devDependencies included), then `npm run build`. Entry file: `server.js`. Application type: Express.
   - If `npm install` fails, Hostinger retries with `--legacy-peer-deps`.
   - Env vars are managed in hPanel (`SETUP_TOKEN` is set). There is no `.env` file. Optional: `TRUST_PROXY` (R1.9; unset = one proxy hop in production).
+  - Database (R3.1): `DB_HOST`, `DB_PORT` (default 3306), `DB_NAME`, `DB_USER`, `DB_PASSWORD`. All of host/name/user or none. **Optional until the switch to MySQL (R3.3)**: never make them required in production before hPanel has them, or the live site stops booting.
 - Resources: 2 CPU, 3 GB RAM, NPROC 120. A single Node process serves both the SPA and the API (same origin).
 - Rate limits (R1.9, `src/server/security.ts`) live in process memory, which works because there is one process. The per-email sign-in lockout is in the DB (`login_attempts`, `server/src/modules/auth/lockout.ts`).
 - Verified live on 2026-11-24: with `TRUST_PROXY=1` (the production default) the rate limiter sees the real client IP (IPv4, or the IPv6 /56) and ignores a spoofed `X-Forwarded-For`. Hostinger's CDN (`Server: hcdn`) adds its own `content-security-policy: upgrade-insecure-requests` header next to the app's CSP.
@@ -281,6 +282,7 @@ These facts come from Hostinger's support pages. Design around them:
   - QR TLV round-trip (only if the Phase-1 tax QR is added later)
 - Integration tests run against **real MariaDB** (CI service / docker-compose): constraints, transactions, concurrency (two parallel sales), migrations `up/down/up`.
 - API tests (Supertest on `createApp()`): every route, the **permission matrix (route × role)**, error codes, idempotency.
+- Database tests (R3.1) get their own database from `createTestDatabase()` (`tests/helpers/mysql.ts`) and drop it afterwards. The helper accepts only a server on this machine and only names matching `mizan_test_…`; never bypass either check. The server comes from the `DB_*` variables (CI: a MySQL 8.4 and a MariaDB 10.11 job). Without them the connection tests are skipped locally, and CI fails.
 - In API tests, import server modules inside the test (`await import(...)`) after `createTestApp()`, never at the top of the file: a top-level import opens the database before the test sets its temporary path, and `createTestApp()` refuses that.
 - E2E (Playwright): login → sale (cash, card, split) → print → hold/resume → credit note → purchase → daily report → void voucher.
 - Coverage target: ≥ 80% on `service.ts` files and `shared/money.ts`.
@@ -346,7 +348,7 @@ These facts come from Hostinger's support pages. Design around them:
 Project lifecycle, in order, each with acceptance criteria and a phase report:
 **Understand → Audit → Stabilize → Refactor → Test → Deploy & Operate**. SaaS Transformation is a later, separate project. Don't skip a phase: no refactoring before stabilization, and no SaaS before the base architecture is sound.
 
-Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). Next: R3 (MariaDB), once the owner has reviewed the report**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
+Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). Now: R3 (move to MySQL / MariaDB; owner decisions in the roadmap §5): R3.1 done on branch `r3/connection`; R3.1, R3.2, R3.3 and R3.5 deploy together, with the R2 report branch**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
 
 ---
 

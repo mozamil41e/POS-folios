@@ -15,12 +15,43 @@ concurrency:
 
 jobs:
   verify:
-    name: lint · typecheck · test · build (Node ${{ matrix.node }})
+    name: lint · typecheck · test · build (Node ${{ matrix.node }}, ${{ matrix.db.name }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24] # versions supported by Hostinger Business
+        # R3.1: SQL must run on both engines. Production is Hostinger's database
+        # (MariaDB, version still to confirm with SELECT VERSION()); development
+        # is the owner's local MySQL.
+        db:
+          - name: MySQL 8.4
+            image: mysql:8.4
+            health: mysqladmin ping -h 127.0.0.1 --silent
+          - name: MariaDB 10.11
+            image: mariadb:10.11
+            health: healthcheck.sh --connect --innodb_initialized
+    services:
+      db:
+        image: ${{ matrix.db.image }}
+        env:
+          # A throwaway container that exists only during this job: not a secret.
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+          MARIADB_ROOT_PASSWORD: ci-only-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "${{ matrix.db.health }}"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      # The tests create and drop their own mizan_test_* databases on this server.
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: mizan_ci
+      DB_USER: root
+      DB_PASSWORD: ci-only-root-password
     steps:
       - uses: actions/checkout@v4
 
