@@ -345,7 +345,7 @@ These facts come from Hostinger's support pages. Design around them:
 Project lifecycle, in order, each with acceptance criteria and a phase report:
 **Understand → Audit → Stabilize → Refactor → Test → Deploy & Operate**. SaaS Transformation is a later, separate project. Don't skip a phase: no refactoring before stabilization, and no SaaS before the base architecture is sound.
 
-Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). R2.5d (branch `r2/openapi`) and R2.6 (branch `r2/cookie-sessions`) are not deployed yet and go out together (owner's decision). Next: the R2 phase report, then R3 (MariaDB)**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
+Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). Next: R3 (MariaDB), once the owner has reviewed the report**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
 
 ---
 
