@@ -11,7 +11,7 @@ let adminToken: string;
 const users: Record<string, { token: string; user: AuthUser }> = {};
 
 const get = (path: string, token = adminToken) => request(t.app).get(path).set(bearer(token));
-const count = (table: string) => (t.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+const count = async (table: string) => ((await t.one(`SELECT COUNT(*) AS n FROM ${table}`)) as { n: number }).n;
 
 beforeAll(async () => {
   t = await createTestApp(); // with the demo workspace
@@ -46,8 +46,8 @@ describe('lists', () => {
       expect({ path: list.path, data: res.body.data }).toEqual({ path: list.path, data: expected });
       expect(res.body.meta).toMatchObject({ page: 1 });
     }
-    expect((await get('/api/v1/products')).body.meta.total).toBe((t.db.prepare('SELECT COUNT(*) AS n FROM products WHERE active = 1').get() as { n: number }).n);
-    expect((await get('/api/v1/customers')).body.meta.total).toBe(count('customers'));
+    expect((await get('/api/v1/products')).body.meta.total).toBe(((await t.one('SELECT COUNT(*) AS n FROM products WHERE active = 1')) as { n: number }).n);
+    expect((await get('/api/v1/customers')).body.meta.total).toBe(await count('customers'));
   });
 
   it('page through more than 100 invoices (the bootstrap still stops at 100)', async () => {
@@ -62,7 +62,7 @@ describe('lists', () => {
         .send({ items: [{ product_id: stocked.body.product.id, qty: 1 }], payment_method: 'cash', invoice_subtype: '0200000' });
       expect(sale.status).toBe(201);
     }
-    const total = count('invoices');
+    const total = await count('invoices');
     expect(total).toBeGreaterThan(120);
     const pages = [];
     for (let page = 1; page <= Math.ceil(total / 50); page++) {
@@ -139,7 +139,7 @@ describe('who may read what', () => {
 
   it('gives users and roles to users.manage only, and the settings to everyone signed in', async () => {
     expect((await get('/api/v1/users')).body.data).toEqual((await getBootstrap(t.app, adminToken)).users);
-    expect((await get('/api/v1/roles')).body.meta.total).toBe(count('roles'));
+    expect((await get('/api/v1/roles')).body.meta.total).toBe(await count('roles'));
     expect((await get('/api/v1/users', users.manager.token)).status).toBe(403);
     const settings = await get('/api/v1/settings', users.cashier.token);
     expect(settings.body.data).toEqual((await getBootstrap(t.app, users.cashier.token)).settings);

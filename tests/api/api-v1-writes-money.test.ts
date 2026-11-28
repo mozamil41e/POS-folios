@@ -23,7 +23,7 @@ afterEach(() => {
 
 const post = (path: string, body: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
   request(t.app).post(path).set(bearer(adminToken)).set(headers).send(body);
-const invoices = () => (t.db.prepare('SELECT COUNT(*) AS n FROM invoices').get() as { n: number }).n;
+const invoices = async () => ((await t.one('SELECT COUNT(*) AS n FROM invoices')) as { n: number }).n;
 const SALE = () => ({ items: [{ product_id: tea, qty: 2 }], payment_method: 'cash', invoice_subtype: '0200000', discount_total: 1 });
 
 describe('purchases (v1)', () => {
@@ -67,13 +67,13 @@ describe('vouchers (v1)', () => {
 
 describe('sales (v1)', () => {
   it('requires an Idempotency-Key and saves nothing without it', async () => {
-    const before = invoices();
+    const before = await invoices();
     const res = await post('/api/v1/invoices', SALE());
     expect(res.status).toBe(400);
     expect(res.body).toEqual({
       error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'An Idempotency-Key header is required for a sale.', details: { field: 'Idempotency-Key' } },
     });
-    expect(invoices()).toBe(before);
+    expect(await invoices()).toBe(before);
   });
 
   it('sells with a key, answering with the invoice only, with the same totals as the current route', async () => {
@@ -88,12 +88,12 @@ describe('sales (v1)', () => {
 
   it('replays a retried sale, also when the retry switches between the current and v1 paths', async () => {
     const first = await post('/api/invoices', SALE(), { 'Idempotency-Key': 'switch-path-0001' });
-    const before = invoices();
+    const before = await invoices();
     const retry = await post('/api/v1/invoices', SALE(), { 'Idempotency-Key': 'switch-path-0001' });
     expect(retry.status).toBe(201);
     expect(retry.headers['idempotent-replayed']).toBe('true');
     expect(retry.body.data.id).toBe(first.body.invoice.id);
-    expect(invoices()).toBe(before);
+    expect(await invoices()).toBe(before);
   });
 
   it('confirms a saved sale even when reading it back fails (R1.5)', async () => {
@@ -101,11 +101,11 @@ describe('sales (v1)', () => {
     // import would open the database before that (the shared fallback path).
     const salesService = await import('../../server/src/modules/sales/service.ts');
     vi.spyOn(salesService.reads, 'one').mockRejectedValueOnce(new Error('read failed'));
-    const before = invoices();
+    const before = await invoices();
     const res = await post('/api/v1/invoices', SALE(), { 'Idempotency-Key': 'read-back-fail-1' });
     expect(res.status).toBe(201);
     expect(res.body.data).toEqual({ id: expect.any(Number), invoice_number: expect.stringMatching(/^INV-/) });
-    expect(invoices()).toBe(before + 1);
+    expect(await invoices()).toBe(before + 1);
   });
 
   it('issues a credit note once, in the v1 envelope', async () => {

@@ -17,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The seeded "cashier" role (src/server/db.ts): sells, holds carts, manages customers, views stock. */
+/** The seeded "cashier" role (server/src/db/migrations/002-default-data.ts): sells, holds carts, manages customers, views stock. */
 export const CASHIER_PERMISSIONS: PermissionKey[] = [
   'pos.access',
   'pos.hold',

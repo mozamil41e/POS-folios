@@ -149,19 +149,15 @@ describe('password rules and hashing (R1.9)', () => {
     // Same format and parameters the old synchronous code wrote.
     const salt = crypto.randomBytes(16).toString('hex');
     const legacyHash = `${salt}:${crypto.scryptSync('abc123', salt, 64).toString('hex')}`;
-    t.db
-      .prepare(
-        `INSERT INTO users (full_name, email, phone, password_hash, role, role_id, is_active, created_at)
-         VALUES ('Legacy', 'legacy@test.local', '', ?, 'cashier', ?, 1, ?)`
-      )
-      .run(legacyHash, cashierRoleId, new Date().toISOString());
+    (await t.run(`INSERT INTO users (full_name, email, phone, password_hash, role, role_id, is_active, created_at)
+         VALUES ('Legacy', 'legacy@test.local', '', ?, 'cashier', ?, 1, ?)`, [legacyHash, cashierRoleId, new Date().toISOString()]));
 
     const res = await login('legacy@test.local', 'abc123');
     expect(res.status).toBe(200);
   });
 
-  it('stores new passwords as salt:hash, never in clear text', () => {
-    const row = t.db.prepare("SELECT password_hash FROM users WHERE email = 'eight@test.local'").get() as {
+  it('stores new passwords as salt:hash, never in clear text', async () => {
+    const row = (await t.one("SELECT password_hash FROM users WHERE email = 'eight@test.local'")) as {
       password_hash: string;
     };
     expect(row.password_hash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);

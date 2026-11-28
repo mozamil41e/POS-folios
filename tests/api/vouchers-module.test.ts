@@ -25,7 +25,7 @@ const create = (body: Record<string, unknown>, token = adminToken) =>
     .send({ voucher_type: 'payment', payment_channel: 'cash', party_name: 'كهرباء', amount: 100, ...body });
 const voidIt = (id: number | string, reason: unknown) =>
   request(t.app).post(`/api/vouchers/${id}/void`).set(bearer(adminToken)).send({ reason });
-const count = () => (t.db.prepare('SELECT COUNT(*) AS n FROM vouchers').get() as { n: number }).n;
+const count = async () => ((await t.one('SELECT COUNT(*) AS n FROM vouchers')) as { n: number }).n;
 const tomorrow = () => riyadhDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
 describe('dates (owner decisions a + a)', () => {
@@ -51,10 +51,10 @@ describe('dates (owner decisions a + a)', () => {
 
 describe('choices, amounts and lengths', () => {
   it('refuses a misspelt type or channel instead of saving a receipt in cash', async () => {
-    const before = count();
+    const before = await count();
     expect((await create({ voucher_type: 'paymnt' })).body).toMatchObject({ code: 'VALIDATION_FAILED', field: 'voucher_type', reason: 'INVALID_CHOICE' });
     expect((await create({ payment_channel: 'cheque' })).body).toMatchObject({ field: 'payment_channel', reason: 'INVALID_CHOICE' });
-    expect(count()).toBe(before);
+    expect(await count()).toBe(before);
   });
 
   it('keeps the old defaults: receipt in cash, and a category by type', async () => {
@@ -91,7 +91,7 @@ describe('voiding', () => {
     const id = (await create({})).body.voucher.id as number;
     const [a, b] = await Promise.all([voidIt(id, 'مكرر'), voidIt(id, 'مبلغ خاطئ')]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
-    const row = t.db.prepare('SELECT status, voided_by FROM vouchers WHERE id = ?').get(id) as { status: string; voided_by: number };
+    const row = (await t.one('SELECT status, voided_by FROM vouchers WHERE id = ?', [id])) as { status: string; voided_by: number };
     expect(row.status).toBe('void');
     expect(row.voided_by).toBeGreaterThan(0);
   });

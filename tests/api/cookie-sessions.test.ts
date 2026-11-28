@@ -56,15 +56,15 @@ async function signIn(app: Express = t.app, prefix = ''): Promise<CookieSession>
   return { token, csrf: jar[`${prefix}mizan_csrf`].value, cookie: `${prefix}mizan_session=${token}` };
 }
 
-const sessionRow = (token: string) =>
-  t.db.prepare('SELECT expires_at, created_at FROM user_sessions WHERE token_hash = ?').get(hashOf(token)) as
+const sessionRow = async (token: string) =>
+  (await t.one('SELECT expires_at, created_at FROM user_sessions WHERE token_hash = ?', [hashOf(token)])) as
     | { expires_at: string; created_at: string }
     | undefined;
 
-const setSessionTimes = (token: string, expiresAt: number, createdAt?: number) => {
-  t.db.prepare('UPDATE user_sessions SET expires_at = ? WHERE token_hash = ?').run(new Date(expiresAt).toISOString(), hashOf(token));
+const setSessionTimes = async (token: string, expiresAt: number, createdAt?: number) => {
+  (await t.run('UPDATE user_sessions SET expires_at = ? WHERE token_hash = ?', [new Date(expiresAt).toISOString(), hashOf(token)]));
   if (createdAt !== undefined) {
-    t.db.prepare('UPDATE user_sessions SET created_at = ? WHERE token_hash = ?').run(new Date(createdAt).toISOString(), hashOf(token));
+    (await t.run('UPDATE user_sessions SET created_at = ? WHERE token_hash = ?', [new Date(createdAt).toISOString(), hashOf(token)]));
   }
 };
 
@@ -304,17 +304,17 @@ describe('writes from another site', () => {
 describe('session length (owner decision R2.6: 12 hours without use, 7 days at most)', () => {
   it('slides with use, at most once every 15 minutes', async () => {
     const s = await signIn();
-    const issued = sessionRow(s.token)?.expires_at;
+    const issued = (await sessionRow(s.token))?.expires_at;
     // Extended less than 15 minutes ago (just signed in): nothing is written.
     const fresh = await request(t.app).get('/api/v1/auth/me').set('Cookie', s.cookie);
     expect(fresh.headers['set-cookie']).toBeUndefined();
-    expect(sessionRow(s.token)?.expires_at).toBe(issued);
+    expect((await sessionRow(s.token))?.expires_at).toBe(issued);
 
     // Last extended 16 minutes ago: now ends 12 hours from now, cookies refreshed.
-    setSessionTimes(s.token, Date.now() + IDLE - 16 * 60 * 1000);
+    await setSessionTimes(s.token, Date.now() + IDLE - 16 * 60 * 1000);
     const used = await request(t.app).get('/api/v1/auth/me').set('Cookie', s.cookie);
     expect(used.status).toBe(200);
-    const end = Date.parse(sessionRow(s.token)?.expires_at ?? '');
+    const end = Date.parse((await sessionRow(s.token))?.expires_at ?? '');
     expect(Math.abs(end - (Date.now() + IDLE))).toBeLessThan(5000);
     const jar = setCookies(used);
     expect(jar.mizan_session.value).toBe(s.token);
@@ -322,16 +322,16 @@ describe('session length (owner decision R2.6: 12 hours without use, 7 days at m
     expect(Number(jar.mizan_session.attrs['max-age'])).toBeGreaterThan(IDLE / 1000 - 10);
 
     // A Bearer session slides too (the server side only: it has no cookie to refresh).
-    setSessionTimes(s.token, Date.now() + IDLE - 16 * 60 * 1000);
+    await setSessionTimes(s.token, Date.now() + IDLE - 16 * 60 * 1000);
     const bearer = await request(t.app).get('/api/v1/auth/me').set('Authorization', `Bearer ${s.token}`);
     expect(bearer.status).toBe(200);
     expect(bearer.headers['set-cookie']).toBeUndefined();
-    expect(Math.abs(Date.parse(sessionRow(s.token)?.expires_at ?? '') - (Date.now() + IDLE))).toBeLessThan(5000);
+    expect(Math.abs(Date.parse((await sessionRow(s.token))?.expires_at ?? '') - (Date.now() + IDLE))).toBeLessThan(5000);
   });
 
   it('ends 12 hours after the last use', async () => {
     const s = await signIn();
-    setSessionTimes(s.token, Date.now() - 1000);
+    await setSessionTimes(s.token, Date.now() - 1000);
     expect((await request(t.app).get('/api/v1/auth/me').set('Cookie', s.cookie)).status).toBe(401);
   });
 
@@ -339,13 +339,13 @@ describe('session length (owner decision R2.6: 12 hours without use, 7 days at m
     const s = await signIn();
     // Signed in 7 days minus 5 minutes ago, last used almost 12 hours ago.
     const createdAt = Date.now() - MAX + 5 * 60 * 1000;
-    setSessionTimes(s.token, Date.now() + 2 * 60 * 1000, createdAt);
+    await setSessionTimes(s.token, Date.now() + 2 * 60 * 1000, createdAt);
     const res = await request(t.app).get('/api/v1/auth/me').set('Cookie', s.cookie);
     expect(res.status).toBe(200);
-    expect(sessionRow(s.token)?.expires_at).toBe(new Date(createdAt + MAX).toISOString());
+    expect((await sessionRow(s.token))?.expires_at).toBe(new Date(createdAt + MAX).toISOString());
     expect(Number(setCookies(res).mizan_session.attrs['max-age'])).toBeLessThanOrEqual(300);
 
-    setSessionTimes(s.token, Date.now() + HOUR, Date.now() - MAX - 1000);
+    await setSessionTimes(s.token, Date.now() + HOUR, Date.now() - MAX - 1000);
     expect((await request(t.app).get('/api/v1/auth/me').set('Cookie', s.cookie)).status).toBe(401);
   });
 });

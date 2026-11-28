@@ -25,8 +25,8 @@ afterAll(() => t.cleanup());
 const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 const me = (token: string) => request(t.app).get('/api/auth/me').set(bearer(token));
 const login = (email: string, password: string) => request(t.app).post('/api/auth/login').send({ email, password });
-const sessionCount = (userId: number) =>
-  (t.db.prepare('SELECT COUNT(*) AS n FROM user_sessions WHERE user_id = ?').get(userId) as { n: number }).n;
+const sessionCount = async (userId: number) =>
+  ((await t.one('SELECT COUNT(*) AS n FROM user_sessions WHERE user_id = ?', [userId])) as { n: number }).n;
 
 describe('first-run setup input (R2.4b: same messages, plus field and reason)', () => {
   const register = (body: Record<string, unknown>) => request(t.app).post('/api/auth/register').send(body);
@@ -65,12 +65,12 @@ describe('first-run setup input (R2.4b: same messages, plus field and reason)', 
 
   it('creates the administrator with a session and a last sign-in time', async () => {
     adminToken = await registerFirstAdmin(t.app);
-    const row = t.db.prepare('SELECT id, last_login_at FROM users WHERE email = ?').get(ADMIN.email) as {
+    const row = (await t.one('SELECT id, last_login_at FROM users WHERE email = ?', [ADMIN.email])) as {
       id: number;
       last_login_at: string | null;
     };
     expect(row.last_login_at).not.toBeNull();
-    expect(sessionCount(row.id)).toBe(1);
+    expect(await sessionCount(row.id)).toBe(1);
   });
 });
 
@@ -88,7 +88,7 @@ describe('sign-in responses (R2.4b)', () => {
 
   it('refuses a deactivated account with the old message, now with ACCOUNT_DEACTIVATED', async () => {
     const { userId } = await createUserWithRole(t.app, adminToken, 'cashier', 'gone@test.local', 'gone-pass-123');
-    t.db.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(userId);
+    (await t.run('UPDATE users SET is_active = 0 WHERE id = ?', [userId]));
     const res = await login('gone@test.local', 'gone-pass-123');
     expect(res.status).toBe(403);
     expect(res.body).toEqual({
@@ -106,7 +106,7 @@ describe('sessions (R2.4b)', () => {
   it('stores only the SHA-256 of the token', async () => {
     const res = await login(ADMIN.email, ADMIN.password);
     const token = res.body.token as string;
-    const stored = t.db.prepare('SELECT token_hash FROM user_sessions WHERE token_hash IN (?, ?)').all(token, sha256(token));
+    const stored = (await t.all('SELECT token_hash FROM user_sessions WHERE token_hash IN (?, ?)', [token, sha256(token)]));
     expect(stored).toEqual([{ token_hash: sha256(token) }]);
   });
 
@@ -114,7 +114,7 @@ describe('sessions (R2.4b)', () => {
     const { token, userId } = await createUserWithRole(t.app, adminToken, 'cashier', 'expiry@test.local', 'expiry-pass-1');
     expect((await me(token)).status).toBe(200);
 
-    t.db.prepare('UPDATE user_sessions SET expires_at = ? WHERE token_hash = ?').run('2000-01-01T00:00:00.000Z', sha256(token));
+    (await t.run('UPDATE user_sessions SET expires_at = ? WHERE token_hash = ?', ['2000-01-01T00:00:00.000Z', sha256(token)]));
     expect((await me(token)).status).toBe(401);
     // Also on a module route and a legacy route.
     expect((await request(t.app).get('/api/bootstrap').set(bearer(token))).status).toBe(401);
@@ -122,9 +122,9 @@ describe('sessions (R2.4b)', () => {
       (await request(t.app).post('/api/categories').set(bearer(token)).send({ name_ar: 'تجربة' })).status
     ).toBe(401);
 
-    expect(sessionCount(userId)).toBe(1);
+    expect(await sessionCount(userId)).toBe(1);
     expect((await login('expiry@test.local', 'expiry-pass-1')).status).toBe(200);
-    expect(sessionCount(userId)).toBe(1); // the expired one is gone, the new one remains
+    expect(await sessionCount(userId)).toBe(1); // the expired one is gone, the new one remains
   });
 
   // Owner's decision for R2.6 (2026-11-28): sessions slide. Until then a
@@ -146,9 +146,9 @@ describe('sessions (R2.4b)', () => {
 
   it('rejects the token of an account deactivated directly in the database', async () => {
     const { token, userId } = await createUserWithRole(t.app, adminToken, 'cashier', 'off@test.local', 'off-pass-123');
-    t.db.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(userId);
+    (await t.run('UPDATE users SET is_active = 0 WHERE id = ?', [userId]));
     expect((await me(token)).status).toBe(401);
-    expect(sessionCount(userId)).toBe(1); // refused by the check, not by revocation
+    expect(await sessionCount(userId)).toBe(1); // refused by the check, not by revocation
   });
 
   it('signs out only the session that asked', async () => {
@@ -194,12 +194,12 @@ describe('users routes still revoke sessions through the auth module (R2.4b)', (
       is_active: false,
     });
     expect(off.status).toBe(200);
-    expect(sessionCount(a.userId)).toBe(0);
+    expect(await sessionCount(a.userId)).toBe(0);
 
     const b = await createUserWithRole(t.app, adminToken, 'cashier', 'delete@test.local', 'delete-pass-1');
     const removed = await request(t.app).delete(`/api/users/${b.userId}`).set(bearer(adminToken));
     expect(removed.status).toBe(200);
-    expect(sessionCount(b.userId)).toBe(0);
+    expect(await sessionCount(b.userId)).toBe(0);
     expect((await me(b.token)).status).toBe(401);
   });
 

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { IMPORT_COLUMNS } from '../../shared/schemas/product-import.ts';
-import { bearer, createTestApp, createUserWithRole, registerFirstAdmin, type TestApp } from '../helpers/app.ts';
+import { bearer, createTestApp, createUserWithRole, registerFirstAdmin, type TestApp, failInserts } from '../helpers/app.ts';
 
 // R2.4a: product import from CSV. Owner's decisions (a)+(a): an existing or
 // repeated SKU, or any invalid row, rejects the whole file.
@@ -13,8 +13,8 @@ const HEADER = IMPORT_COLUMNS.map((c) => c.ar).join(',');
 const csv = (...rows: string[]) => `﻿${[HEADER, ...rows].join('\r\n')}\r\n`;
 const send = (body: Record<string, unknown>, token = adminToken) =>
   request(t.app).post('/api/products/import').set(bearer(token)).send(body);
-const productCount = () => (t.db.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number }).n;
-const categoryCount = () => (t.db.prepare('SELECT COUNT(*) AS n FROM categories').get() as { n: number }).n;
+const productCount = async () => ((await t.one('SELECT COUNT(*) AS n FROM products')) as { n: number }).n;
+const categoryCount = async () => ((await t.one('SELECT COUNT(*) AS n FROM categories')) as { n: number }).n;
 
 // sku, name_ar, name_en, category, unit, cost, sell, tax, stock, alert, expiry
 const GOOD = [
@@ -40,12 +40,12 @@ describe('access (R2.4a)', () => {
 
 describe('preview (R2.4a)', () => {
   it('reports a clean file without changing anything', async () => {
-    const before = productCount();
+    const before = await productCount();
     const res = await send({ csv: csv(...GOOD), dryRun: true });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ dryRun: true, totalRows: 4, validRows: 4, rowProblems: [], fileProblems: [], imported: 0 });
     expect(res.body.newCategories).toEqual(['شاورما', 'أطباق رز', 'مشروبات']);
-    expect(productCount()).toBe(before);
+    expect(await productCount()).toBe(before);
   });
 
   it('lists every problem with its spreadsheet row and Arabic column', async () => {
@@ -70,7 +70,7 @@ describe('preview (R2.4a)', () => {
   });
 
   it('flags a SKU repeated in the file and one that already exists', async () => {
-    const existing = t.db.prepare('SELECT sku FROM products WHERE id = 1').get() as { sku: string };
+    const existing = (await t.one('SELECT sku FROM products WHERE id = 1')) as { sku: string };
     const res = await send({
       csv: csv('DUP-1,أول,,,,1,2,15,0,0,', 'DUP-1,ثان,,,,1,2,15,0,0,', `${existing.sku},موجود,,,,1,2,15,0,0,`),
       dryRun: true,
@@ -105,43 +105,35 @@ describe('preview (R2.4a)', () => {
 
 describe('import (R2.4a)', () => {
   it('rejects a file with any problem and adds nothing (decision a)', async () => {
-    const before = productCount();
+    const before = await productCount();
     const res = await send({ csv: csv(GOOD[0], 'BAD-9,صنف,,,,1,0,15,0,0,'), dryRun: false });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'IMPORT_INVALID', imported: 0 });
     expect(res.body.rowProblems[0]).toMatchObject({ row: 3, reason: 'MUST_BE_POSITIVE' });
-    expect(productCount()).toBe(before);
+    expect(await productCount()).toBe(before);
   });
 
   it('adds every row in one go, with categories and opening stock movements', async () => {
-    const beforeProducts = productCount();
-    const beforeCategories = categoryCount();
+    const beforeProducts = await productCount();
+    const beforeCategories = await categoryCount();
     const res = await send({ csv: csv(...GOOD), dryRun: false });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ imported: 4, dryRun: false });
-    expect(productCount()).toBe(beforeProducts + 4);
-    expect(categoryCount()).toBe(beforeCategories + 3);
+    expect(await productCount()).toBe(beforeProducts + 4);
+    expect(await categoryCount()).toBe(beforeCategories + 3);
 
-    const shawarma = t.db
-      .prepare("SELECT p.stock_qty, p.sell_price, p.tax_category, p.unit_ar, c.name_ar AS category FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku = 'SH-001'")
-      .get();
+    const shawarma = (await t.one("SELECT p.stock_qty, p.sell_price, p.tax_category, p.unit_ar, c.name_ar AS category FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku = 'SH-001'"));
     expect(shawarma).toEqual({ stock_qty: 40, sell_price: 12, tax_category: 'S', unit_ar: 'ساندويتش', category: 'شاورما' });
-    const water = t.db.prepare("SELECT tax_rate, tax_category, expiry_date FROM products WHERE sku = 'DR-001'").get();
+    const water = (await t.one("SELECT tax_rate, tax_category, expiry_date FROM products WHERE sku = 'DR-001'"));
     expect(water).toEqual({ tax_rate: 0, tax_category: 'Z', expiry_date: '2027-06-30' });
-    const movements = t.db
-      .prepare("SELECT COUNT(*) AS n FROM stock_movements WHERE reference_no = 'CSV-IMPORT'")
-      .get() as { n: number };
+    const movements = (await t.one("SELECT COUNT(*) AS n FROM stock_movements WHERE reference_no = 'CSV-IMPORT'")) as { n: number };
     expect(movements.n).toBe(3); // RC-001 has no opening stock
     expect(res.body.products.some((p: { sku: string }) => p.sku === 'SH-001')).toBe(true);
   });
 
-  it('keeps the ledger equal to the stock of every product', () => {
-    const mismatches = t.db
-      .prepare(
-        `SELECT p.id FROM products p LEFT JOIN stock_movements m ON m.product_id = p.id
-         GROUP BY p.id HAVING p.stock_qty != COALESCE(SUM(m.qty_delta), 0)`
-      )
-      .all();
+  it('keeps the ledger equal to the stock of every product', async () => {
+    const mismatches = (await t.all(`SELECT p.id FROM products p LEFT JOIN stock_movements m ON m.product_id = p.id
+         GROUP BY p.id, p.stock_qty HAVING p.stock_qty != COALESCE(SUM(m.qty_delta), 0)`));
     expect(mismatches).toEqual([]);
   });
 
@@ -152,12 +144,10 @@ describe('import (R2.4a)', () => {
   });
 
   it('adds nothing at all when the database fails half way (one transaction)', async () => {
-    const beforeProducts = productCount();
-    const beforeCategories = categoryCount();
-    t.db.exec(
-      `CREATE TRIGGER fail_import BEFORE INSERT ON products WHEN NEW.sku = 'ATOM-3'
-       BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;`
-    );
+    const beforeProducts = await productCount();
+    const beforeCategories = await categoryCount();
+    // Only the third row fails, after two were inserted in the same transaction.
+    const restore = await failInserts(t, 'products', "sku <> 'ATOM-3'");
     try {
       const res = await send({
         csv: csv('ATOM-1,أ,,فئة جديدة,,1,2,15,5,0,', 'ATOM-2,ب,,فئة جديدة,,1,2,15,5,0,', 'ATOM-3,ج,,فئة جديدة,,1,2,15,5,0,'),
@@ -165,10 +155,10 @@ describe('import (R2.4a)', () => {
       });
       expect(res.status).toBe(500);
     } finally {
-      t.db.exec('DROP TRIGGER fail_import');
+      await restore();
     }
-    expect(productCount()).toBe(beforeProducts);
-    expect(categoryCount()).toBe(beforeCategories);
+    expect(await productCount()).toBe(beforeProducts);
+    expect(await categoryCount()).toBe(beforeCategories);
   });
 
   it('imports 1000 rows quickly', async () => {

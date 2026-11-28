@@ -5,7 +5,8 @@ import { DEFAULT_ROLES, DEFAULT_SETTINGS } from '../../server/src/db/migrations/
 import { MIGRATIONS } from '../../server/src/db/migrations/index.ts';
 import { SQL_MODE } from '../../server/src/db/mysql.ts';
 import { TABLE_COLUMNS } from '../../server/src/db/schema.ts';
-import { createTestApp } from '../helpers/app.ts';
+import { TIMESTAMP_COLUMNS } from '../../server/src/db/timestamps.ts';
+import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
 import { createTestDatabase, testServer, type TestDatabase } from '../helpers/mysql.ts';
 
 // R3.2: the MySQL / MariaDB schema, before the app uses it (R3.3). Needs a
@@ -14,12 +15,6 @@ import { createTestDatabase, testServer, type TestDatabase } from '../helpers/my
 
 type Db = Kysely<Record<string, never>>;
 
-/** Columns that exist only in the MySQL schema until R3.3 starts writing them. */
-const ADDED_IN_R3: Record<string, string[]> = {
-  invoices: ['business_date'],
-  purchases: ['business_date'],
-  invoice_items: ['unit_cost'],
-};
 
 const OWN_TABLES = sql`TABLE_SCHEMA = DATABASE() AND TABLE_NAME NOT LIKE 'kysely%'`;
 
@@ -92,11 +87,11 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     expect(await pendingMigrations(t.kysely)).toEqual([]);
   });
 
-  it('has exactly the tables and columns the code knows, plus the R3 additions', async () => {
+  it('has exactly the tables and columns the code knows', async () => {
     const actual: Record<string, string[]> = {};
     for (const c of await columnsOf(t.kysely)) (actual[c.table] ??= []).push(c.column);
     const expected = Object.fromEntries(
-      Object.entries(TABLE_COLUMNS).map(([table, columns]) => [table, [...columns, ...(ADDED_IN_R3[table] ?? [])].sort()])
+      Object.entries(TABLE_COLUMNS).map(([table, columns]) => [table, [...columns].sort()])
     );
     expect(Object.fromEntries(Object.entries(actual).map(([table, columns]) => [table, [...columns].sort()]))).toEqual(expected);
   });
@@ -107,6 +102,10 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     expect(columns.filter((c) => /float|double|real/i.test(c.type))).toEqual([]);
     // Every time stamp is DATETIME(3); dates without a time are DATE.
     expect(columns.filter((c) => c.column.endsWith('_at') && c.type !== 'datetime(3)')).toEqual([]);
+    // R3.3: the time stamp plugin knows every DATETIME column, and only those.
+    expect([...new Set(columns.filter((c) => c.type === 'datetime(3)').map((c) => c.column))].sort()).toEqual(
+      [...TIMESTAMP_COLUMNS].sort()
+    );
     expect(columns.filter((c) => c.collation && !['utf8mb4_unicode_ci', 'utf8mb4_bin'].includes(c.collation))).toEqual([]);
 
     const typeOf = (table: string, column: string) => columns.find((c) => c.table === table && c.column === column)?.type;
@@ -171,7 +170,9 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     ]);
   });
 
-  it('starts with the same four roles and settings row that the SQLite schema creates today', async () => {
+  // R3.2 checked these rows against the SQLite schema of the time; with SQLite
+  // gone (R3.3) they are pinned to the values written in the migration.
+  it('starts with the four default roles and the neutral settings row', async () => {
     const roles = (
       await sql<{ slug: string; name_ar: string; name_en: string; description_ar: string; description_en: string; permissions_json: string; is_system: number }>`
         SELECT slug, name_ar, name_en, description_ar, description_en, permissions_json, is_system FROM roles ORDER BY id
@@ -181,18 +182,11 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     const readable = (list: Array<{ permissions_json: string }>) =>
       list.map(({ permissions_json, ...rest }) => ({ ...rest, permissions: JSON.parse(permissions_json) as unknown }));
 
-    const sqlite = await createTestApp({ demoData: false });
-    try {
-      const sqliteRoles = sqlite.db
-        .prepare('SELECT slug, name_ar, name_en, description_ar, description_en, permissions_json, is_system FROM roles ORDER BY id')
-        .all() as Array<{ permissions_json: string }>;
-      const sqliteSettings = sqlite.db.prepare('SELECT * FROM organization_settings').all();
-      expect(readable(roles)).toEqual(readable(sqliteRoles));
-      expect(settings).toEqual(sqliteSettings);
-    } finally {
-      sqlite.cleanup();
-    }
-    expect(roles.map((r) => r.slug)).toEqual(DEFAULT_ROLES.map((r) => r.slug));
+    expect(readable(roles)).toEqual(
+      DEFAULT_ROLES.map(({ permissions, ...role }) => ({ ...role, permissions }))
+    );
+    // The administrator's list is today's full list (start-up keeps it so, startup.ts).
+    expect([...DEFAULT_ROLES[0].permissions].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
     expect(settings).toEqual([DEFAULT_SETTINGS]);
   });
 

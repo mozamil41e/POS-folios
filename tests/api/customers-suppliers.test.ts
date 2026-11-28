@@ -18,8 +18,8 @@ afterAll(() => t.cleanup());
 
 const send = (method: 'post' | 'put', path: string, body: Record<string, unknown>, token = adminToken) =>
   request(t.app)[method](path).set(bearer(token)).send(body);
-const row = (table: 'customers' | 'suppliers', id: number) =>
-  t.db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Record<string, string | number>;
+const row = async (table: 'customers' | 'suppliers', id: number) =>
+  (await t.one(`SELECT * FROM ${table} WHERE id = ?`, [id])) as Record<string, string | number>;
 
 describe('customers', () => {
   let customerId: number;
@@ -33,8 +33,8 @@ describe('customers', () => {
     );
     expect(res.status).toBe(201);
     customerId = res.body.customerId;
-    expect(res.body.customers).toEqual([row('customers', customerId)]);
-    expect(row('customers', customerId)).toMatchObject({
+    expect(res.body.customers).toEqual([await row('customers', customerId)]);
+    expect(await row('customers', customerId)).toMatchObject({
       name_ar: 'شركة الأفق',
       name_en: 'شركة الأفق', // falls back to the Arabic name
       vat_number: '300000000000003',
@@ -49,11 +49,11 @@ describe('customers', () => {
   });
 
   it('keeps every field that is not sent', async () => {
-    const before = row('customers', customerId);
+    const before = await row('customers', customerId);
     const res = await send('put', `/api/customers/${customerId}`, { cr_number: '1010101010' });
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('customers');
-    expect(row('customers', customerId)).toEqual({ ...before, cr_number: '1010101010' });
+    expect(await row('customers', customerId)).toEqual({ ...before, cr_number: '1010101010' });
   });
 
   it('answers 404 with the old message and a code', async () => {
@@ -95,7 +95,7 @@ describe('suppliers', () => {
     const second = await send('post', '/api/suppliers', { name_ar: 'مورد الخضار', name_en: 'Veg Supplier' });
     supplierId = first.body.supplierId;
     expect(second.body.suppliers.map((s: { id: number }) => s.id)).toEqual([second.body.supplierId, supplierId]);
-    expect(row('suppliers', supplierId)).toMatchObject({ name_en: 'مورد اللحوم', email: 'orders@meat.example' });
+    expect(await row('suppliers', supplierId)).toMatchObject({ name_en: 'مورد اللحوم', email: 'orders@meat.example' });
   });
 
   it('checks the email before the other fields, as before', async () => {
@@ -104,9 +104,9 @@ describe('suppliers', () => {
   });
 
   it('keeps every field that is not sent, and answers 404 with a code', async () => {
-    const before = row('suppliers', supplierId);
+    const before = await row('suppliers', supplierId);
     expect((await send('put', `/api/suppliers/${supplierId}`, { phone: '0112345678' })).status).toBe(200);
-    expect(row('suppliers', supplierId)).toEqual({ ...before, phone: '0112345678' });
+    expect(await row('suppliers', supplierId)).toEqual({ ...before, phone: '0112345678' });
 
     const missing = await send('put', '/api/suppliers/99999', { name_ar: 'لا أحد' });
     expect(missing.status).toBe(404);

@@ -48,7 +48,7 @@ describe('POST /api/invoices/:id/credit-note (characterization)', () => {
   // a returned dish cannot go back to raw ingredients.
   it('issues a full credit note without putting anything back in stock', async () => {
     const before = await stockOf(t.app, adminToken, SEED.milk.id);
-    const movementsBefore = t.db.prepare('SELECT COUNT(*) AS n FROM stock_movements').get();
+    const movementsBefore = (await t.one('SELECT COUNT(*) AS n FROM stock_movements'));
     const res = await creditNoteFor(adminToken, sale.id);
     expect(res.status).toBe(201);
 
@@ -61,7 +61,7 @@ describe('POST /api/invoices/:id/credit-note (characterization)', () => {
 
     expect(cn.items).toHaveLength(1); // same lines as the sale (milk x2)
     expect(await stockOf(t.app, adminToken, SEED.milk.id)).toBe(before);
-    expect(t.db.prepare('SELECT COUNT(*) AS n FROM stock_movements').get()).toEqual(movementsBefore);
+    expect((await t.one('SELECT COUNT(*) AS n FROM stock_movements'))).toEqual(movementsBefore);
   });
 
   it('refuses a second credit note for the same invoice', async () => {

@@ -6,7 +6,6 @@ import {
   bearer,
   createTestApp,
   createUserWithRole,
-  makeTempDbPath,
   roleIdBySlug,
   type TestApp,
 } from '../helpers/app.ts';
@@ -15,11 +14,11 @@ const tsxCli = path.resolve('node_modules', 'tsx', 'dist', 'cli.mjs');
 
 describe('npm run admin:create — emergency administrator recovery', () => {
   let t: TestApp;
-  let dbPath: string;
 
+  // The script runs as its own process on this file's test database (R3.3).
   const runScript = (env: Record<string, string>) =>
     spawnSync(process.execPath, [tsxCli, 'scripts/create-admin.ts'], {
-      env: { ...process.env, MIZAN_DB_PATH: dbPath, ...env },
+      env: { ...process.env, DB_NAME: t.databaseName, ...env },
       encoding: 'utf8',
     });
 
@@ -29,13 +28,12 @@ describe('npm run admin:create — emergency administrator recovery', () => {
   let createdOutput = '';
 
   beforeAll(async () => {
-    dbPath = makeTempDbPath();
+    t = await createTestApp();
     const created = runScript({ ADMIN_EMAIL: 'owner@test.local', ADMIN_NAME: 'Owner', ADMIN_PASSWORD: 'owner-pass-1' });
     if (created.status !== 0) {
       throw new Error(`create-admin failed (${created.status}): ${created.stderr}`);
     }
     createdOutput = created.stdout;
-    t = await createTestApp({ dbPath });
   });
   afterAll(() => t.cleanup());
 

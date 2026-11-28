@@ -17,8 +17,8 @@ afterAll(() => t.cleanup());
 const VALID = { name_ar: 'مطعم الميزان', vat_number: '300000000000003' };
 const put = (body: Record<string, unknown>, token = adminToken) =>
   request(t.app).put('/api/settings').set(bearer(token)).send(body);
-const stored = () =>
-  t.db.prepare('SELECT * FROM organization_settings WHERE id = 1').get() as Record<string, string | number>;
+const stored = async () =>
+  (await t.one('SELECT * FROM organization_settings WHERE id = 1')) as Record<string, string | number>;
 
 describe('saving settings', () => {
   it('saves every field and answers with the settings', async () => {
@@ -47,21 +47,21 @@ describe('saving settings', () => {
       font_size: 'large',
       table_page_size: 20,
     });
-    expect(stored()).toMatchObject({ street_ar: 'طريق الملك فهد', postal_code: '12345', city_ar: 'الرياض' });
+    expect(await stored()).toMatchObject({ street_ar: 'طريق الملك فهد', postal_code: '12345', city_ar: 'الرياض' });
   });
 
   it('keeps every field that is not sent', async () => {
-    const before = stored();
+    const before = await stored();
     const res = await put({ table_page_size: 50 });
     expect(res.status).toBe(200);
-    expect(stored()).toEqual({ ...before, table_page_size: 50 });
+    expect(await stored()).toEqual({ ...before, table_page_size: 50 });
   });
 
   it('reads the choices as before: strings for numbers, true/false or 0/1 for auto print', async () => {
     expect((await put({ thermal_width_mm: '80', table_page_size: '10', auto_print_receipt: false })).status).toBe(200);
-    expect(stored()).toMatchObject({ thermal_width_mm: 80, table_page_size: 10, auto_print_receipt: 0 });
+    expect(await stored()).toMatchObject({ thermal_width_mm: 80, table_page_size: 10, auto_print_receipt: 0 });
     expect((await put({ auto_print_receipt: true, font_size: 'small' })).status).toBe(200);
-    expect(stored()).toMatchObject({ auto_print_receipt: 1, font_size: 'small' });
+    expect(await stored()).toMatchObject({ auto_print_receipt: 1, font_size: 'small' });
   });
 
   it('clears the public link with an empty value, and drops query and fragment', async () => {
@@ -130,9 +130,9 @@ describe('the old checks, messages and order', () => {
   });
 
   it('changes nothing when a request is refused', async () => {
-    const before = stored();
+    const before = await stored();
     await put({ name_en: 'Changed', vat_number: '123' });
-    expect(stored()).toEqual(before);
+    expect(await stored()).toEqual(before);
   });
 
   it('needs settings.manage', async () => {
@@ -181,10 +181,10 @@ describe("owner's option (a): values outside the choices are refused", () => {
     ['font_size', 'huge'],
     ['auto_print_receipt', 'yes'],
   ])('refuses %s = %s', async (field, value) => {
-    const before = stored();
+    const before = await stored();
     const res = await put({ [field]: value });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field, reason: 'INVALID_CHOICE' });
-    expect(stored()).toEqual(before);
+    expect(await stored()).toEqual(before);
   });
 });

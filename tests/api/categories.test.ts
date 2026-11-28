@@ -27,8 +27,8 @@ const api = {
 
 type Cat = { id: number; name_ar: string; name_en: string; sort_order: number; product_count: number };
 const categories = async (): Promise<Cat[]> => (await getBootstrap(t.app, adminToken)).categories;
-const productRow = (id: number) =>
-  t.db.prepare('SELECT category_id, category_ar, category_en FROM products WHERE id = ?').get(id) as {
+const productRow = async (id: number) =>
+  (await t.one('SELECT category_id, category_ar, category_en FROM products WHERE id = ?', [id])) as {
     category_id: number | null;
     category_ar: string;
     category_en: string;
@@ -43,11 +43,11 @@ afterAll(() => t.cleanup());
 
 describe('categories from existing products (R1.11c)', () => {
   it('links every product to a category created from its name', async () => {
-    expect(t.db.prepare('SELECT COUNT(*) AS n FROM products WHERE category_id IS NULL').get()).toEqual({ n: 0 });
+    expect((await t.one('SELECT COUNT(*) AS n FROM products WHERE category_id IS NULL'))).toEqual({ n: 0 });
     const list = await categories();
     expect(list.map((c) => c.sort_order)).toEqual(list.map((_, i) => i + 1));
     expect(list.reduce((sum, c) => sum + c.product_count, 0)).toBe(14);
-    const milk = productRow(SEED.milk.id);
+    const milk = await productRow(SEED.milk.id);
     expect(list.find((c) => c.id === milk.category_id)?.name_ar).toBe(milk.category_ar);
   });
 
@@ -88,17 +88,15 @@ describe('creating and renaming (R1.11c)', () => {
   });
 
   it('renames a category and every product in it', async () => {
-    const milk = productRow(SEED.milk.id);
+    const milk = await productRow(SEED.milk.id);
     const res = await api.put(`/api/categories/${milk.category_id}`, { name_ar: 'الألبان', name_en: 'Dairy' });
     expect(res.status).toBe(200);
-    const siblings = t.db
-      .prepare('SELECT DISTINCT category_ar, category_en FROM products WHERE category_id = ?')
-      .all(milk.category_id);
+    const siblings = (await t.all('SELECT DISTINCT category_ar, category_en FROM products WHERE category_id = ?', [milk.category_id]));
     expect(siblings).toEqual([{ category_ar: 'الألبان', category_en: 'Dairy' }]);
   });
 
   it('refuses renaming to another category name, and unknown ids', async () => {
-    const milk = productRow(SEED.milk.id);
+    const milk = await productRow(SEED.milk.id);
     expect((await api.put(`/api/categories/${milk.category_id}`, { name_ar: 'حلويات' })).status).toBe(409);
     expect((await api.put('/api/categories/999999', { name_ar: 'لا يوجد' })).status).toBe(404);
   });
@@ -119,7 +117,7 @@ describe('products and their category (R1.11c)', () => {
     expect(unknown.body).toMatchObject({ code: 'VALIDATION_FAILED', field: 'category_id', reason: 'NOT_FOUND' });
     const invalid = await api.post('/api/products', { sku: 'CAT-2', name_ar: 'صنف', sell_price: 5, category_id: 'abc' });
     expect(invalid.body).toMatchObject({ field: 'category_id', reason: 'INVALID_NUMBER' });
-    expect(t.db.prepare("SELECT COUNT(*) AS n FROM products WHERE sku = 'CAT-2'").get()).toEqual({ n: 0 });
+    expect((await t.one("SELECT COUNT(*) AS n FROM products WHERE sku = 'CAT-2'"))).toEqual({ n: 0 });
   });
 
   it('still accepts a category name from older clients (found or created)', async () => {
@@ -135,13 +133,13 @@ describe('products and their category (R1.11c)', () => {
     const grills = (await categories()).find((c) => c.name_ar === 'مشويات لحم')!;
     const res = await api.put(`/api/products/${SEED.rice.id}`, { category_id: grills.id });
     expect(res.status).toBe(200);
-    expect(productRow(SEED.rice.id)).toEqual({ category_id: grills.id, category_ar: 'مشويات لحم', category_en: 'Grills' });
+    expect(await productRow(SEED.rice.id)).toEqual({ category_id: grills.id, category_ar: 'مشويات لحم', category_en: 'Grills' });
   });
 
   it('keeps the category when an update does not mention it', async () => {
-    const before = productRow(SEED.water.id);
+    const before = await productRow(SEED.water.id);
     await api.put(`/api/products/${SEED.water.id}`, { sell_price: 14 });
-    expect(productRow(SEED.water.id)).toEqual(before);
+    expect(await productRow(SEED.water.id)).toEqual(before);
   });
 });
 
@@ -183,10 +181,11 @@ describe('deleting, option (a) (R1.11c)', () => {
     const product = await api.post('/api/products', { sku: 'CAT-5', name_ar: 'صنف موسمي', sell_price: 4, category_id: created.body.category.id });
     await api.del(`/api/products/${product.body.product.id}`); // soft delete: active = 0
     expect((await api.del(`/api/categories/${created.body.category.id}`)).status).toBe(200);
-    expect(productRow(product.body.product.id)).toEqual({ category_id: null, category_ar: 'موسمي', category_en: 'موسمي' });
+    expect(await productRow(product.body.product.id)).toEqual({ category_id: null, category_ar: 'موسمي', category_en: 'موسمي' });
 
-    const { initDatabase } = await import('../../src/server/db.ts');
-    initDatabase();
+    // A restart (the start-up step, R3.3) does not bring it back from the hidden product.
+    const { prepareDatabase } = await import('../../server/src/db/startup.ts');
+    await prepareDatabase();
     expect((await categories()).some((c) => c.name_ar === 'موسمي')).toBe(false);
   });
 });

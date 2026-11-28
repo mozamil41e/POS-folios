@@ -1,19 +1,29 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import request from 'supertest';
 import type { Express } from 'express';
-import type { db as DbInstance } from '../../src/server/db.ts';
+import { CompiledQuery, sql, type Kysely } from 'kysely';
+import type { Database } from '../../server/src/db/schema.ts';
+import { mysqlDateTime } from '../../server/src/db/timestamps.ts';
+import { createDatabase, dropTestDatabase, newTestDatabaseName, testServer } from './mysql.ts';
 
+/**
+ * The app under test on a MySQL / MariaDB database of its own (R3.3).
+ *
+ * `db` is the app's own query builder, on the test database. For rows a
+ * test sets up or checks directly, `one`, `all` and `run` take plain SQL
+ * with ? placeholders (ISO time stamps in the parameters are converted).
+ */
 export interface TestApp {
   app: Express;
-  db: typeof DbInstance;
-  cleanup: () => void;
+  db: Kysely<Database>;
+  databaseName: string;
+  one: <T = Record<string, unknown>>(statement: string, params?: readonly unknown[]) => Promise<T | undefined>;
+  all: <T = Record<string, unknown>>(statement: string, params?: readonly unknown[]) => Promise<T[]>;
+  run: (statement: string, params?: readonly unknown[]) => Promise<{ affectedRows: number; insertId: number }>;
+  /** Closes the pool and drops the test database. */
+  cleanup: () => Promise<void>;
 }
 
 export interface TestAppOptions {
-  /** Use this database file instead of a fresh one (its directory is removed on cleanup). */
-  dbPath?: string;
   /** Value of SETUP_TOKEN for this file. Unset by default (local-development behaviour). */
   setupToken?: string;
   /**
@@ -22,31 +32,38 @@ export interface TestAppOptions {
    */
   trustProxy?: string;
   /**
-   * Load the demo workspace (src/server/demo-data.ts) into an empty database.
-   * Default true: most tests use its fixed catalogue (SEED). Production never
-   * has it (R1.7); pass false to test a real first start.
+   * Load the demo workspace (server/src/db/seeds/demo.ts) into the empty
+   * database. Default true: most tests use its fixed catalogue (SEED).
+   * Production never has it (R1.7); pass false to test a real first start.
    */
   demoData?: boolean;
 }
 
-/** Creates an empty temporary directory and returns the path of a database file inside it. */
-export function makeTempDbPath(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mizan-test-'));
-  return path.join(dir, 'test.db');
-}
+/** One test database per test file: Vitest loads this module again for every file. */
+let fileDatabase: string | undefined;
 
 /**
  * Builds the real app (createApp in server/src/app.ts, the same code the server
- * runs) against a temporary SQLite database, plus the demo workspace unless
- * `demoData: false`. Call it once per test file in beforeAll: Vitest isolates
- * modules per file, so every file gets its own DB. The database module is
- * cached per file, so a second call in the same file reuses the first DB.
- * Environment variables are set explicitly because a worker process may be
- * reused by another test file; createApp() validates them like the server does.
+ * runs) on a new MySQL / MariaDB database: migrated as production is, plus the
+ * demo workspace unless `demoData: false`. Call it once per test file in
+ * beforeAll and `await t.cleanup()` in afterAll. A second call in the same
+ * file returns the same database (the app's database module is loaded once).
+ * The server comes from the DB_* variables; only a server on this machine and
+ * only mizan_test_* databases are ever used (tests/helpers/mysql.ts).
  */
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
-  const dbPath = options.dbPath ?? makeTempDbPath();
-  process.env.MIZAN_DB_PATH = dbPath;
+  const server = testServer();
+  if (!server) {
+    throw new Error(
+      'API tests need a MySQL / MariaDB server: set DB_HOST, DB_NAME, DB_USER and DB_PASSWORD (see .env.example).'
+    );
+  }
+  if (!fileDatabase) {
+    fileDatabase = newTestDatabaseName();
+    await createDatabase(server, fileDatabase);
+  }
+  const databaseName = fileDatabase;
+  process.env.DB_NAME = databaseName;
   if (options.setupToken) {
     process.env.SETUP_TOKEN = options.setupToken;
   } else {
@@ -57,32 +74,72 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   } else {
     delete process.env.TRUST_PROXY;
   }
-  const { createApp } = await import('../../server/src/app.ts');
-  const { db } = await import('../../src/server/db.ts');
-  // A top-level import of a server module in a test file opens the database
-  // before this function sets its path, on the shared fallback file: files
-  // would then silently share one database. Fail loudly instead (R2.5c).
-  if (path.resolve(db.name) !== path.resolve(dbPath)) {
+
+  const { kysely, closeDatabase } = await import('../../server/src/db/kysely.ts');
+  // A top-level import of a server module opens the pool before DB_NAME is set
+  // here (kysely.ts then refuses anything but mizan_test_*, or picks another
+  // file's database). Fail loudly instead of sharing data between files.
+  const { rows } = await sql<{ name: string | null }>`SELECT DATABASE() AS name`.execute(kysely);
+  if (rows[0]?.name !== databaseName) {
     throw new Error(
-      `The database was opened at ${db.name} before createTestApp() set ${dbPath}. ` +
+      `The database was opened on ${rows[0]?.name ?? 'nothing'} before createTestApp() chose ${databaseName}. ` +
         'Import server modules inside the test (await import(...)) after createTestApp().'
     );
   }
+  const { migrateToLatest } = await import('../../server/src/db/migrate.ts');
+  await migrateToLatest(kysely);
+  const { prepareDatabase } = await import('../../server/src/db/startup.ts');
+  await prepareDatabase();
+
+  const { createApp } = await import('../../server/src/app.ts');
   const { app } = createApp();
   if (options.demoData !== false) {
     // Skipped automatically when the database already holds business data.
-    const { seedDemoData } = await import('../../src/server/demo-data.ts');
-    seedDemoData();
+    const { seedDemoData } = await import('../../server/src/db/seeds/demo.ts');
+    await seedDemoData(kysely);
   }
+
+  const query = (statement: string, params: readonly unknown[] = []) =>
+    kysely.executeQuery(CompiledQuery.raw(statement, params.map(mysqlDateTime)));
+
   return {
     app,
-    db,
-    cleanup: () => {
-      db.close();
+    db: kysely,
+    databaseName,
+    one: async <T,>(statement: string, params?: readonly unknown[]) => (await query(statement, params)).rows[0] as T | undefined,
+    all: async <T,>(statement: string, params?: readonly unknown[]) => (await query(statement, params)).rows as T[],
+    run: async (statement: string, params?: readonly unknown[]) => {
+      const result = await query(statement, params);
+      return { affectedRows: Number(result.numAffectedRows ?? 0), insertId: Number(result.insertId ?? 0) };
+    },
+    cleanup: async () => {
       delete process.env.SETUP_TOKEN;
       delete process.env.TRUST_PROXY;
-      fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+      await closeDatabase();
+      await dropTestDatabase(server, databaseName);
+      fileDatabase = undefined;
     },
+  };
+}
+
+/**
+ * Makes the database refuse new rows in `table` until the returned function
+ * undoes it: the database failing in the middle of a request (R3.3). With
+ * `allowed`, only rows outside that SQL condition are refused (a CHECK the
+ * existing rows already meet); without it, every insert fails on a new
+ * NOT NULL column without a default (strict mode). SQLite tests used
+ * triggers; on MySQL those need the SUPER privilege when binary logging is on.
+ */
+export async function failInserts(t: TestApp, table: string, allowed?: string): Promise<() => Promise<void>> {
+  if (allowed) {
+    await t.run(`ALTER TABLE ${table} ADD CONSTRAINT test_fail_${table} CHECK (${allowed})`);
+    return async () => {
+      await t.run(`ALTER TABLE ${table} DROP CONSTRAINT test_fail_${table}`);
+    };
+  }
+  await t.run(`ALTER TABLE ${table} ADD COLUMN test_fail_marker INT NOT NULL`);
+  return async () => {
+    await t.run(`ALTER TABLE ${table} DROP COLUMN test_fail_marker`);
   };
 }
 
@@ -144,7 +201,7 @@ export async function stockOf(app: Express, token: string, productId: number): P
 }
 
 /**
- * Seeded catalogue used by the tests (see seedProducts in src/server/db.ts):
+ * Seeded catalogue used by the tests (see SEED_PRODUCTS in server/src/db/seeds/demo.ts):
  * prices are VAT-exclusive, tax rate 15%.
  */
 export const SEED = {

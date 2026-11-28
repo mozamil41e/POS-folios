@@ -43,13 +43,13 @@ describe('products & inventory movements', () => {
   // DB-11 fixed in R1.10 (owner's option a): an adjustment below zero is refused,
   // so the ledger can never disagree with the balance.
   it('refuses an adjustment larger than the stock and changes nothing', async () => {
-    const before = t.db.prepare('SELECT COUNT(*) AS n FROM stock_movements').get() as { n: number };
+    const before = (await t.one('SELECT COUNT(*) AS n FROM stock_movements')) as { n: number };
     const res = await move({ product_id: SEED.coffee.id, type: 'adjustment', qty: -100, notes: 'wastage' });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'INSUFFICIENT_STOCK', available: SEED.coffee.stock });
-    const coffee = t.db.prepare('SELECT stock_qty FROM products WHERE id = ?').get(SEED.coffee.id) as { stock_qty: number };
+    const coffee = (await t.one('SELECT stock_qty FROM products WHERE id = ?', [SEED.coffee.id])) as { stock_qty: number };
     expect(coffee.stock_qty).toBe(SEED.coffee.stock);
-    expect(t.db.prepare('SELECT COUNT(*) AS n FROM stock_movements').get()).toEqual(before);
+    expect((await t.one('SELECT COUNT(*) AS n FROM stock_movements'))).toEqual(before);
   });
 
   it('allows an adjustment down to exactly zero', async () => {
@@ -64,7 +64,7 @@ describe('products & inventory movements', () => {
     const res = await request(t.app).delete(`/api/products/${id}`).set(bearer(adminToken));
     expect(res.status).toBe(200);
     expect(res.body.products.some((p: { id: number }) => p.id === id)).toBe(false);
-    const row = t.db.prepare('SELECT active FROM products WHERE id = ?').get(id) as { active: number };
+    const row = (await t.one('SELECT active FROM products WHERE id = ?', [id])) as { active: number };
     expect(row.active).toBe(0);
   });
 });

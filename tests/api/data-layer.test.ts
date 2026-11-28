@@ -2,15 +2,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { bearer, createTestApp, getBootstrap, registerFirstAdmin, type TestApp } from '../helpers/app.ts';
 
-// R2.3: Kysely over the shared SQLite connection, withTransaction and its guards.
+// R2.3, on MySQL / MariaDB since R3.3: Kysely, withTransaction, and what makes
+// concurrent requests safe now that each transaction has its own connection.
+// (The table types are checked against the migrated schema in mysql-schema.test.ts;
+// the SQLite guards SERVER_BUSY and "no nesting" went with the single connection.)
 let t: TestApp;
 let adminToken: string;
 let kysely: typeof import('../../server/src/db/kysely.ts').kysely;
 let tx: typeof import('../../server/src/db/transaction.ts');
-let TABLE_COLUMNS: typeof import('../../server/src/db/schema.ts').TABLE_COLUMNS;
 
-const categoryCount = (name: string) =>
-  (t.db.prepare('SELECT COUNT(*) AS n FROM categories WHERE name_ar = ?').get(name) as { n: number }).n;
+const categoryCount = async (name: string) =>
+  ((await t.one<{ n: number }>('SELECT COUNT(*) AS n FROM categories WHERE name_ar = ?', [name])) ?? { n: 0 }).n;
 
 const newCategory = (name: string) => ({
   name_ar: name,
@@ -26,22 +28,10 @@ beforeAll(async () => {
   adminToken = await registerFirstAdmin(t.app);
   ({ kysely } = await import('../../server/src/db/kysely.ts'));
   tx = await import('../../server/src/db/transaction.ts');
-  ({ TABLE_COLUMNS } = await import('../../server/src/db/schema.ts'));
 });
 afterAll(() => t.cleanup());
 
 describe('table types (R2.3)', () => {
-  it('match the real database: same tables, same columns in the same order', () => {
-    const tables = (
-      t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as Array<{ name: string }>
-    ).map((r) => r.name);
-    expect(Object.keys(TABLE_COLUMNS).sort()).toEqual(tables);
-    for (const table of tables) {
-      const columns = (t.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name);
-      expect({ table, columns }).toEqual({ table, columns: [...TABLE_COLUMNS[table as keyof typeof TABLE_COLUMNS]] });
-    }
-  });
-
   it('let the type checker refuse unknown columns', () => {
     // Never executed: `npm run typecheck` fails if this line stops being an error.
     const typeOnly = () =>
@@ -51,23 +41,32 @@ describe('table types (R2.3)', () => {
   });
 });
 
-describe('Kysely on the shared connection (R2.3)', () => {
-  it('reads the same rows as the existing queries', async () => {
-    const legacy = t.db.prepare('SELECT * FROM products ORDER BY id').all();
-    const typed = await kysely.selectFrom('products').selectAll().orderBy('id').execute();
-    expect(typed).toEqual(legacy);
+describe('Kysely and the routes (R2.3)', () => {
+  it('reads the demo catalogue the API serves', async () => {
+    const typed = await kysely.selectFrom('products').select(['id', 'sku', 'stock_qty', 'sell_price']).orderBy('id').execute();
     expect(typed.length).toBe(14);
+    expect(typed[0]).toEqual({ id: 1, sku: '6281007001014', stock_qty: 64, sell_price: 11.74 });
   });
 
-  it('sees writes from the legacy routes, and the routes see its writes', async () => {
-    const created = await request(t.app).post('/api/categories').set(bearer(adminToken)).send({ name_ar: 'من المسار القديم' });
+  it('sees what the routes write, and the routes see what it writes', async () => {
+    const created = await request(t.app).post('/api/categories').set(bearer(adminToken)).send({ name_ar: 'من المسار' });
     expect(created.status).toBe(201);
-    const row = await kysely.selectFrom('categories').select(['id', 'name_ar']).where('name_ar', '=', 'من المسار القديم').executeTakeFirst();
+    const row = await kysely.selectFrom('categories').select(['id', 'name_ar']).where('name_ar', '=', 'من المسار').executeTakeFirst();
     expect(row?.id).toBe(created.body.category.id);
 
     await kysely.insertInto('categories').values(newCategory('من Kysely')).execute();
     const body = await getBootstrap(t.app, adminToken);
     expect(body.categories.some((c: { name_ar: string }) => c.name_ar === 'من Kysely')).toBe(true);
+  });
+
+  it('keeps time stamps as the ISO strings the API always returned (R3.3)', async () => {
+    const at = '2026-11-28T12:34:56.789Z';
+    await kysely.insertInto('categories').values({ ...newCategory('وقت ISO'), created_at: at, updated_at: at }).execute();
+    const row = await kysely.selectFrom('categories').select(['created_at']).where('name_ar', '=', 'وقت ISO').executeTakeFirst();
+    expect(row?.created_at).toBe(at);
+    // Comparisons with an ISO string work the same way.
+    const later = await kysely.selectFrom('categories').select('id').where('name_ar', '=', 'وقت ISO').where('created_at', '<', '2026-11-28T12:34:57.000Z').execute();
+    expect(later).toHaveLength(1);
   });
 });
 
@@ -79,7 +78,7 @@ describe('withTransaction (R2.3)', () => {
       return 'done';
     });
     expect(result).toBe('done');
-    expect(categoryCount('معاملة 1') + categoryCount('معاملة 2')).toBe(2);
+    expect((await categoryCount('معاملة 1')) + (await categoryCount('معاملة 2'))).toBe(2);
   });
 
   it('rolls everything back when the body throws', async () => {
@@ -89,48 +88,44 @@ describe('withTransaction (R2.3)', () => {
         throw new Error('business rule failed');
       })
     ).rejects.toThrow('business rule failed');
-    expect(categoryCount('لن تُحفظ')).toBe(0);
-    expect(tx.isTransactionOpen()).toBe(false);
+    expect(await categoryCount('لن تُحفظ')).toBe(0);
   });
 
-  it('refuses nesting (pass trx down instead)', async () => {
-    await expect(
-      tx.withTransaction(async () => {
-        await tx.withTransaction(async () => undefined);
-      })
-    ).rejects.toThrow(/already running/);
-    expect(tx.isTransactionOpen()).toBe(false);
-  });
-});
-
-describe('guards against breaking the rule (R2.3)', () => {
-  it('rolls back a transaction that waited on non-database work', async () => {
-    await expect(
-      tx.withTransaction(async (trx) => {
-        await trx.insertInto('categories').values(newCategory('انتظار بطيء')).execute();
-        await new Promise((resolve) => setTimeout(resolve, 20)); // forbidden: a timer inside the transaction
-      })
-    ).rejects.toBeInstanceOf(tx.TransactionSpanError);
-    expect(categoryCount('انتظار بطيء')).toBe(0);
-  });
-
-  it('refuses another request arriving meanwhile, so nothing is mixed, then serves normally', async () => {
+  it('lets other requests run while a transaction is open (one connection each, R3.3)', async () => {
     let during: request.Response | undefined;
-    await expect(
-      tx.withTransaction(async (trx) => {
-        await trx.insertInto('categories').values(newCategory('معاملة مخالفة')).execute();
-        // Forbidden on purpose: another HTTP request is handled while the transaction is open.
-        during = await request(t.app).post('/api/categories').set(bearer(adminToken)).send({ name_ar: 'طلب متزامن' });
-      })
-    ).rejects.toBeInstanceOf(tx.TransactionSpanError);
+    await tx.withTransaction(async (trx) => {
+      await trx.insertInto('categories').values(newCategory('معاملة مفتوحة')).execute();
+      during = await request(t.app).post('/api/categories').set(bearer(adminToken)).send({ name_ar: 'طلب متزامن' });
+    });
+    expect(during?.status).toBe(201);
+    expect((await categoryCount('معاملة مفتوحة')) + (await categoryCount('طلب متزامن'))).toBe(2);
+  });
 
-    expect(during?.status).toBe(503);
-    expect(during?.body.code).toBe('SERVER_BUSY');
-    expect(during?.headers['retry-after']).toBe('1');
-    expect(categoryCount('معاملة مخالفة')).toBe(0);
-    expect(categoryCount('طلب متزامن')).toBe(0);
+  it('runs again the transaction InnoDB picks as a deadlock victim (R3.3)', async () => {
+    // Two transactions lock products 1 and 2 in opposite orders: a real deadlock.
+    const lock = (trx: typeof kysely, id: number) => trx.selectFrom('products').select('id').where('id', '=', id).forUpdate().execute();
+    let attempts = 0;
+    let firstHolds!: () => void;
+    let secondHolds!: () => void;
+    const first = new Promise<void>((resolve) => (firstHolds = resolve));
+    const second = new Promise<void>((resolve) => (secondHolds = resolve));
 
-    const after = await request(t.app).post('/api/categories').set(bearer(adminToken)).send({ name_ar: 'طلب متزامن' });
-    expect(after.status).toBe(201);
+    const a = tx.withTransaction(async (trx) => {
+      attempts++;
+      await lock(trx, 1);
+      firstHolds();
+      await second;
+      await lock(trx, 2);
+    });
+    const b = tx.withTransaction(async (trx) => {
+      attempts++;
+      await lock(trx, 2);
+      secondHolds();
+      await first;
+      await lock(trx, 1);
+    });
+    await Promise.all([a, b]);
+    // Both finished; one of them needed a second attempt.
+    expect(attempts).toBe(3);
   });
 });

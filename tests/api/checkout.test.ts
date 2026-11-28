@@ -179,22 +179,18 @@ describe('POST /api/invoices — checkout (characterization)', () => {
   it('rejects a B2B invoice for a customer without a valid VAT number', async () => {
     // Since R1.10 the API refuses such a customer, so this simulates a record
     // saved earlier: the checkout guard (D12) still protects old data.
-    const info = t.db
-      .prepare(
-        `INSERT INTO customers (name_ar, name_en, vat_number, cr_number, address_ar, phone, created_at)
-         VALUES ('شركة بلا رقم ضريبي', '', '12345', '', '', '', ?)`
-      )
-      .run(new Date().toISOString());
+    const info = (await t.run(`INSERT INTO customers (name_ar, name_en, vat_number, cr_number, address_ar, phone, created_at)
+         VALUES ('شركة بلا رقم ضريبي', '', '12345', '', '', '', ?)`, [new Date().toISOString()]));
     const res = await sell(
       adminToken,
-      cashSale([{ product_id: SEED.water.id, qty: 1 }], { invoice_subtype: '0100000', customer_id: Number(info.lastInsertRowid) })
+      cashSale([{ product_id: SEED.water.id, qty: 1 }], { invoice_subtype: '0100000', customer_id: info.insertId })
     );
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('CUSTOMER_VAT_INVALID');
   });
 
   it('issues a B2B invoice for a registered customer with a valid VAT number', async () => {
-    // Demo customer #1 has VAT 300000000000013 (src/server/demo-data.ts).
+    // Demo customer #1 has VAT 300000000000013 (server/src/db/seeds/demo.ts).
     const res = await sell(
       adminToken,
       cashSale([{ product_id: SEED.water.id, qty: 1 }], { invoice_subtype: '0100000', customer_id: 1 })

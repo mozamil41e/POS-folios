@@ -68,12 +68,24 @@ export async function dropTestDatabase(server: DatabaseConfig, name: string): Pr
   await runOnServer(server, `DROP DATABASE IF EXISTS \`${name}\``);
 }
 
-/** A new, empty database of its own (one per test file). */
-export async function createTestDatabase<DB = Record<string, never>>(server: DatabaseConfig): Promise<TestDatabase<DB>> {
-  assertSafeTestServer(server);
+/** A fresh mizan_test_* name: this process and random letters. */
+export function newTestDatabaseName(): string {
   const name = `${TEST_DATABASE_PREFIX}${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
   assertTestDatabaseName(name);
+  return name;
+}
+
+/** Creates an empty test database (the same checks as for dropping one). */
+export async function createDatabase(server: DatabaseConfig, name: string): Promise<void> {
+  assertSafeTestServer(server);
+  assertTestDatabaseName(name);
   await runOnServer(server, `CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+}
+
+/** A new, empty database of its own, with its own pool (database-only tests). */
+export async function createTestDatabase<DB = Record<string, never>>(server: DatabaseConfig): Promise<TestDatabase<DB>> {
+  const name = newTestDatabaseName();
+  await createDatabase(server, name);
   const kysely = createMysqlKysely<DB>({ ...server, name });
   return {
     name,

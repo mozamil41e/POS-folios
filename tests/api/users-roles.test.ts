@@ -45,8 +45,8 @@ const newUser = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const userRow = (email: string) =>
-  t.db.prepare('SELECT id, full_name, phone, role, is_active FROM users WHERE email = ?').get(email) as
+const userRow = async (email: string) =>
+  (await t.one('SELECT id, full_name, phone, role, is_active FROM users WHERE email = ?', [email])) as
     | { id: number; full_name: string; phone: string; role: string; is_active: number }
     | undefined;
 
@@ -54,7 +54,7 @@ describe('creating users', () => {
   it('creates a user and answers with the id and both lists, as before', async () => {
     const res = await asAdmin.post('/api/users', newUser({ email: ' First@Test.Local ' }));
     expect(res.status).toBe(201);
-    expect(res.body.userId).toBe(userRow('first@test.local')?.id);
+    expect(res.body.userId).toBe((await userRow('first@test.local'))?.id);
     expect(res.body.users.map((u: { email: string }) => u.email)).toContain('first@test.local');
     expect(res.body.roles.length).toBeGreaterThanOrEqual(4);
     expect(JSON.stringify(res.body.users)).not.toContain('password');
@@ -87,8 +87,8 @@ describe('creating users', () => {
     const badName = await asAdmin.post('/api/users', newUser({ email: 'name@test.local', full_name: 'A' }));
     expect(badName.body).toMatchObject({ error: 'Full name must be between 2 and 100 characters.', field: 'full_name' });
 
-    expect(userRow('norole@test.local')).toBeUndefined();
-    expect(userRow('short@test.local')).toBeUndefined();
+    expect(await userRow('norole@test.local')).toBeUndefined();
+    expect(await userRow('short@test.local')).toBeUndefined();
   });
 
   it('creates exactly one account when the same email is sent twice at once', async () => {
@@ -97,7 +97,7 @@ describe('creating users', () => {
       asAdmin.post('/api/users', newUser({ email: 'twice@test.local' })),
     ]);
     expect([a.status, b.status].sort()).toEqual([201, 409]);
-    expect(t.db.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get('twice@test.local')).toEqual({ n: 1 });
+    expect((await t.one('SELECT COUNT(*) AS n FROM users WHERE email = ?', ['twice@test.local']))).toEqual({ n: 1 });
   });
 });
 
@@ -110,18 +110,18 @@ describe('phone rule (owner option a: refused, not cut)', () => {
     const letters = await asAdmin.post('/api/users', newUser({ email: 'letters@test.local', phone: '05x-call-me' }));
     expect(letters.body).toMatchObject({ field: 'phone', reason: 'INVALID_PHONE' });
 
-    expect(userRow('long@test.local')).toBeUndefined();
-    expect(userRow('letters@test.local')).toBeUndefined();
+    expect(await userRow('long@test.local')).toBeUndefined();
+    expect(await userRow('letters@test.local')).toBeUndefined();
   });
 
   it('accepts digits (also Arabic), spaces, + and - and stores the trimmed value', async () => {
     const res = await asAdmin.post('/api/users', newUser({ email: 'phone@test.local', phone: '  +966 ٥٠-123 (4567) ' }));
     expect(res.status).toBe(201);
-    expect(userRow('phone@test.local')?.phone).toBe('+966 ٥٠-123 (4567)');
+    expect((await userRow('phone@test.local'))?.phone).toBe('+966 ٥٠-123 (4567)');
   });
 
   it('applies the same rule when a user is edited', async () => {
-    const id = userRow('phone@test.local')?.id;
+    const id = (await userRow('phone@test.local'))?.id;
     const res = await asAdmin.put(`/api/users/${id}`, {
       full_name: 'Phone User',
       email: 'phone@test.local',
@@ -131,17 +131,17 @@ describe('phone rule (owner option a: refused, not cut)', () => {
     });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ field: 'phone', reason: 'TOO_LONG' });
-    expect(userRow('phone@test.local')?.phone).toBe('+966 ٥٠-123 (4567)');
+    expect((await userRow('phone@test.local'))?.phone).toBe('+966 ٥٠-123 (4567)');
   });
 });
 
 describe('editing and deleting users', () => {
   it('keeps the email, role and status when they are not sent', async () => {
-    const id = userRow('first@test.local')?.id;
+    const id = (await userRow('first@test.local'))?.id;
     const res = await asAdmin.put(`/api/users/${id}`, { full_name: 'Renamed', phone: '' });
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty('currentUser');
-    expect(userRow('first@test.local')).toMatchObject({ full_name: 'Renamed', role: 'cashier', is_active: 1 });
+    expect(await userRow('first@test.local')).toMatchObject({ full_name: 'Renamed', role: 'cashier', is_active: 1 });
   });
 
   it('answers the old messages with codes', async () => {
@@ -149,7 +149,7 @@ describe('editing and deleting users', () => {
     expect(missing.status).toBe(404);
     expect(missing.body).toEqual({ error: 'User not found.', code: 'USER_NOT_FOUND' });
 
-    const firstId = userRow('first@test.local')?.id;
+    const firstId = (await userRow('first@test.local'))?.id;
     const taken = await asAdmin.put(`/api/users/${firstId}`, { full_name: 'Renamed', email: ADMIN.email });
     expect(taken.status).toBe(409);
     expect(taken.body).toMatchObject({ error: 'Another account already uses this email.', code: 'EMAIL_EXISTS' });
@@ -192,7 +192,7 @@ describe('editing and deleting users', () => {
     const res = await asAdmin.delete(`/api/users/${userId}`);
     expect(res.status).toBe(200);
     expect(res.body.users.some((u: { id: number }) => u.id === userId)).toBe(false);
-    expect(userRow('bye@test.local')).toBeUndefined();
+    expect(await userRow('bye@test.local')).toBeUndefined();
   });
 });
 
@@ -232,9 +232,7 @@ describe('the last user administrator', () => {
     const results = await Promise.all([demote(b.userId, 'admin-b@test.local', actorA), demote(adminId, ADMIN.email, actorB)]);
     expect([...results].sort()).toEqual(['LAST_ADMIN', 'ok']);
 
-    const admins = t.db
-      .prepare("SELECT COUNT(*) AS n FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = 'admin' AND u.is_active = 1")
-      .get() as { n: number };
+    const admins = (await t.one("SELECT COUNT(*) AS n FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = 'admin' AND u.is_active = 1")) as { n: number };
     expect(admins.n).toBe(1);
 
     // The next tests need a working administrator session: whoever kept the role.

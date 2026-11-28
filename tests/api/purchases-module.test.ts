@@ -23,10 +23,10 @@ const line = (product_id: number, qty: unknown, unit_cost: unknown = 10, tax_rat
   tax_rate,
 });
 
-const stock = (id: number) => (t.db.prepare('SELECT stock_qty FROM products WHERE id = ?').get(id) as { stock_qty: number }).stock_qty;
-const ledger = (id: number) =>
-  (t.db.prepare('SELECT COALESCE(SUM(qty_delta), 0) AS n FROM stock_movements WHERE product_id = ?').get(id) as { n: number }).n;
-const purchaseCount = () => (t.db.prepare('SELECT COUNT(*) AS n FROM purchases').get() as { n: number }).n;
+const stock = async (id: number) => ((await t.one('SELECT stock_qty FROM products WHERE id = ?', [id])) as { stock_qty: number }).stock_qty;
+const ledger = async (id: number) =>
+  ((await t.one('SELECT COALESCE(SUM(qty_delta), 0) AS n FROM stock_movements WHERE product_id = ?', [id])) as { n: number }).n;
+const purchaseCount = async () => ((await t.one('SELECT COUNT(*) AS n FROM purchases')) as { n: number }).n;
 
 beforeAll(async () => {
   t = await createTestApp({ demoData: false });
@@ -41,14 +41,14 @@ describe('recording a purchase', () => {
   it('adds up a product listed twice (the legacy route kept only the last line)', async () => {
     const res = await buy({ items: [line(productA, 3), line(productA, 5, 12)] });
     expect(res.status).toBe(201);
-    expect(stock(productA)).toBe(8);
-    expect(ledger(productA)).toBe(stock(productA));
-    const balances = (t.db.prepare('SELECT balance_after FROM stock_movements WHERE product_id = ? ORDER BY id').all(productA) as Array<{
+    expect(await stock(productA)).toBe(8);
+    expect(await ledger(productA)).toBe(await stock(productA));
+    const balances = ((await t.all('SELECT balance_after FROM stock_movements WHERE product_id = ? ORDER BY id', [productA])) as Array<{
       balance_after: number;
     }>).map((m) => m.balance_after);
     expect(balances).toEqual([3, 8]);
     // The last line's cost becomes the cost price (moving average comes in R5).
-    expect((t.db.prepare('SELECT cost_price FROM products WHERE id = ?').get(productA) as { cost_price: number }).cost_price).toBe(12);
+    expect(((await t.one('SELECT cost_price FROM products WHERE id = ?', [productA])) as { cost_price: number }).cost_price).toBe(12);
   });
 
   it('computes the totals line by line, with VAT 15% and 0%', async () => {
@@ -71,11 +71,11 @@ describe('recording a purchase', () => {
 
 describe("owner's decision (a): whole quantities only", () => {
   it('refuses 2.7 instead of recording 2, and changes nothing', async () => {
-    const before = { stock: stock(productB), purchases: purchaseCount() };
+    const before = { stock: await stock(productB), purchases: await purchaseCount() };
     const res = await buy({ items: [line(productB, 1), line(productB, 2.7)] });
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'INVALID_PURCHASE_LINE', code: 'INVALID_PURCHASE_LINE', line: 2, field: 'qty', reason: 'NOT_INTEGER' });
-    expect({ stock: stock(productB), purchases: purchaseCount() }).toEqual(before);
+    expect({ stock: await stock(productB), purchases: await purchaseCount() }).toEqual(before);
   });
 
   it('accepts Arabic digits', async () => {
@@ -121,11 +121,11 @@ describe('following earlier decisions: VAT 15 or 0, unknown statuses refused', (
   });
 
   it('refuses a misspelt payment status instead of recording it as paid', async () => {
-    const before = purchaseCount();
+    const before = await purchaseCount();
     const res = await buy({ payment_status: 'credt', items: [line(productB, 1)] });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field: 'payment_status', reason: 'INVALID_CHOICE' });
-    expect(purchaseCount()).toBe(before);
+    expect(await purchaseCount()).toBe(before);
   });
 });
 
@@ -189,7 +189,7 @@ describe('paying a supplier', () => {
   it('applies two payments sent at the same time', async () => {
     const [a, b] = await Promise.all([pay(purchaseId, 30), pay(purchaseId, 20)]);
     expect([a.status, b.status]).toEqual([200, 200]);
-    const row = t.db.prepare('SELECT paid_amount, payment_status FROM purchases WHERE id = ?').get(purchaseId);
+    const row = (await t.one('SELECT paid_amount, payment_status FROM purchases WHERE id = ?', [purchaseId]));
     expect(row).toEqual({ paid_amount: 50, payment_status: 'partial' });
   });
 
@@ -201,7 +201,7 @@ describe('paying a supplier', () => {
 });
 
 describe('the ledger', () => {
-  it('still equals the balance of every product after all of the above', () => {
-    for (const id of [productA, productB]) expect(ledger(id)).toBe(stock(id));
+  it('still equals the balance of every product after all of the above', async () => {
+    for (const id of [productA, productB]) expect(await ledger(id)).toBe(await stock(id));
   });
 });

@@ -17,29 +17,21 @@ describe('bootstrap reads through the modules, with the same data as the old que
   it('products, categories and movements equal the legacy SQL, row for row', async () => {
     const body = await getBootstrap(t.app, adminToken);
     // The exact statements of the removed db.ts readers.
-    expect(body.products).toEqual(t.db.prepare('SELECT * FROM products WHERE active = 1 ORDER BY id ASC').all());
+    expect(body.products).toEqual((await t.all('SELECT * FROM products WHERE active = 1 ORDER BY id ASC')));
     expect(body.categories).toEqual(
-      t.db
-        .prepare(
-          `SELECT c.id, c.name_ar, c.name_en, c.sort_order, c.created_at, c.updated_at,
+      (await t.all(`SELECT c.id, c.name_ar, c.name_en, c.sort_order, c.created_at, c.updated_at,
                   (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id AND p.active = 1) AS product_count
-           FROM categories c ORDER BY c.sort_order ASC, c.id ASC`
-        )
-        .all()
+           FROM categories c ORDER BY c.sort_order ASC, c.id ASC`))
     );
     expect(body.movements).toEqual(
-      t.db
-        .prepare(
-          `SELECT sm.*, p.name_ar as product_name_ar, p.name_en as product_name_en, p.sku as sku
-           FROM stock_movements sm JOIN products p ON p.id = sm.product_id ORDER BY sm.id DESC LIMIT 80`
-        )
-        .all()
+      (await t.all(`SELECT sm.*, p.name_ar as product_name_ar, p.name_en as product_name_en, p.sku as sku
+           FROM stock_movements sm JOIN products p ON p.id = sm.product_id ORDER BY sm.id DESC LIMIT 80`))
     );
   });
 
   it('settings equal the stored row', async () => {
     const body = await getBootstrap(t.app, adminToken);
-    expect(body.settings).toEqual(t.db.prepare('SELECT * FROM organization_settings WHERE id = 1').get());
+    expect(body.settings).toEqual((await t.one('SELECT * FROM organization_settings WHERE id = 1')));
   });
 });
 

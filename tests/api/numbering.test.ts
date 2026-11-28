@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { ADMIN, SEED, bearer, createTestApp, getBootstrap, registerFirstAdmin, type TestApp } from '../helpers/app.ts';
-import { riyadhYear, syncDocumentSequences } from '../../src/server/sequences.ts';
+import { ADMIN, SEED, bearer, createTestApp, getBootstrap, registerFirstAdmin, type TestApp, failInserts } from '../helpers/app.ts';
+import { riyadhYear } from '../../shared/dates.ts';
 
 const seqOf = (documentNumber: string) => Number(documentNumber.slice(-5));
 
@@ -83,11 +83,11 @@ describe('document numbering (R1.8)', () => {
 
   it('does not consume a number when the save fails', async () => {
     const before = await receipt();
-    t.db.exec(`CREATE TRIGGER fail_vouchers BEFORE INSERT ON vouchers BEGIN SELECT RAISE(ABORT, 'simulated'); END;`);
+    const restore = await failInserts(t, 'vouchers');
     try {
       expect((await receipt()).status).toBe(500);
     } finally {
-      t.db.exec('DROP TRIGGER fail_vouchers');
+      await restore();
     }
     const after = await receipt();
     expect(seqOf(after.body.voucher.voucher_number)).toBe(seqOf(before.body.voucher.voucher_number) + 1);
@@ -107,19 +107,7 @@ describe('document numbering (R1.8)', () => {
     expect(lastOfYear.body.voucher.voucher_number).toMatch(/^RCV-2026-\d{5}$/);
     expect(seqOf(lastOfYear.body.voucher.voucher_number)).toBeGreaterThan(1);
   });
-
-  it('never reissues a number already stored (startup sync)', async () => {
-    t.db
-      .prepare(
-        `INSERT INTO vouchers (voucher_number, voucher_type, payment_channel, party_name, category, amount, notes, voucher_date, created_at)
-         VALUES (?, 'receipt', 'cash', 'Imported', '', 1, '', '2026-11-01', ?)`
-      )
-      .run(`RCV-${year}-00090`, new Date().toISOString());
-    syncDocumentSequences(t.db);
-
-    // The year-change test logged in under a simulated 2027 date, which purged
-    // this user's real-time sessions as expired: sign in again.
-    const next = await receipt(await login());
-    expect(next.body.voucher.voucher_number).toBe(`RCV-${year}-00091`);
-  });
+  // R3.3: the "startup sync" test is gone with the code it tested. It raised
+  // the counters of an older SQLite file to its highest stored number; a MySQL
+  // database is created by the migrations and only ever numbered by them.
 });

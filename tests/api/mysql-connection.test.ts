@@ -44,9 +44,13 @@ describe('database settings (R3.1)', () => {
     expect(loadConfig({ ...BASE, DB_HOST: 'localhost', DB_NAME: 'mizan_dev', DB_USER: 'root' }).database?.password).toBe('');
   });
 
-  it('are not required in production yet: the live site has none until R3.3', () => {
-    const config = loadConfig({ NODE_ENV: 'production', SETUP_TOKEN: 'a-long-enough-setup-token' });
-    expect(config.database).toBeUndefined();
+  it('are required in production since the switch to MySQL (R3.3)', () => {
+    expect(problemsOf({ NODE_ENV: 'production', SETUP_TOKEN: 'a-long-enough-setup-token' })).toEqual([
+      'DB_HOST: required in production (the database created in Hostinger hPanel).',
+      'DB_NAME: required in production (the database created in Hostinger hPanel).',
+      'DB_USER: required in production (the database created in Hostinger hPanel).',
+    ]);
+    expect(loadConfig({ NODE_ENV: 'production', SETUP_TOKEN: 'a-long-enough-setup-token', ...DB }).database?.name).toBe('mizan_dev');
   });
 
   it('refuse a partial or invalid connection, naming the variable and never the password', () => {
@@ -119,13 +123,13 @@ describe.skipIf(!server)('the MySQL / MariaDB connection (R3.1)', () => {
     expect(rows[0].drift).toBe(0);
   });
 
-  it('returns DECIMAL as a number and DATETIME as the stored text', async () => {
+  it('returns DECIMAL as a number and DATETIME as the ISO string the API always used (R3.3)', async () => {
     const { rows } = await sql<{ amount: number; cost: number; at: string }>`
       SELECT CAST(12.34 AS DECIMAL(12,2)) AS amount,
              CAST(0.123456 AS DECIMAL(14,6)) AS cost,
              CAST('2026-11-28 12:34:56.789' AS DATETIME(3)) AS at
     `.execute(t.kysely);
-    expect(rows[0]).toEqual({ amount: 12.34, cost: 0.123456, at: '2026-11-28 12:34:56.789' });
+    expect(rows[0]).toEqual({ amount: 12.34, cost: 0.123456, at: '2026-11-28T12:34:56.789Z' });
   });
 
   it('stores Arabic text and four-byte emoji as they are', async () => {

@@ -62,15 +62,15 @@ describe('products (R1.10)', () => {
   });
 
   it('validates an update the same way and keeps the product unchanged', async () => {
-    const before = t.db.prepare('SELECT sell_price, tax_rate FROM products WHERE id = ?').get(SEED.milk.id);
+    const before = (await t.one('SELECT sell_price, tax_rate FROM products WHERE id = ?', [SEED.milk.id]));
     expectInvalid(await api.put(`/api/products/${SEED.milk.id}`, { sell_price: -1 }), 'sell_price', 'MUST_BE_POSITIVE');
     expectInvalid(await api.put(`/api/products/${SEED.milk.id}`, { tax_rate: 5 }), 'tax_rate', 'INVALID_TAX');
     expectInvalid(await api.put(`/api/products/${SEED.milk.id}`, { tax_category: 'X' }), 'tax_category', 'INVALID_TAX');
-    expect(t.db.prepare('SELECT sell_price, tax_rate FROM products WHERE id = ?').get(SEED.milk.id)).toEqual(before);
+    expect((await t.one('SELECT sell_price, tax_rate FROM products WHERE id = ?', [SEED.milk.id]))).toEqual(before);
   });
 
   it('answers 409 SKU_EXISTS (not 500) when an update reuses another SKU', async () => {
-    const other = t.db.prepare('SELECT sku FROM products WHERE id = ?').get(SEED.rice.id) as { sku: string };
+    const other = (await t.one('SELECT sku FROM products WHERE id = ?', [SEED.rice.id])) as { sku: string };
     const res = await api.put(`/api/products/${SEED.milk.id}`, { sku: other.sku });
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'SKU_EXISTS', field: 'sku' });
@@ -81,7 +81,7 @@ describe('products (R1.10)', () => {
     const id = created.body.product.id as number;
     const res = await api.put(`/api/products/${id}`, { sell_price: 12.5 });
     expect(res.status).toBe(200);
-    const row = t.db.prepare('SELECT sell_price, name_ar, tax_rate, expiry_date FROM products WHERE id = ?').get(id);
+    const row = (await t.one('SELECT sell_price, name_ar, tax_rate, expiry_date FROM products WHERE id = ?', [id]));
     expect(row).toEqual({ sell_price: 12.5, name_ar: 'صنف تحقق', tax_rate: 15, expiry_date: null });
   });
 });
@@ -109,7 +109,7 @@ describe('customers and suppliers (R1.10)', () => {
   it('validates customer updates and keeps the record unchanged', async () => {
     expectInvalid(await api.put('/api/customers/1', { vat_number: 'abc' }), 'vat_number', 'INVALID_VAT');
     expectInvalid(await api.put('/api/customers/1', { name_ar: '' }), 'name_ar', 'REQUIRED');
-    const row = t.db.prepare('SELECT name_ar, vat_number FROM customers WHERE id = 1').get() as { name_ar: string; vat_number: string };
+    const row = (await t.one('SELECT name_ar, vat_number FROM customers WHERE id = 1')) as { name_ar: string; vat_number: string };
     expect(row.vat_number).toBe('300000000000013');
     expect(row.name_ar).not.toBe('');
   });
@@ -158,15 +158,11 @@ describe('stock movements and the ledger (R1.10, DB-11)', () => {
     expect((await api.post('/api/inventory/movement', { product_id: id, type: 'adjustment', qty: -50 })).status).toBe(400);
     expect((await api.post(`/api/invoices/${sale.body.invoice.id}/credit-note`, {})).status).toBe(201);
 
-    const mismatches = t.db
-      .prepare(
-        `SELECT p.id, p.stock_qty, COALESCE(SUM(m.qty_delta), 0) AS ledger
+    const mismatches = (await t.all(`SELECT p.id, p.stock_qty, COALESCE(SUM(m.qty_delta), 0) AS ledger
          FROM products p LEFT JOIN stock_movements m ON m.product_id = p.id
-         GROUP BY p.id HAVING p.stock_qty != ledger`
-      )
-      .all();
+         GROUP BY p.id HAVING p.stock_qty != ledger`));
     expect(mismatches).toEqual([]);
-    const row = t.db.prepare('SELECT stock_qty FROM products WHERE id = ?').get(id) as { stock_qty: number };
+    const row = (await t.one('SELECT stock_qty FROM products WHERE id = ?', [id])) as { stock_qty: number };
     expect(row.stock_qty).toBe(10 + 5 - 4 - 2); // D5: the credit note puts nothing back
   });
 });

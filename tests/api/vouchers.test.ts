@@ -62,7 +62,7 @@ describe('vouchers (characterization)', () => {
     const res = await remove(id);
     expect(res.status).toBe(405);
     expect(res.body.code).toBe('VOUCHER_DELETE_NOT_ALLOWED');
-    const row = t.db.prepare('SELECT status FROM vouchers WHERE id = ?').get(id) as { status: string };
+    const row = (await t.one('SELECT status FROM vouchers WHERE id = ?', [id])) as { status: string };
     expect(row.status).toBe('active');
   });
 

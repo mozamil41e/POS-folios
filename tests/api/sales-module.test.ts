@@ -29,20 +29,20 @@ const sell = (body: Record<string, unknown>, token = adminToken) =>
     .post('/api/invoices')
     .set(bearer(token))
     .send({ items: [{ product_id: tea, qty: 1 }], payment_method: 'cash', invoice_subtype: '0200000', discount_total: 0, ...body });
-const stock = (id: number) => (t.db.prepare('SELECT stock_qty FROM products WHERE id = ?').get(id) as { stock_qty: number }).stock_qty;
-const ledger = (id: number) =>
-  (t.db.prepare('SELECT COALESCE(SUM(qty_delta), 0) AS n FROM stock_movements WHERE product_id = ?').get(id) as { n: number }).n;
-const invoiceCount = () => (t.db.prepare('SELECT COUNT(*) AS n FROM invoices').get() as { n: number }).n;
+const stock = async (id: number) => ((await t.one('SELECT stock_qty FROM products WHERE id = ?', [id])) as { stock_qty: number }).stock_qty;
+const ledger = async (id: number) =>
+  ((await t.one('SELECT COALESCE(SUM(qty_delta), 0) AS n FROM stock_movements WHERE product_id = ?', [id])) as { n: number }).n;
+const invoiceCount = async () => ((await t.one('SELECT COUNT(*) AS n FROM invoices')) as { n: number }).n;
 
 describe("owner's decision (a): a split payment has a cash part and a card part", () => {
   it('refuses a split without cash, or with all of it in cash, and saves nothing', async () => {
-    const before = { stock: stock(tea), invoices: invoiceCount() };
+    const before = { stock: await stock(tea), invoices: await invoiceCount() };
     for (const cash of [0, '', undefined, 11.5, 500]) {
       const res = await sell({ payment_method: 'split', cash_amount: cash });
       expect(res.status).toBe(400);
       expect(res.body).toMatchObject({ code: 'INVALID_SPLIT', field: 'cash_amount', grand_total: 11.5 });
     }
-    expect({ stock: stock(tea), invoices: invoiceCount() }).toEqual(before);
+    expect({ stock: await stock(tea), invoices: await invoiceCount() }).toEqual(before);
   });
 
   it('accepts a real split, with the cash part rounded to halalas', async () => {
@@ -65,17 +65,17 @@ describe("owner's decision (a): a split payment has a cash part and a card part"
 
 describe('following earlier decisions', () => {
   it('refuses 2.7 instead of selling 2, and names the line', async () => {
-    const before = stock(tea);
+    const before = await stock(tea);
     const res = await sell({ items: [{ product_id: tea, qty: 1 }, { product_id: tea, qty: 2.7 }] });
     expect(res.body).toEqual({ error: 'INVALID_QTY', code: 'INVALID_QTY', line: 2, field: 'qty', reason: 'NOT_INTEGER' });
-    expect(stock(tea)).toBe(before);
+    expect(await stock(tea)).toBe(before);
   });
 
   it('refuses a misspelt payment method or invoice type instead of using cash / simplified', async () => {
-    const before = invoiceCount();
+    const before = await invoiceCount();
     expect((await sell({ payment_method: 'cardd' })).body).toMatchObject({ code: 'VALIDATION_FAILED', field: 'payment_method', reason: 'INVALID_CHOICE' });
     expect((await sell({ invoice_subtype: 'xyz' })).body).toMatchObject({ field: 'invoice_subtype', reason: 'INVALID_CHOICE' });
-    expect(invoiceCount()).toBe(before);
+    expect(await invoiceCount()).toBe(before);
   });
 
   it('refuses a discount that is not a number (it used to fail with 500) or is negative', async () => {
@@ -86,11 +86,11 @@ describe('following earlier decisions', () => {
 
 describe('what stays the same', () => {
   it('sells the same product on two lines and keeps the ledger equal to the balance', async () => {
-    const before = stock(tea);
+    const before = await stock(tea);
     const res = await sell({ items: [{ product_id: tea, qty: 3 }, { product_id: tea, qty: 2 }] });
     expect(res.status).toBe(201);
-    expect(stock(tea)).toBe(before - 5);
-    expect(ledger(tea)).toBe(stock(tea));
+    expect(await stock(tea)).toBe(before - 5);
+    expect(await ledger(tea)).toBe(await stock(tea));
   });
 
   it('keeps the stock message and adds the line and what is available', async () => {
@@ -113,11 +113,11 @@ describe('what stays the same', () => {
     // import would open the database before that (the shared fallback path).
     const settingsService = await import('../../server/src/modules/settings/service.ts');
     vi.spyOn(settingsService, 'getSettings').mockRejectedValueOnce(new Error('lists unavailable'));
-    const before = invoiceCount();
+    const before = await invoiceCount();
     const res = await sell({});
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ invoiceId: expect.any(Number), invoice_number: expect.stringMatching(/^INV-/) });
-    expect(invoiceCount()).toBe(before + 1);
+    expect(await invoiceCount()).toBe(before + 1);
   });
 });
 
@@ -126,7 +126,7 @@ describe('credit notes', () => {
 
   it('issues one credit note when two are asked at the same moment, without restocking (D5)', async () => {
     const sale = (await sell({ items: [{ product_id: tea, qty: 2 }] })).body.invoice;
-    const before = stock(tea);
+    const before = await stock(tea);
     const [a, b] = await Promise.all([credit(sale.id), credit(sale.id)]);
     expect([a.status, b.status].sort()).toEqual([201, 400]);
     const refused = a.status === 400 ? a : b;
@@ -138,7 +138,7 @@ describe('credit notes', () => {
     });
     expect(issued.body.invoice).toMatchObject({ invoice_type_code: '381', related_invoice_number: sale.invoice_number, grand_total: sale.grand_total });
     expect(issued.body.invoice.items).toHaveLength(1);
-    expect(stock(tea)).toBe(before);
+    expect(await stock(tea)).toBe(before);
   });
 
   it('keeps the old messages and adds codes', async () => {
@@ -196,7 +196,7 @@ describe('access', () => {
 });
 
 describe('the ledger', () => {
-  it('still equals the balance after all of the above', () => {
-    for (const id of [tea, rice]) expect(ledger(id)).toBe(stock(id));
+  it('still equals the balance after all of the above', async () => {
+    for (const id of [tea, rice]) expect(await ledger(id)).toBe(await stock(id));
   });
 });

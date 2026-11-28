@@ -1,35 +1,48 @@
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
 import type { DestinationStream } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { ConfigError, loadConfig } from '../../server/src/config/env.ts';
-import { ADMIN, bearer, createTestApp, makeTempDbPath, registerFirstAdmin, type TestApp } from '../helpers/app.ts';
+import { ADMIN, bearer, createTestApp, registerFirstAdmin, type TestApp } from '../helpers/app.ts';
 
 // R2.1: Express 5, validated configuration, request ids and structured logs.
 
 describe('configuration (R2.1)', () => {
   const TOKEN = 'a-long-enough-setup-token';
+  // Production also needs its database since R3.3.
+  const DB = { DB_HOST: 'localhost', DB_NAME: 'mizan', DB_USER: 'mizan', DB_PASSWORD: 'x' };
+  const problemsOf = (env: Record<string, string>, options?: { compiledEntry?: boolean }) => {
+    try {
+      loadConfig(env, options);
+      return [];
+    } catch (err) {
+      return err instanceof ConfigError ? err.problems : [String(err)];
+    }
+  };
 
   it('requires SETUP_TOKEN in production, with a clear message', () => {
-    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(ConfigError);
-    const blank = (() => {
-      try {
-        loadConfig({ NODE_ENV: 'production', SETUP_TOKEN: '   ' });
-        return null;
-      } catch (err) {
-        return err as ConfigError;
-      }
-    })();
-    expect(blank?.problems).toEqual(['SETUP_TOKEN: required in production (set it in Hostinger hPanel).']);
-    expect(() => loadConfig({ NODE_ENV: 'production', SETUP_TOKEN: 'short' })).toThrow(/at least 16 characters/);
-    expect(loadConfig({ NODE_ENV: 'production', SETUP_TOKEN: TOKEN }).isProduction).toBe(true);
+    expect(() => loadConfig({ NODE_ENV: 'production', ...DB })).toThrow(ConfigError);
+    expect(problemsOf({ NODE_ENV: 'production', SETUP_TOKEN: '   ', ...DB })).toEqual([
+      'SETUP_TOKEN: required in production (set it in Hostinger hPanel).',
+    ]);
+    expect(() => loadConfig({ NODE_ENV: 'production', SETUP_TOKEN: 'short', ...DB })).toThrow(/at least 16 characters/);
+    expect(loadConfig({ NODE_ENV: 'production', SETUP_TOKEN: TOKEN, ...DB }).isProduction).toBe(true);
+  });
+
+  it('requires the database in production, naming every missing variable (R3.3)', () => {
+    expect(problemsOf({ NODE_ENV: 'production', SETUP_TOKEN: TOKEN })).toEqual([
+      'DB_HOST: required in production (the database created in Hostinger hPanel).',
+      'DB_NAME: required in production (the database created in Hostinger hPanel).',
+      'DB_USER: required in production (the database created in Hostinger hPanel).',
+    ]);
+    // Outside production the database module asks for it when the app opens it.
+    expect(loadConfig({ NODE_ENV: 'development' }).database).toBeUndefined();
   });
 
   it('treats the compiled bundle as production even without NODE_ENV', () => {
-    expect(() => loadConfig({}, { compiledEntry: true })).toThrow(/SETUP_TOKEN/);
-    expect(loadConfig({ SETUP_TOKEN: TOKEN }, { compiledEntry: true }).isProduction).toBe(true);
+    expect(() => loadConfig({ ...DB }, { compiledEntry: true })).toThrow(/SETUP_TOKEN/);
+    expect(loadConfig({ SETUP_TOKEN: TOKEN, ...DB }, { compiledEntry: true }).isProduction).toBe(true);
   });
 
   it('keeps first-run setup open locally (no token needed outside production)', () => {
@@ -45,26 +58,22 @@ describe('configuration (R2.1)', () => {
   });
 
   it('reads the optional values and is silent under test by default', () => {
-    const config = loadConfig({ NODE_ENV: 'test', PORT: '4000', TRUST_PROXY: '1', MIZAN_DB_PATH: '/tmp/x.db' });
-    expect(config).toMatchObject({ port: 4000, trustProxy: '1', dbPath: '/tmp/x.db', logLevel: 'silent' });
+    const config = loadConfig({ NODE_ENV: 'test', PORT: '4000', TRUST_PROXY: '1' });
+    expect(config).toMatchObject({ port: 4000, trustProxy: '1', logLevel: 'silent' });
   });
 
-  it('refuses to start the server and creates no database when production config is missing', () => {
-    const dbPath = makeTempDbPath();
+  it('refuses to start the server, before opening the database, when production config is missing', () => {
     const tsxCli = path.resolve('node_modules', 'tsx', 'dist', 'cli.mjs');
-    try {
-      const res = spawnSync(process.execPath, [tsxCli, 'server/src/main.ts'], {
-        env: { ...process.env, NODE_ENV: 'production', SETUP_TOKEN: '', MIZAN_DB_PATH: dbPath, VITEST: '' },
-        encoding: 'utf8',
-        timeout: 60_000,
-      });
-      expect(res.status).toBe(1);
-      expect(res.stderr).toContain('Mizan POS cannot start');
-      expect(res.stderr).toContain('SETUP_TOKEN');
-      expect(fs.existsSync(dbPath)).toBe(false);
-    } finally {
-      fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
-    }
+    const res = spawnSync(process.execPath, [tsxCli, 'server/src/main.ts'], {
+      // A database name the tests may never use: the check must stop the start first.
+      env: { ...process.env, NODE_ENV: 'production', SETUP_TOKEN: '', DB_NAME: 'mizan_must_not_open', VITEST: '' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('Mizan POS cannot start');
+    expect(res.stderr).toContain('SETUP_TOKEN');
+    expect(res.stderr).not.toContain('database not ready');
   });
 });
 

@@ -40,11 +40,19 @@ describe('ZATCA integration removed (R1.4)', () => {
     for (const role of roles.body.roles) expect(role.permissions).not.toContain('zatca.manage');
   });
 
-  it('keeps no ZATCA columns in the database', () => {
-    const cols = (table: string) =>
-      (t.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name);
-    for (const field of ZATCA_INVOICE_FIELDS) expect(cols('invoices')).not.toContain(field);
-    for (const field of ZATCA_SETTINGS_FIELDS) expect(cols('organization_settings')).not.toContain(field);
+  it('keeps no ZATCA columns in the database', async () => {
+    const cols = async (table: string) =>
+      (
+        await t.all<{ name: string }>(
+          'SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+          [table]
+        )
+      ).map((c) => c.name);
+    const invoiceColumns = await cols('invoices');
+    const settingsColumns = await cols('organization_settings');
+    expect(invoiceColumns).toContain('invoice_number');
+    for (const field of ZATCA_INVOICE_FIELDS) expect(invoiceColumns).not.toContain(field);
+    for (const field of ZATCA_SETTINGS_FIELDS) expect(settingsColumns).not.toContain(field);
   });
 
   it('issues sales invoices and credit notes without XML, hashes or ZATCA status', async () => {

@@ -23,13 +23,13 @@ const sell = (body: Record<string, unknown>, key?: string, token = adminToken) =
   if (key !== undefined) req.set('Idempotency-Key', key);
   return req.send(body);
 };
-const stock = () => (t.db.prepare('SELECT stock_qty FROM products WHERE id = ?').get(tea) as { stock_qty: number }).stock_qty;
-const invoices = () => (t.db.prepare('SELECT COUNT(*) AS n FROM invoices').get() as { n: number }).n;
+const stock = async () => ((await t.one('SELECT stock_qty FROM products WHERE id = ?', [tea])) as { stock_qty: number }).stock_qty;
+const invoices = async () => ((await t.one('SELECT COUNT(*) AS n FROM invoices')) as { n: number }).n;
 const number = (n: string) => Number(n.split('-')[2]);
 
 describe('a retried sale with the same key', () => {
   it('returns the first invoice, saves nothing new and is marked as replayed', async () => {
-    const before = { stock: stock(), invoices: invoices() };
+    const before = { stock: await stock(), invoices: await invoices() };
     const first = await sell(SALE(), 'sale-retry-0001');
     expect(first.status).toBe(201);
     expect(first.headers['idempotent-replayed']).toBeUndefined();
@@ -38,7 +38,7 @@ describe('a retried sale with the same key', () => {
     expect(again.status).toBe(201);
     expect(again.headers['idempotent-replayed']).toBe('true');
     expect(again.body.invoice).toEqual(first.body.invoice);
-    expect({ stock: stock(), invoices: invoices() }).toEqual({ stock: before.stock - 2, invoices: before.invoices + 1 });
+    expect({ stock: await stock(), invoices: await invoices() }).toEqual({ stock: before.stock - 2, invoices: before.invoices + 1 });
 
     // No number was used by the replay.
     const next = await sell(SALE(), 'sale-retry-0002');
@@ -54,18 +54,18 @@ describe('a retried sale with the same key', () => {
   });
 
   it('saves one invoice when the same request arrives twice at once', async () => {
-    const before = invoices();
+    const before = await invoices();
     const [a, b] = await Promise.all([sell(SALE(), 'sale-twice-0001'), sell(SALE(), 'sale-twice-0001')]);
     expect([a.status, b.status]).toEqual([201, 201]);
     expect(a.body.invoice.id).toBe(b.body.invoice.id);
-    expect(invoices()).toBe(before + 1);
+    expect(await invoices()).toBe(before + 1);
   });
 });
 
 describe('what a key does not allow', () => {
   it('refuses the same key for a different sale, and saves nothing', async () => {
     await sell(SALE(), 'sale-reuse-0001');
-    const before = { stock: stock(), invoices: invoices() };
+    const before = { stock: await stock(), invoices: await invoices() };
     const other = await sell({ ...SALE(), items: [{ product_id: tea, qty: 5 }] }, 'sale-reuse-0001');
     expect(other.status).toBe(409);
     expect(other.body).toEqual({
@@ -73,7 +73,7 @@ describe('what a key does not allow', () => {
       code: 'IDEMPOTENCY_KEY_REUSED',
       field: 'Idempotency-Key',
     });
-    expect({ stock: stock(), invoices: invoices() }).toEqual(before);
+    expect({ stock: await stock(), invoices: await invoices() }).toEqual(before);
   });
 
   it('keeps keys apart per user', async () => {
@@ -86,11 +86,11 @@ describe('what a key does not allow', () => {
   });
 
   it('refuses a malformed key before anything happens', async () => {
-    const before = invoices();
+    const before = await invoices();
     const res = await sell(SALE(), 'short');
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('INVALID_IDEMPOTENCY_KEY');
-    expect(invoices()).toBe(before);
+    expect(await invoices()).toBe(before);
   });
 
   it('keeps no key for a refused sale, so the corrected sale can use it', async () => {
@@ -106,20 +106,20 @@ describe('what a key does not allow', () => {
 describe('lifetime and old behaviour', () => {
   it('forgets a key after 24 hours and purges old keys', async () => {
     const first = await sell(SALE(), 'sale-old-00001');
-    t.db.prepare('UPDATE idempotency_keys SET created_at = ? WHERE idem_key = ?').run('2000-01-01T00:00:00.000Z', 'sale-old-00001');
+    (await t.run('UPDATE idempotency_keys SET created_at = ? WHERE idem_key = ?', ['2000-01-01T00:00:00.000Z', 'sale-old-00001']));
     const later = await sell(SALE(), 'sale-old-00001');
     expect(later.status).toBe(201);
     expect(later.headers['idempotent-replayed']).toBeUndefined();
     expect(later.body.invoice.id).not.toBe(first.body.invoice.id);
-    const old = t.db.prepare("SELECT COUNT(*) AS n FROM idempotency_keys WHERE created_at < '2001-01-01'").get() as { n: number };
+    const old = (await t.one("SELECT COUNT(*) AS n FROM idempotency_keys WHERE created_at < '2001-01-01'")) as { n: number };
     expect(old.n).toBe(0);
   });
 
   it('without a key, every request is a new sale (as before)', async () => {
-    const before = invoices();
+    const before = await invoices();
     await sell(SALE());
     await sell(SALE());
-    expect(invoices()).toBe(before + 2);
+    expect(await invoices()).toBe(before + 2);
   });
 });
 
