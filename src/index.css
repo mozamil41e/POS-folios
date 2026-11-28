@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/* Only the app's own files are read for class names. Left to itself Tailwind
+   reads every file git tracks, so words in the docs ("transform", "@container")
+   and the utilities the tests quote on purpose became CSS the app never uses. */
+@import "tailwindcss" source(none);
+@source "../src";
+@source "../index.html";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
@@ -26,6 +31,24 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* The restaurant's SUNMI T2 runs a Chrome older than 104, which ignores the
+   individual transform properties (translate, rotate, scale) Tailwind 4 moves
+   elements with: the icons inside the search and sign-in fields sat half their
+   height too low. Those browsers get the same movement through `transform`;
+   newer ones skip this block, so the two never add up. A class that uses one of
+   these properties without a line here fails `npm run check:css`. */
+@supports not (translate: 0) {
+  .-translate-y-1\/2 {
+    transform: translateY(-50%);
+  }
+  .rotate-180 {
+    transform: rotate(180deg);
+  }
+  .active\:scale-\[0\.99\]:active {
+    transform: scale(0.99);
   }
 }
 

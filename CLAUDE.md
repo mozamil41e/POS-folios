@@ -78,6 +78,7 @@ npm run admin:create # create an admin from the command line
 npm run db:migrate   # apply the pending schema migrations to the DB_* database (R3.3; safe to repeat)
 npm run seed:dev     # load demo data into an EMPTY development DB (refuses in production)
 npm run api:docs     # write docs/api/openapi.json + README.md from server/src/openapi (after changing a v1 route)
+npm run check:css    # after a build: fail if dist/ CSS uses what the SUNMI till's old Chrome cannot show (CI runs it)
 ```
 
 Production always starts empty (R1.7): no demo products, customers or invoices, only the 4 default roles and a neutral settings row.
@@ -183,6 +184,7 @@ These facts come from Hostinger's support pages. Design around them:
 - Time: store UTC. Compute the **business date in Asia/Riyadh (UTC+3)** with the helpers in `shared/dates.ts` (`riyadhToday`, `riyadhDate`, `riyadhYear`, `isValidIsoDate`). Never use `toISOString().slice(0,10)` as "today".
 - No magic strings for domain values. Use the constants in `shared/constants.ts` (`DOCUMENT_TYPES`, `INVOICE_KINDS`, `PAYMENT_METHODS`, `MOVEMENT_TYPES`).
 - No inline `isAr ? '…' : '…'` in new or migrated code. Use the typed i18n dictionary (`useT()`).
+- **The till is a SUNMI T2** (Android 7.1.1, 15.6" 1920×1080 touch screen, Chrome 99–110, owner 2026-11-28). Tailwind 4 writes CSS for Chrome 111+, so `build.cssTarget` in `vite.config.ts` makes Vite lower it (sRGB fallbacks for every colour, `min-width` breakpoints). Not lowered, so avoid or add a fallback: `translate-*`/`rotate-*`/`scale-*` utilities (Chrome 104; add a `transform` line to the `@supports not (translate: 0)` block in `src/index.css`), `:has()`, `dvh`/`svh` units, `@container`. `npm run check:css` (`scripts/css-compat.ts`) lists what is left; CI fails on it.
 - Keep components under about 400 lines. Extract hooks and sub-components, and reuse `web/ui` primitives instead of copying markup (modals, tables, KPI cards).
 - Errors: on the server, throw `AppError` subclasses. On the client, the API client throws `ApiError`. Components must only clear forms, carts or modals **after success**.
 - Comments explain *why*, especially for financial rules. Don't leave commented-out code.
@@ -352,7 +354,7 @@ These facts come from Hostinger's support pages. Design around them:
 Project lifecycle, in order, each with acceptance criteria and a phase report:
 **Understand → Audit → Stabilize → Refactor → Test → Deploy & Operate**. SaaS Transformation is a later, separate project. Don't skip a phase: no refactoring before stabilization, and no SaaS before the base architecture is sound.
 
-Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). Now: R3 (move to MySQL / MariaDB; owner decisions in the roadmap §5): R3.1 done on branch `r3/connection`, R3.2 (schema migrations) on `r3/schema`, R3.3 (the switch: SQLite removed) on `r3/switch`, R3.5 (migrations at start-up) on `r3/boot`; next: the R3 deploy (owner sets DB_* in hPanel first), then R3.4; R3.1, R3.2, R3.3 and R3.5 deploy together, with the R2 report branch**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
+Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). R3.1, R3.2, R3.3 and R3.5 (MySQL / MariaDB, migrations at start-up) are deployed (2026-11-28) on Hostinger's MariaDB 12.3.3; next: R3.4 (audit trail, seller snapshot). Between them, an urgent UI task for the restaurant's SUNMI till (branch `ui/sunmi-compat`, see §8)**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
 
 ---
 

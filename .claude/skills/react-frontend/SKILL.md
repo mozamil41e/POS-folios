@@ -94,6 +94,7 @@ const create = useCreateVoucher();
 ## Modals & accessibility
 - Always use `<Modal>`: it provides `role="dialog"`, `aria-modal`, focus trap, Escape to close and a labelled title. Use `<ConfirmDialog>` for destructive actions.
 - RTL: use logical Tailwind classes (`ms-*`, `me-*`, `start-*`, `end-*`), mirror directional icons, and keep numbers `tabular-nums`.
+- The till is a SUNMI T2 touch screen (Android 7.1.1, Chrome 99–110, 1920×1080). Vite lowers Tailwind 4's CSS for it (`build.cssTarget`), except `translate-*`/`rotate-*`/`scale-*` (add a `transform` fallback in the `@supports not (translate: 0)` block of `src/index.css`), `:has()`, `dvh`/`svh` and `@container`. Run `npm run build && npm run check:css` after adding utilities; CI fails on what the till cannot show. Touch targets at least 48px, and give pressed buttons an `active:` state (hover never fires on touch).
 
 ## Printing
 - Use one `ReceiptTemplate` component for the preview, the print output and `/i/:uuid`. Today there are three copies: `InvoiceReceiptModal.tsx:134-294` and `:531-684`, and `PublicInvoicePage.tsx`.

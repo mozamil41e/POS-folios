@@ -77,3 +77,8 @@ jobs:
 
       - name: Build (client + server bundle)
         run: npm run build
+
+      # The restaurant's SUNMI till runs Chrome 99-110: fail if the built CSS
+      # uses something it cannot show (scripts/css-compat.ts).
+      - name: Check the built CSS for the SUNMI till
+        run: npm run check:css
