@@ -21,15 +21,14 @@ jobs:
       fail-fast: false
       matrix:
         node: [22, 24] # versions supported by Hostinger Business
-        # R3.1: SQL must run on both engines. Production is Hostinger's database
-        # (MariaDB, version still to confirm with SELECT VERSION()); development
-        # is the owner's local MySQL.
+        # R3.1: SQL must run on both engines. Production is Hostinger's MariaDB
+        # 12.3.3 (SELECT VERSION(), 2026-11-28); development is the owner's local MySQL.
         db:
           - name: MySQL 8.4
             image: mysql:8.4
             health: mysqladmin ping -h 127.0.0.1 --silent
-          - name: MariaDB 10.11
-            image: mariadb:10.11
+          - name: MariaDB 12.3
+            image: mariadb:12.3.3
             health: healthcheck.sh --connect --innodb_initialized
     services:
       db:

@@ -155,7 +155,7 @@ docs/                      # analysis, architecture, roadmap, phase reports
 These facts come from Hostinger's support pages. Design around them:
 
 - **The app folder `hbuilds/` is overwritten on every deploy.** Never persist files on local disk: no SQLite, no uploads, no generated files.
-- The database is **MariaDB**. The version varies, so check with `SELECT VERSION()` in phpMyAdmin. Write MySQL-compatible SQL. Avoid `INSERT … RETURNING` and other dialect-specific features.
+- The database is **MariaDB 12.3.3** (`SELECT VERSION()` in phpMyAdmin, 2026-11-28). Write SQL common to MySQL and MariaDB. Avoid `INSERT … RETURNING` and other dialect-specific features, and quote `last_value` (reserved in MySQL 8+) in hand-written SQL.
 - **No inbound WebSockets, no background workers, no endless timers, no custom ports, no Docker, no Redis.**
 - Each request is cut off after **120 s**. Keep every request short and do reporting work in SQL.
 - Periodic work runs as **hPanel cron jobs**: small `node` scripts, UTC schedule, at most 30 minutes each.
@@ -222,6 +222,7 @@ These facts come from Hostinger's support pages. Design around them:
 - Document numbers come from `document_sequences`, inside the same transaction. **Never use `COUNT(*)+1`.**
 - Multi-table writes run in one transaction. In checkout, lock stock rows with `SELECT … FOR UPDATE` in ascending id order.
 - Schema changes go through **versioned Kysely migrations** (`up` and `down`) and run at boot under `GET_LOCK`. A destructive migration requires a documented backup, a rollback plan and approval.
+- Since R3.2 the MySQL / MariaDB schema lives in `server/src/db/migrations/` (`001-schema-v1.ts`: the 18 tables with today's names; `002-default-data.ts`: the 4 default roles and the settings row), listed in `migrations/index.ts` because the server is bundled into one file. Run them with `migrateToLatest()` (`server/src/db/migrate.ts`). Never edit an applied migration; add the next number. Machine codes (SKU, document numbers, hashes, enumerations, email, category key) use `utf8mb4_bin`; human text `utf8mb4_unicode_ci`. Every connection sets UTC and a strict `sql_mode` (`SQL_MODE` in `server/src/db/mysql.ts`).
 - Seeds are **development only** (`npm run seed:dev`). Production starts empty plus a first-run setup.
 - **Do not add `tenant_id`** in this project (SaaS comes later). Do keep all DB access inside repositories.
 
@@ -282,7 +283,7 @@ These facts come from Hostinger's support pages. Design around them:
   - QR TLV round-trip (only if the Phase-1 tax QR is added later)
 - Integration tests run against **real MariaDB** (CI service / docker-compose): constraints, transactions, concurrency (two parallel sales), migrations `up/down/up`.
 - API tests (Supertest on `createApp()`): every route, the **permission matrix (route × role)**, error codes, idempotency.
-- Database tests (R3.1) get their own database from `createTestDatabase()` (`tests/helpers/mysql.ts`) and drop it afterwards. The helper accepts only a server on this machine and only names matching `mizan_test_…`; never bypass either check. The server comes from the `DB_*` variables (CI: a MySQL 8.4 and a MariaDB 10.11 job). Without them the connection tests are skipped locally, and CI fails.
+- Database tests (R3.1) get their own database from `createTestDatabase()` (`tests/helpers/mysql.ts`) and drop it afterwards. The helper accepts only a server on this machine and only names matching `mizan_test_…`; never bypass either check. The server comes from the `DB_*` variables (CI: a MySQL 8.4 and a MariaDB 12.3.3 job, Hostinger's version). Without them the connection tests are skipped locally, and CI fails.
 - In API tests, import server modules inside the test (`await import(...)`) after `createTestApp()`, never at the top of the file: a top-level import opens the database before the test sets its temporary path, and `createTestApp()` refuses that.
 - E2E (Playwright): login → sale (cash, card, split) → print → hold/resume → credit note → purchase → daily report → void voucher.
 - Coverage target: ≥ 80% on `service.ts` files and `shared/money.ts`.
@@ -348,7 +349,7 @@ These facts come from Hostinger's support pages. Design around them:
 Project lifecycle, in order, each with acceptance criteria and a phase report:
 **Understand → Audit → Stabilize → Refactor → Test → Deploy & Operate**. SaaS Transformation is a later, separate project. Don't skip a phase: no refactoring before stabilization, and no SaaS before the base architecture is sound.
 
-Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). Now: R3 (move to MySQL / MariaDB; owner decisions in the roadmap §5): R3.1 done on branch `r3/connection`; R3.1, R3.2, R3.3 and R3.5 deploy together, with the R2 report branch**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
+Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). Now: R3 (move to MySQL / MariaDB; owner decisions in the roadmap §5): R3.1 done on branch `r3/connection`, R3.2 (schema migrations) on `r3/schema`; R3.1, R3.2, R3.3 and R3.5 deploy together, with the R2 report branch**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
 
 ---
 
