@@ -145,8 +145,10 @@ describe('two requests at the same moment (R3.3)', () => {
     // One of them wins; the other is refused, or no longer allowed to manage users.
     expect(outcome[0]).toBe(200);
     expect([400, 401, 403]).toContain(outcome[1]);
-    const admins = await t.all("SELECT id FROM users WHERE role = 'admin' AND is_active = 1");
+    const admins = await t.all<{ id: number }>("SELECT id FROM users WHERE role = 'admin' AND is_active = 1");
     expect(admins).toHaveLength(1);
+    // Either can win the race: the next tests go on as the one still in charge.
+    if (admins[0]?.id === second.userId) token = second.token;
   });
 
   it('create a category once when two requests name it together', async () => {
