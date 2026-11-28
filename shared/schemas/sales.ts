@@ -53,7 +53,7 @@ export interface CheckoutHeader {
   items: unknown[];
 }
 
-const checkoutFields = z.object({
+export const checkoutFields = z.object({
   invoice_subtype: subtype,
   payment_method: z.enum(SALE_PAYMENT_METHODS, { error: `payment_method must be one of: ${SALE_PAYMENT_METHODS.join(', ')}.` }),
   discount_total: amountField('discount_total', false),
@@ -125,7 +125,7 @@ export interface HeldCartInput {
 
 const heldItem = z.object({ product_id: z.number().int().positive(), qty: quantity });
 
-const heldFields = z.object({
+export const heldFields = z.object({
   label: z.string().refine((s) => s.length <= HELD_LABEL_MAX, rule('TOO_LONG', `label must be at most ${HELD_LABEL_MAX} characters.`)),
   items: z.array(z.unknown()).superRefine((items, ctx) => {
     for (const item of items) {

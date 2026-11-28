@@ -53,7 +53,7 @@ export interface PurchaseHeader {
   items: unknown[];
 }
 
-const headerFields = z.object({
+export const headerFields = z.object({
   supplier_id: z.number().refine((id) => id > 0, rule('REQUIRED', PURCHASE_REQUIRED_ERROR)),
   items: z.array(z.unknown()).refine((items) => items.length > 0, rule('REQUIRED', PURCHASE_REQUIRED_ERROR)),
   // An enum failure becomes INVALID_CHOICE (toProblem in common.ts).
@@ -110,7 +110,7 @@ export interface PurchaseLineInput {
   tax_rate: (typeof PURCHASE_VAT_RATES)[number];
 }
 
-const lineFields = z.object({
+export const lineFields = z.object({
   qty: z.preprocess(
     toNumberInput,
     z
@@ -142,7 +142,7 @@ export function parsePurchaseLine(entry: unknown): Parsed<PurchaseLineInput> {
 // ------------------------------------------------------------------ payments
 
 // Checked by hand so that every failure keeps the legacy message.
-const amountFields = z.object({
+export const amountFields = z.object({
   amount: z.unknown().transform((value, ctx): number => {
     const amount = toNumberInput(value);
     if (typeof amount !== 'number' || !Number.isFinite(amount)) {

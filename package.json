@@ -17,7 +17,8 @@
     "test": "node scripts/run-vitest.mjs run",
     "test:watch": "node scripts/run-vitest.mjs",
     "admin:create": "tsx scripts/create-admin.ts",
-    "seed:dev": "tsx scripts/seed-dev.ts"
+    "seed:dev": "tsx scripts/seed-dev.ts",
+    "api:docs": "tsx scripts/api-docs.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

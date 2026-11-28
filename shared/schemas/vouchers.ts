@@ -63,7 +63,7 @@ const voucherDate = (today: string) =>
     .refine((d) => !isValidIsoDate(d) || d <= today, rule('FUTURE_DATE', 'voucher_date cannot be after today.'));
 
 // Order of the fields = order of the checks: the legacy two first.
-const voucherFields = (today: string) =>
+export const voucherFields = (today: string) =>
   z.object({
     party_name: text('party_name', INPUT_LIMITS.name).refine((s) => s.length > 0, rule('REQUIRED', PARTY_REQUIRED_ERROR)),
     amount,

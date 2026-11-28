@@ -65,9 +65,9 @@ const partyShape = {
   address_ar: text('address_ar', INPUT_LIMITS.address),
 };
 
-const customerFields = z.object(partyShape);
+export const customerFields = z.object(partyShape);
 // The legacy rule checked the supplier's email before the other fields.
-const supplierFields = z.object({ email, ...partyShape });
+export const supplierFields = z.object({ email, ...partyShape });
 
 /** What was sent (trimmed), or the current value when the field was not sent. */
 function resolve<K extends string>(raw: Raw, keys: readonly K[], existing?: Partial<Record<K, string>>): Record<K, string> {

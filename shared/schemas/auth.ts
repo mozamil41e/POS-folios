@@ -78,7 +78,7 @@ export interface SetupInput {
   password: string;
 }
 
-const setupFields = z.object({ full_name: fullNameField, email: emailField, password: newPasswordField });
+export const setupFields = z.object({ full_name: fullNameField, email: emailField, password: newPasswordField });
 
 /** Problems in the order the legacy route checked them: name, email, password. */
 export function parseSetupInput(raw: Raw): Parsed<SetupInput> {
@@ -93,7 +93,7 @@ export interface LoginInput {
 }
 
 /** Only presence is checked: a wrong format simply does not match an account. */
-const loginFields = z.object({
+export const loginFields = z.object({
   email: z.preprocess(
     (value) => trimmed(value).toLowerCase(),
     z.string().superRefine(check((v) => (v ? null : 'REQUIRED'), LOGIN_REQUIRED_ERROR))

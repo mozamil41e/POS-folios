@@ -1,0 +1,131 @@
+# مسارات API v1
+
+> مولَّد من `server/src/openapi` بالأمر `npm run api:docs` — لا تعدّله يدوياً. المواصفة الكاملة: [openapi.json](openapi.json).
+
+- النجاح: `{ data }`، والقوائم: `{ data, meta: { page, pageSize, total } }`، والأخطاء: `{ error: { code, message, details } }`.
+- الصفحات: `?page=1&pageSize=50` (حتى 200).
+- الدخول: ترويسة `Authorization: Bearer <token>` من `/api/v1/auth/login` (جلسات cookie في R2.6).
+- البيع يتطلب ترويسة `Idempotency-Key`.
+
+## Health
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `GET` | `/api/v1/health` | عام | هل الخادم وقاعدة البيانات متاحان |
+
+## Auth
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `GET` | `/api/v1/auth/status` | عام | هل الإعداد الأول ما زال مفتوحاً |
+| `POST` | `/api/v1/auth/setup` | عام | الإعداد الأول: إنشاء أول مدير |
+| `POST` | `/api/v1/auth/login` | عام | تسجيل الدخول |
+| `GET` | `/api/v1/auth/me` | أي مستخدم مسجّل | المستخدم الحالي وصلاحياته |
+| `POST` | `/api/v1/auth/logout` | أي مستخدم مسجّل | تسجيل الخروج |
+
+## Settings
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `GET` | `/api/v1/settings` | أي مستخدم مسجّل | إعدادات المطعم والطباعة |
+| `PATCH` | `/api/v1/settings` | `settings.manage` | تعديل الإعدادات |
+
+## Roles
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `GET` | `/api/v1/roles` | `users.manage` | كل الأدوار |
+| `POST` | `/api/v1/roles` | `users.manage` | إنشاء دور |
+| `PATCH` | `/api/v1/roles/:id` | `users.manage` | تعديل دور |
+| `DELETE` | `/api/v1/roles/:id` | `users.manage` | حذف دور بلا مستخدمين |
+
+## Users
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `GET` | `/api/v1/users` | `users.manage` | كل حسابات المستخدمين |
+| `POST` | `/api/v1/users` | `users.manage` | إنشاء حساب مستخدم |
+| `PATCH` | `/api/v1/users/:id` | `users.manage` | تعديل حساب مستخدم |
+| `DELETE` | `/api/v1/users/:id` | `users.manage` | حذف حساب مستخدم |
+
+## Customers
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/customers` | `customers.manage` | إضافة عميل |
+| `GET` | `/api/v1/customers` | قراءة `customers` | العملاء، الأقدم أولاً |
+| `GET` | `/api/v1/customers/:id` | قراءة `customers` | عميل واحد |
+| `PATCH` | `/api/v1/customers/:id` | `customers.manage` | تعديل عميل |
+
+## Suppliers
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/suppliers` | `purchases.manage` | إضافة مورد |
+| `GET` | `/api/v1/suppliers` | قراءة `suppliers` | الموردون، الأحدث أولاً |
+| `GET` | `/api/v1/suppliers/:id` | قراءة `suppliers` | مورد واحد |
+| `PATCH` | `/api/v1/suppliers/:id` | `purchases.manage` | تعديل مورد |
+
+## Categories
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/categories` | `inventory.manage` | إضافة تصنيف |
+| `GET` | `/api/v1/categories` | قراءة `categories` | كل التصنيفات بترتيب نقطة البيع |
+| `PATCH` | `/api/v1/categories/:id` | `inventory.manage` | إعادة تسمية تصنيف |
+| `PUT` | `/api/v1/categories/order` | `inventory.manage` | ترتيب التصنيفات |
+| `DELETE` | `/api/v1/categories/:id` | `inventory.manage` | حذف تصنيف بلا أصناف نشطة |
+
+## Products
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/products` | `inventory.manage` | إضافة صنف (الرصيد الافتتاحي حركة مخزون) |
+| `GET` | `/api/v1/products` | قراءة `products` | الأصناف النشطة، الأقدم أولاً |
+| `GET` | `/api/v1/products/:id` | قراءة `products` | صنف نشط واحد |
+| `PATCH` | `/api/v1/products/:id` | `inventory.manage` | تعديل صنف (لا يغيّر الرصيد) |
+| `POST` | `/api/v1/products/import` | `inventory.manage` | استيراد الأصناف من CSV (معاينة افتراضياً) |
+| `DELETE` | `/api/v1/products/:id` | `inventory.manage` | إخفاء صنف |
+
+## Stock
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/stock-movements` | `inventory.adjust` | تسجيل حركة مخزون |
+| `GET` | `/api/v1/stock-movements` | قراءة `movements` | حركات المخزون، الأحدث أولاً |
+
+## Purchases
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/purchases` | `purchases.manage` | تسجيل فاتورة شراء (تضيف للمخزون) |
+| `GET` | `/api/v1/purchases` | قراءة `purchases` | المشتريات وبنودها، الأحدث أولاً |
+| `GET` | `/api/v1/purchases/:id` | قراءة `purchases` | فاتورة شراء واحدة |
+| `POST` | `/api/v1/purchases/:id/payments` | `purchases.manage` | دفعة لمورد |
+
+## Vouchers
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/vouchers` | `vouchers.manage` | تسجيل سند قبض أو صرف |
+| `GET` | `/api/v1/vouchers` | قراءة `vouchers` | السندات بالتاريخ، الأحدث أولاً |
+| `GET` | `/api/v1/vouchers/:id` | قراءة `vouchers` | سند واحد |
+| `POST` | `/api/v1/vouchers/:id/void` | `vouchers.manage` | إلغاء سند مع السبب |
+| `DELETE` | `/api/v1/vouchers/:id` | `vouchers.manage` | مرفوض دائماً: السندات تُلغى ولا تُحذف |
+
+## Held carts
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/held-carts` | `pos.hold` | تعليق طلب |
+| `GET` | `/api/v1/held-carts` | قراءة `heldCarts` | الطلبات المعلقة |
+| `DELETE` | `/api/v1/held-carts/:id` | `pos.hold` | استرجاع طلب معلق أو حذفه |
+
+## Invoices
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/invoices` | `pos.access` | بيع (يتطلب مفتاح منع التكرار) |
+| `GET` | `/api/v1/invoices` | قراءة `invoices` | فواتير البيع والإشعارات الدائنة، الأحدث أولاً |
+| `GET` | `/api/v1/invoices/:id` | قراءة `invoices` | فاتورة واحدة |
+| `POST` | `/api/v1/invoices/:id/credit-note` | `sales.return` | إشعار دائن لفاتورة كاملة مرة واحدة (دون إرجاع المخزون) |

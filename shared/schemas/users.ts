@@ -47,7 +47,7 @@ export interface UserDefaults {
   is_active: number;
 }
 
-const userFields = (password: z.ZodType<string>) =>
+export const userFields = (password: z.ZodType<string>) =>
   z.object({
     full_name: fullNameField,
     email: emailField,

@@ -1,0 +1,320 @@
+import { ALL_PERMISSION_KEYS, type VisibleDataKey } from '../../../shared/permissions.ts';
+import { EMAIL_PATTERN, FULL_NAME_MAX_LENGTH, FULL_NAME_MIN_LENGTH, loginFields, newPasswordField, setupFields } from '../../../shared/schemas/auth.ts';
+import { INPUT_LIMITS } from '../../../shared/schemas/common.ts';
+import { productFields } from '../../../shared/schemas/inventory.ts';
+import { PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX } from '../../../shared/schemas/pagination.ts';
+import { customerFields, supplierFields } from '../../../shared/schemas/parties.ts';
+import { PAYMENT_STATUSES, amountFields, headerFields, lineFields } from '../../../shared/schemas/purchases.ts';
+import { HELD_LABEL_MAX, INVOICE_SUBTYPES, SALE_PAYMENT_METHODS, checkoutFields } from '../../../shared/schemas/sales.ts';
+import { FONT_SIZES, TABLE_PAGE_SIZES, THERMAL_WIDTHS, settingsFields } from '../../../shared/schemas/settings.ts';
+import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH, userFields } from '../../../shared/schemas/users.ts';
+import { VOID_REASON_MAX, VOID_REASON_MIN, VOUCHER_CHANNELS, VOUCHER_KINDS, voucherFields } from '../../../shared/schemas/vouchers.ts';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../../shared/validation.ts';
+import type { PermissionKey } from '../../../shared/types.ts';
+import { arrayOf, boolean, enumOf, fromZod, integer, number, object, string, type JsonSchema } from './schema.ts';
+
+/**
+ * Every /api/v1 route, documented (R2.5d). The order is also the order in
+ * which tests/api/openapi.test.ts runs the examples on an empty database, so
+ * the ids in the examples are the real ones (the four default roles are 1–4,
+ * the first product is 1, ...). Add a new v1 route here: the tests fail
+ * until it is documented and its example works.
+ */
+export type Access =
+  | { kind: 'public' }
+  | { kind: 'session' }
+  | { kind: 'permission'; permission: PermissionKey }
+  | { kind: 'canView'; list: VisibleDataKey };
+
+export interface RouteExample {
+  params?: Record<string, number>;
+  query?: Record<string, string | number>;
+  body?: unknown;
+  headers?: Record<string, string>;
+  /** The status this example answers with (default: the success status). */
+  status?: number;
+}
+
+export interface RouteDoc {
+  method: 'get' | 'post' | 'patch' | 'put' | 'delete';
+  /** Express form: /api/v1/products/:id */
+  path: string;
+  tag: string;
+  summary: string;
+  summaryAr: string;
+  access: Access;
+  paged?: boolean;
+  body?: JsonSchema;
+  headers?: Array<{ name: string; required: boolean; description: string }>;
+  /** The success answer; null when the route only ever answers an error (vouchers DELETE). */
+  success: { status: number; data: string; list?: boolean } | { status: 204 } | null;
+  errors?: readonly string[];
+  example: RouteExample;
+}
+
+const session: Access = { kind: 'session' };
+const pub: Access = { kind: 'public' };
+const perm = (permission: PermissionKey): Access => ({ kind: 'permission', permission });
+const view = (list: VisibleDataKey): Access => ({ kind: 'canView', list });
+const VALIDATION = 'VALIDATION_FAILED';
+const len = (max: number, min = 0) => (min > 0 ? `${min} to ${max} characters.` : `At most ${max} characters.`);
+const notSent = 'Not sent: keeps its current value.';
+
+// ------------------------------------------------------------------- bodies
+const vat = '15 digits starting and ending with 3 (KSA VAT number), or empty.';
+const phone = `Digits (also Arabic), spaces, + - ( ); ${len(INPUT_LIMITS.phone)}`;
+
+const setupBody = fromZod(setupFields, {
+  required: ['full_name', 'email', 'password'],
+  describe: {
+    full_name: len(FULL_NAME_MAX_LENGTH, FULL_NAME_MIN_LENGTH),
+    email: `A valid address (${EMAIL_PATTERN.source}); ${len(INPUT_LIMITS.email)} Stored in lower case.`,
+    password: len(PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH),
+  },
+  extra: { setup_token: string('The SETUP_TOKEN of the server; required when one is configured (always in production).') },
+});
+
+const loginBody = fromZod(loginFields, { required: ['email', 'password'] });
+
+const userBody = (update: boolean) =>
+  fromZod(userFields(newPasswordField), {
+    required: update ? [] : ['full_name', 'email', 'password', 'role_id'],
+    describe: {
+      full_name: len(FULL_NAME_MAX_LENGTH, FULL_NAME_MIN_LENGTH),
+      email: len(INPUT_LIMITS.email),
+      phone,
+      password: update ? `A new password (${len(PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH)}); not sent or empty: unchanged.` : len(PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH),
+    },
+    extra: {
+      role_id: integer('An existing role id.'),
+      is_active: boolean('false or 0 deactivate; default active. Deactivation signs the user out.'),
+    },
+  });
+
+const roleBody = (update: boolean) =>
+  object(
+    {
+      name_ar: string(len(ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH)),
+      name_en: string(`Not sent or empty: the Arabic name.${update ? ` ${notSent}` : ''}`),
+      description_ar: string(),
+      description_en: string('Not sent or empty: the Arabic description.'),
+      permissions: arrayOf(enumOf(ALL_PERMISSION_KEYS), update ? 'Replaces the permissions; not sent: unchanged. The admin role always has all.' : 'Unknown keys are dropped.'),
+    },
+    update ? [] : ['name_ar']
+  );
+
+const settingsBody = fromZod(settingsFields, {
+  describe: {
+    public_base_url: `http(s) link for the receipt QR, saved without a trailing slash; ${len(INPUT_LIMITS.url)} ${notSent}`,
+    name_ar: `Required (with vat_number); ${len(INPUT_LIMITS.name)}`,
+    vat_number: '15 digits starting and ending with 3. Required.',
+    cr_number: len(INPUT_LIMITS.crNumber),
+    street_ar: len(INPUT_LIMITS.street),
+    building_no: len(INPUT_LIMITS.buildingNo),
+    city_ar: len(INPUT_LIMITS.city),
+    postal_code: len(INPUT_LIMITS.postalCode),
+  },
+  override: {
+    thermal_width_mm: enumOf(THERMAL_WIDTHS, 'Paper width in mm.'),
+    auto_print_receipt: enumOf([0, 1, true, false], 'Print the receipt after each sale.'),
+    font_size: enumOf(FONT_SIZES),
+    table_page_size: enumOf(TABLE_PAGE_SIZES, 'Rows per page in the tables.'),
+  },
+});
+
+const partyDescriptions = {
+  name_ar: `Required; ${len(INPUT_LIMITS.name)}`,
+  name_en: `Not sent or empty: the Arabic name. ${len(INPUT_LIMITS.name)}`,
+  vat_number: `${vat} The same number may appear on several records (branches).`,
+  cr_number: len(INPUT_LIMITS.crNumber),
+  phone,
+  address_ar: len(INPUT_LIMITS.address),
+};
+const customerBody = (update: boolean) => fromZod(customerFields, { required: update ? [] : ['name_ar'], describe: partyDescriptions });
+const supplierBody = (update: boolean) =>
+  fromZod(supplierFields, { required: update ? [] : ['name_ar'], describe: { ...partyDescriptions, email: `Optional; a valid address; ${len(INPUT_LIMITS.email)}` } });
+
+const productBody = (update: boolean) =>
+  fromZod(productFields, {
+    required: update ? [] : ['sku', 'name_ar', 'sell_price', 'tax_rate'],
+    describe: {
+      sku: `Barcode / SKU, unique; ${len(INPUT_LIMITS.sku)}`,
+      name_ar: len(INPUT_LIMITS.name),
+      cost_price: `0 to ${INPUT_LIMITS.maxAmount}; hidden from users without cost permission.`,
+      sell_price: `Above 0, at most ${INPUT_LIMITS.maxAmount}; VAT-exclusive.`,
+      min_stock_alert: 'Whole number.',
+      expiry_date: 'YYYY-MM-DD or null.',
+    },
+    override: { tax_rate: enumOf([15, 0], 'VAT in percent: 15 or 0.') },
+    extra: {
+      ...(update ? {} : { stock_qty: integer('Opening stock (recorded as a movement); later changes only through stock movements.') }),
+      category_id: integer('An existing category; or send category_ar to find or create one by name.'),
+      category_ar: string(len(INPUT_LIMITS.category)),
+      category_en: string(len(INPUT_LIMITS.category)),
+    },
+  });
+
+const categoryBody = (update: boolean) =>
+  object({ name_ar: string(`Unique; ${len(INPUT_LIMITS.category)}`), name_en: string('Not sent or empty: the Arabic name.') }, update ? [] : ['name_ar']);
+
+const movementBody = object(
+  {
+    product_id: integer('An active product.'),
+    type: enumOf(['purchase', 'adjustment', 'return'], 'purchase and return add; adjustment adds or takes off by its sign.'),
+    qty: integer(`Not 0; at most ${INPUT_LIMITS.maxQty}. Stock never goes below 0.`),
+    notes: string(len(INPUT_LIMITS.notes)),
+    reference_no: string(`${len(INPUT_LIMITS.reference)} Generated when empty.`),
+  },
+  ['product_id', 'type', 'qty']
+);
+
+const purchaseBody = fromZod(headerFields, {
+  pick: ['supplier_id', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'notes', 'items'],
+  required: ['supplier_id', 'items'],
+  describe: {
+    supplier_id: 'An existing supplier.',
+    paid_amount: 'Read for "partial" only; the status then follows the amount (0: credit, the total: paid).',
+  },
+  override: {
+    payment_status: enumOf(PAYMENT_STATUSES, 'Default paid.'),
+    items: arrayOf(
+      fromZod(lineFields, {
+        required: ['product_id', 'qty'],
+        describe: { qty: `Whole number above 0; at most ${INPUT_LIMITS.maxQty}.`, unit_cost: 'VAT-exclusive; becomes the product cost price.' },
+        override: { tax_rate: enumOf([15, 0], 'Default 15.') },
+        extra: { product_id: integer('An active product.') },
+      }),
+      'At least one line; a product may appear on several lines.'
+    ),
+  },
+  extra: { supplier_invoice_no: string(), notes: string() },
+});
+
+const paymentBody = fromZod(amountFields, { required: ['amount'], override: { amount: number('Above 0; more than is owed is capped.') } });
+
+const voucherBody = fromZod(voucherFields('2026-01-01'), {
+  required: ['party_name', 'amount'],
+  describe: {
+    party_name: len(INPUT_LIMITS.name),
+    voucher_date: 'YYYY-MM-DD, not after today (Riyadh); not sent: today.',
+    category: `${len(INPUT_LIMITS.category)} Empty: a default by type.`,
+    notes: len(INPUT_LIMITS.notes),
+  },
+  override: {
+    amount: number('At least 0.01 after rounding to halalas.'),
+    voucher_type: enumOf(VOUCHER_KINDS, 'Default receipt.'),
+    payment_channel: enumOf(VOUCHER_CHANNELS, 'Default cash.'),
+  },
+});
+
+const voidBody = object({ reason: string(len(VOID_REASON_MAX, VOID_REASON_MIN)) }, ['reason']);
+
+const saleLine = object({ product_id: integer('An active product.'), qty: integer(`Whole number above 0; at most ${INPUT_LIMITS.maxQty}.`) }, ['product_id', 'qty']);
+const checkoutBody = fromZod(checkoutFields, {
+  pick: ['items', 'invoice_subtype', 'payment_method', 'discount_total', 'cash_amount', 'customer_id'],
+  required: ['items'],
+  describe: {
+    discount_total: 'Needs pos.discount; at most the subtotal; VAT shrinks in proportion.',
+    cash_amount: 'Split only: above 0 and below the total; the card part is the rest.',
+  },
+  override: {
+    invoice_subtype: enumOf(INVOICE_SUBTYPES, '0200000 simplified (default) or 0100000 tax invoice (needs a customer with a VAT number).'),
+    payment_method: enumOf(SALE_PAYMENT_METHODS, 'Default cash.'),
+  },
+  extra: { items: arrayOf(saleLine, 'At least one line. Prices and VAT come from the database.'), customer_id: integer('A registered customer; required for a tax invoice.') },
+});
+
+const heldCartBody = object({
+  label: string(`${len(HELD_LABEL_MAX)} Not sent: a generated name.`),
+  items: arrayOf(saleLine),
+  discount: number(),
+  customer_id: integer(),
+  invoice_subtype: enumOf(INVOICE_SUBTYPES),
+});
+
+const IDEMPOTENCY_HEADER = {
+  name: 'Idempotency-Key',
+  required: true,
+  description: '8 to 100 letters, digits, - _ : . One per sale attempt; the same key again returns the first invoice (Idempotent-Replayed: true).',
+};
+
+// --------------------------------------------------------------------- routes
+export const ROUTES: readonly RouteDoc[] = [
+  { method: 'get', path: '/api/v1/health', tag: 'Health', summary: 'Server and database are reachable', summaryAr: 'هل الخادم وقاعدة البيانات متاحان', access: pub, success: { status: 200, data: '{ status: "ok" }' }, errors: ['UNHEALTHY'], example: {} },
+
+  // ----------------------------------------------------------------- auth
+  { method: 'get', path: '/api/v1/auth/status', tag: 'Auth', summary: 'Whether first-run setup is still open', summaryAr: 'هل الإعداد الأول ما زال مفتوحاً', access: pub, success: { status: 200, data: '{ hasUsers, setupTokenRequired }' }, example: {} },
+  { method: 'post', path: '/api/v1/auth/setup', tag: 'Auth', summary: 'First-run setup: the first administrator', summaryAr: 'الإعداد الأول: إنشاء أول مدير', access: pub, body: setupBody, success: { status: 201, data: '{ token, user: AuthUser }' }, errors: ['REGISTRATION_CLOSED', 'INVALID_SETUP_TOKEN', VALIDATION, 'PASSWORD_TOO_SHORT', 'RATE_LIMITED'], example: { body: { full_name: 'Owner', email: 'owner@example.com', password: 'owner-pass-123', setup_token: '<SETUP_TOKEN>' } } },
+  { method: 'post', path: '/api/v1/auth/login', tag: 'Auth', summary: 'Sign in', summaryAr: 'تسجيل الدخول', access: pub, body: loginBody, success: { status: 200, data: '{ token, user: AuthUser }' }, errors: [VALIDATION, 'INVALID_CREDENTIALS', 'LOGIN_LOCKED', 'ACCOUNT_DEACTIVATED', 'RATE_LIMITED'], example: { body: { email: 'owner@example.com', password: 'owner-pass-123' } } },
+  { method: 'get', path: '/api/v1/auth/me', tag: 'Auth', summary: 'The signed-in user and permissions', summaryAr: 'المستخدم الحالي وصلاحياته', access: session, success: { status: 200, data: 'AuthUser' }, example: {} },
+
+  // ------------------------------------------------------------- settings
+  { method: 'get', path: '/api/v1/settings', tag: 'Settings', summary: 'Restaurant and printing settings (public fields)', summaryAr: 'إعدادات المطعم والطباعة', access: session, success: { status: 200, data: 'OrganizationSettings' }, example: {} },
+  { method: 'patch', path: '/api/v1/settings', tag: 'Settings', summary: 'Change the settings', summaryAr: 'تعديل الإعدادات', access: perm('settings.manage'), body: settingsBody, success: { status: 200, data: 'OrganizationSettings' }, errors: [VALIDATION], example: { body: { name_ar: 'مطعم الميزان', vat_number: '300000000000003', city_ar: 'الرياض' } } },
+
+  // ---------------------------------------------------------- users, roles
+  { method: 'get', path: '/api/v1/roles', tag: 'Roles', summary: 'All roles', summaryAr: 'كل الأدوار', access: perm('users.manage'), success: { status: 200, data: 'RoleRecord', list: true }, example: {} },
+  { method: 'post', path: '/api/v1/roles', tag: 'Roles', summary: 'Create a role', summaryAr: 'إنشاء دور', access: perm('users.manage'), body: roleBody(false), success: { status: 201, data: 'RoleRecord' }, errors: [VALIDATION], example: { body: { name_ar: 'مطبخ', name_en: 'Kitchen', permissions: ['inventory.view'] } } },
+  { method: 'patch', path: '/api/v1/roles/:id', tag: 'Roles', summary: 'Change a role', summaryAr: 'تعديل دور', access: perm('users.manage'), body: roleBody(true), success: { status: 200, data: 'RoleRecord' }, errors: [VALIDATION, 'ROLE_NOT_FOUND'], example: { params: { id: 5 }, body: { permissions: ['inventory.view', 'reports.view'] } } },
+  { method: 'get', path: '/api/v1/users', tag: 'Users', summary: 'All user accounts', summaryAr: 'كل حسابات المستخدمين', access: perm('users.manage'), success: { status: 200, data: 'ManagedUser', list: true }, example: {} },
+  { method: 'post', path: '/api/v1/users', tag: 'Users', summary: 'Create a user account', summaryAr: 'إنشاء حساب مستخدم', access: perm('users.manage'), body: userBody(false), success: { status: 201, data: 'ManagedUser' }, errors: [VALIDATION, 'PASSWORD_TOO_SHORT', 'EMAIL_EXISTS'], example: { body: { full_name: 'Cashier One', email: 'cashier@example.com', phone: '0500000000', password: 'cashier-pass-1', role_id: 4, is_active: true } } },
+  { method: 'patch', path: '/api/v1/users/:id', tag: 'Users', summary: 'Change a user account', summaryAr: 'تعديل حساب مستخدم', access: perm('users.manage'), body: userBody(true), success: { status: 200, data: 'ManagedUser' }, errors: [VALIDATION, 'PASSWORD_TOO_SHORT', 'USER_NOT_FOUND', 'EMAIL_EXISTS', 'CANNOT_DEACTIVATE_SELF', 'LAST_ADMIN'], example: { params: { id: 2 }, body: { phone: '0501234567' } } },
+
+  // ----------------------------------------------- customers and suppliers
+  { method: 'post', path: '/api/v1/customers', tag: 'Customers', summary: 'Add a customer', summaryAr: 'إضافة عميل', access: perm('customers.manage'), body: customerBody(false), success: { status: 201, data: 'Customer' }, errors: [VALIDATION], example: { body: { name_ar: 'شركة الأفق', vat_number: '300000000000003', phone: '0500000000' } } },
+  { method: 'get', path: '/api/v1/customers', tag: 'Customers', summary: 'Customers, oldest first', summaryAr: 'العملاء، الأقدم أولاً', access: view('customers'), paged: true, success: { status: 200, data: 'Customer', list: true }, example: {} },
+  { method: 'get', path: '/api/v1/customers/:id', tag: 'Customers', summary: 'One customer', summaryAr: 'عميل واحد', access: view('customers'), success: { status: 200, data: 'Customer' }, errors: ['CUSTOMER_NOT_FOUND'], example: { params: { id: 1 } } },
+  { method: 'patch', path: '/api/v1/customers/:id', tag: 'Customers', summary: 'Change a customer', summaryAr: 'تعديل عميل', access: perm('customers.manage'), body: customerBody(true), success: { status: 200, data: 'Customer' }, errors: [VALIDATION, 'CUSTOMER_NOT_FOUND'], example: { params: { id: 1 }, body: { cr_number: '1010101010' } } },
+  { method: 'post', path: '/api/v1/suppliers', tag: 'Suppliers', summary: 'Add a supplier', summaryAr: 'إضافة مورد', access: perm('purchases.manage'), body: supplierBody(false), success: { status: 201, data: 'Supplier' }, errors: [VALIDATION], example: { body: { name_ar: 'مورد اللحوم', email: 'orders@meat.example' } } },
+  { method: 'get', path: '/api/v1/suppliers', tag: 'Suppliers', summary: 'Suppliers, newest first', summaryAr: 'الموردون، الأحدث أولاً', access: view('suppliers'), paged: true, success: { status: 200, data: 'Supplier', list: true }, example: {} },
+  { method: 'get', path: '/api/v1/suppliers/:id', tag: 'Suppliers', summary: 'One supplier', summaryAr: 'مورد واحد', access: view('suppliers'), success: { status: 200, data: 'Supplier' }, errors: ['SUPPLIER_NOT_FOUND'], example: { params: { id: 1 } } },
+  { method: 'patch', path: '/api/v1/suppliers/:id', tag: 'Suppliers', summary: 'Change a supplier', summaryAr: 'تعديل مورد', access: perm('purchases.manage'), body: supplierBody(true), success: { status: 200, data: 'Supplier' }, errors: [VALIDATION, 'SUPPLIER_NOT_FOUND'], example: { params: { id: 1 }, body: { phone: '0112345678' } } },
+
+  // ---------------------------------------------- categories and products
+  { method: 'post', path: '/api/v1/categories', tag: 'Categories', summary: 'Add a category', summaryAr: 'إضافة تصنيف', access: perm('inventory.manage'), body: categoryBody(false), success: { status: 201, data: 'Category' }, errors: [VALIDATION, 'CATEGORY_EXISTS'], example: { body: { name_ar: 'مشروبات', name_en: 'Drinks' } } },
+  { method: 'post', path: '/api/v1/products', tag: 'Products', summary: 'Add a product (opening stock as a movement)', summaryAr: 'إضافة صنف (الرصيد الافتتاحي حركة مخزون)', access: perm('inventory.manage'), body: productBody(false), success: { status: 201, data: 'Product' }, errors: [VALIDATION, 'SKU_EXISTS'], example: { body: { sku: 'TEA-1', name_ar: 'شاي', name_en: 'Tea', sell_price: 10, cost_price: 4, tax_rate: 15, stock_qty: 50, category_id: 1 } } },
+  { method: 'get', path: '/api/v1/products', tag: 'Products', summary: 'Active products, oldest first', summaryAr: 'الأصناف النشطة، الأقدم أولاً', access: view('products'), paged: true, success: { status: 200, data: 'Product', list: true }, example: { query: { page: 1, pageSize: 50 } } },
+  { method: 'get', path: '/api/v1/products/:id', tag: 'Products', summary: 'One active product', summaryAr: 'صنف نشط واحد', access: view('products'), success: { status: 200, data: 'Product' }, errors: ['PRODUCT_NOT_FOUND'], example: { params: { id: 1 } } },
+  { method: 'patch', path: '/api/v1/products/:id', tag: 'Products', summary: 'Change a product (not its stock)', summaryAr: 'تعديل صنف (لا يغيّر الرصيد)', access: perm('inventory.manage'), body: productBody(true), success: { status: 200, data: 'Product' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'SKU_EXISTS'], example: { params: { id: 1 }, body: { sell_price: 12 } } },
+  { method: 'get', path: '/api/v1/categories', tag: 'Categories', summary: 'All categories in till order', summaryAr: 'كل التصنيفات بترتيب نقطة البيع', access: view('categories'), success: { status: 200, data: 'Category', list: true }, example: {} },
+  { method: 'patch', path: '/api/v1/categories/:id', tag: 'Categories', summary: 'Rename a category (reaches its products)', summaryAr: 'إعادة تسمية تصنيف', access: perm('inventory.manage'), body: categoryBody(true), success: { status: 200, data: 'Category' }, errors: [VALIDATION, 'CATEGORY_NOT_FOUND', 'CATEGORY_EXISTS'], example: { params: { id: 1 }, body: { name_ar: 'مشروبات ساخنة' } } },
+  { method: 'put', path: '/api/v1/categories/order', tag: 'Categories', summary: 'Set the order of all categories', summaryAr: 'ترتيب التصنيفات', access: perm('inventory.manage'), body: object({ ids: arrayOf(integer(), 'Every category id exactly once, in the new order.') }, ['ids']), success: { status: 200, data: 'Category', list: true }, errors: [VALIDATION], example: { body: { ids: [1] } } },
+  { method: 'post', path: '/api/v1/products/import', tag: 'Products', summary: 'Import products from CSV (preview by default)', summaryAr: 'استيراد الأصناف من CSV (معاينة افتراضياً)', access: perm('inventory.manage'), body: object({ csv: string(`The file's text; at most 1000 rows; Arabic or English headings.`), dryRun: boolean('Default true (a preview). false imports, all rows or none.') }, ['csv']), success: { status: 200, data: 'ImportReport' }, errors: ['IMPORT_INVALID'], example: { body: { csv: 'الباركود,الاسم بالعربية,سعر البيع\nCOF-1,قهوة,9\n', dryRun: true } } },
+
+  // ------------------------------------------------------------------ stock
+  { method: 'post', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Record a stock movement', summaryAr: 'تسجيل حركة مخزون', access: perm('inventory.adjust'), body: movementBody, success: { status: 201, data: 'StockMovement' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'INSUFFICIENT_STOCK'], example: { body: { product_id: 1, type: 'adjustment', qty: -2, notes: 'تالف' } } },
+  { method: 'get', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Stock movements, newest first', summaryAr: 'حركات المخزون، الأحدث أولاً', access: view('movements'), paged: true, success: { status: 200, data: 'StockMovement', list: true }, example: {} },
+
+  // -------------------------------------------------------------- purchases
+  { method: 'post', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Record a purchase (adds stock)', summaryAr: 'تسجيل فاتورة شراء (تضيف للمخزون)', access: perm('purchases.manage'), body: purchaseBody, success: { status: 201, data: 'Purchase' }, errors: [VALIDATION, 'SUPPLIER_NOT_FOUND', 'PRODUCT_NOT_FOUND', 'INVALID_PURCHASE_LINE'], example: { body: { supplier_id: 1, supplier_invoice_no: 'S-1001', payment_status: 'credit', items: [{ product_id: 1, qty: 10, unit_cost: 4, tax_rate: 15 }] } } },
+  { method: 'get', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Purchases with lines, newest first', summaryAr: 'المشتريات وبنودها، الأحدث أولاً', access: view('purchases'), paged: true, success: { status: 200, data: 'Purchase', list: true }, example: {} },
+  { method: 'get', path: '/api/v1/purchases/:id', tag: 'Purchases', summary: 'One purchase with its lines', summaryAr: 'فاتورة شراء واحدة', access: view('purchases'), success: { status: 200, data: 'Purchase' }, errors: ['PURCHASE_NOT_FOUND'], example: { params: { id: 1 } } },
+  { method: 'post', path: '/api/v1/purchases/:id/payments', tag: 'Purchases', summary: 'Pay a supplier', summaryAr: 'دفعة لمورد', access: perm('purchases.manage'), body: paymentBody, success: { status: 200, data: 'Purchase' }, errors: [VALIDATION, 'PURCHASE_NOT_FOUND'], example: { params: { id: 1 }, body: { amount: 20 } } },
+
+  // --------------------------------------------------------------- vouchers
+  { method: 'post', path: '/api/v1/vouchers', tag: 'Vouchers', summary: 'Record a cash receipt or payment', summaryAr: 'تسجيل سند قبض أو صرف', access: perm('vouchers.manage'), body: voucherBody, success: { status: 201, data: 'Voucher' }, errors: [VALIDATION], example: { body: { voucher_type: 'payment', payment_channel: 'cash', party_name: 'شركة الكهرباء', category: 'كهرباء', amount: 350 } } },
+  { method: 'get', path: '/api/v1/vouchers', tag: 'Vouchers', summary: 'Vouchers by date, newest first', summaryAr: 'السندات بالتاريخ، الأحدث أولاً', access: view('vouchers'), paged: true, success: { status: 200, data: 'Voucher', list: true }, example: {} },
+  { method: 'get', path: '/api/v1/vouchers/:id', tag: 'Vouchers', summary: 'One voucher', summaryAr: 'سند واحد', access: view('vouchers'), success: { status: 200, data: 'Voucher' }, errors: ['VOUCHER_NOT_FOUND'], example: { params: { id: 1 } } },
+  { method: 'post', path: '/api/v1/vouchers/:id/void', tag: 'Vouchers', summary: 'Void a voucher (who, when, why are kept)', summaryAr: 'إلغاء سند مع السبب', access: perm('vouchers.manage'), body: voidBody, success: { status: 200, data: 'Voucher' }, errors: ['INVALID_ID', 'VOID_REASON_REQUIRED', 'NOT_FOUND', 'ALREADY_VOID'], example: { params: { id: 1 }, body: { reason: 'أُدخل مرتين' } } },
+  { method: 'delete', path: '/api/v1/vouchers/:id', tag: 'Vouchers', summary: 'Always refused: vouchers are voided, never deleted', summaryAr: 'مرفوض دائماً: السندات تُلغى ولا تُحذف', access: perm('vouchers.manage'), success: null, errors: ['VOUCHER_DELETE_NOT_ALLOWED'], example: { params: { id: 1 }, status: 405 } },
+
+  // ------------------------------------------------------------ held carts
+  { method: 'post', path: '/api/v1/held-carts', tag: 'Held carts', summary: 'Put a cart on hold', summaryAr: 'تعليق طلب', access: perm('pos.hold'), body: heldCartBody, success: { status: 201, data: 'HeldCart' }, errors: [VALIDATION], example: { body: { label: 'طاولة 4', items: [{ product_id: 1, qty: 2 }] } } },
+  { method: 'get', path: '/api/v1/held-carts', tag: 'Held carts', summary: 'All held carts, newest first', summaryAr: 'الطلبات المعلقة', access: view('heldCarts'), success: { status: 200, data: 'HeldCart', list: true }, example: {} },
+  { method: 'delete', path: '/api/v1/held-carts/:id', tag: 'Held carts', summary: 'Take a cart back or drop it', summaryAr: 'استرجاع طلب معلق أو حذفه', access: perm('pos.hold'), success: { status: 204 }, example: { params: { id: 1 } } },
+
+  // -------------------------------------------------------- invoices (sales)
+  { method: 'post', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sell (checkout); requires an Idempotency-Key', summaryAr: 'بيع (يتطلب مفتاح منع التكرار)', access: perm('pos.access'), body: checkoutBody, headers: [IDEMPOTENCY_HEADER], success: { status: 201, data: 'Invoice' }, errors: ['IDEMPOTENCY_KEY_REQUIRED', 'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_KEY_REUSED', 'INVALID_DOCUMENT_TYPE', VALIDATION, 'DISCOUNT_NOT_ALLOWED', 'CUSTOMER_NOT_FOUND', 'CUSTOMER_REQUIRED', 'CUSTOMER_VAT_INVALID', 'INVALID_QTY', 'PRODUCT_NOT_FOUND', 'INSUFFICIENT_STOCK', 'INVALID_SPLIT'], example: { headers: { 'Idempotency-Key': '3f1c2a9e-7b4d-4c1e-9a2b-1f0e9d8c7b6a' }, body: { items: [{ product_id: 1, qty: 2 }], payment_method: 'split', cash_amount: 10, invoice_subtype: '0200000', discount_total: 0 } } },
+  { method: 'get', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sales and credit notes with lines, newest first', summaryAr: 'فواتير البيع والإشعارات الدائنة، الأحدث أولاً', access: view('invoices'), paged: true, success: { status: 200, data: 'Invoice', list: true }, example: {} },
+  { method: 'get', path: '/api/v1/invoices/:id', tag: 'Invoices', summary: 'One invoice or credit note with its lines', summaryAr: 'فاتورة واحدة', access: view('invoices'), success: { status: 200, data: 'Invoice' }, errors: ['INVOICE_NOT_FOUND'], example: { params: { id: 1 } } },
+  { method: 'post', path: '/api/v1/invoices/:id/credit-note', tag: 'Invoices', summary: 'Reverse a whole sale, once (no restock, D5)', summaryAr: 'إشعار دائن لفاتورة كاملة مرة واحدة (دون إرجاع المخزون)', access: perm('sales.return'), success: { status: 201, data: 'Invoice' }, errors: ['INVOICE_NOT_FOUND', 'NOT_A_SALES_INVOICE', 'ALREADY_RETURNED'], example: { params: { id: 1 } } },
+
+  // ----------------------------------------------------------- deletions
+  { method: 'delete', path: '/api/v1/products/:id', tag: 'Products', summary: 'Hide a product (soft delete)', summaryAr: 'إخفاء صنف', access: perm('inventory.manage'), success: { status: 204 }, example: { params: { id: 1 } } },
+  { method: 'delete', path: '/api/v1/categories/:id', tag: 'Categories', summary: 'Delete a category without active products', summaryAr: 'حذف تصنيف بلا أصناف نشطة', access: perm('inventory.manage'), success: { status: 204 }, errors: ['CATEGORY_NOT_FOUND', 'CATEGORY_IN_USE'], example: { params: { id: 1 } } },
+  { method: 'delete', path: '/api/v1/roles/:id', tag: 'Roles', summary: 'Delete a role without users', summaryAr: 'حذف دور بلا مستخدمين', access: perm('users.manage'), success: { status: 204 }, errors: ['ROLE_NOT_FOUND', 'SYSTEM_ROLE', 'ROLE_IN_USE'], example: { params: { id: 5 } } },
+  { method: 'delete', path: '/api/v1/users/:id', tag: 'Users', summary: 'Delete a user account (and its sessions)', summaryAr: 'حذف حساب مستخدم', access: perm('users.manage'), success: { status: 204 }, errors: ['USER_NOT_FOUND', 'CANNOT_DELETE_SELF'], example: { params: { id: 2 } } },
+  { method: 'post', path: '/api/v1/auth/logout', tag: 'Auth', summary: 'Sign out this session', summaryAr: 'تسجيل الخروج', access: session, success: { status: 204 }, example: {} },
+];
+
+export const PAGING = { defaultSize: PAGE_SIZE_DEFAULT, maxSize: PAGE_SIZE_MAX };

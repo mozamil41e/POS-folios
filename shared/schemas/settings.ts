@@ -103,7 +103,7 @@ function choice<T extends string | number>(field: string, allowed: readonly T[],
 
 // Order of the fields = order of the checks, as in the legacy route: the
 // public link first, then the store name and VAT number, then the rest.
-const settingsFields = z.object({
+export const settingsFields = z.object({
   public_base_url: checked(publicBaseUrl),
   name_ar: checked(required('name_ar', INPUT_LIMITS.name)),
   vat_number: checked(vatNumber),

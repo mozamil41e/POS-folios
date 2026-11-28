@@ -67,7 +67,7 @@ function isRealDate(value: string): boolean {
 }
 
 // Field order = the order problems are reported in.
-const productFields = z.object({
+export const productFields = z.object({
   name_ar: requiredTextField('name_ar', INPUT_LIMITS.name),
   sku: requiredTextField('sku', INPUT_LIMITS.sku),
   name_en: textField('name_en', INPUT_LIMITS.name),

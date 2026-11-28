@@ -76,6 +76,7 @@ npm run typecheck    # tsc --noEmit
 npm test             # Vitest: tests/api (Node) + tests/ui (jsdom, opted in per file)
 npm run admin:create # create an admin from the command line
 npm run seed:dev     # load demo data into an EMPTY development DB (refuses in production)
+npm run api:docs     # write docs/api/openapi.json + README.md from server/src/openapi (after changing a v1 route)
 ```
 
 Production always starts empty (R1.7): no demo products, customers or invoices, only the 4 default roles and a neutral settings row.
@@ -238,7 +239,7 @@ These facts come from Hostinger's support pages. Design around them:
 - The server computes all totals from DB prices and recipes. Never trust client totals, document types, costs or numbers.
 - Return DTOs built from allowlists. **Never `SELECT *` into a response.** Settings go out through a public DTO.
 - Error codes are stable and translated by the client. The server never sends localized UI strings.
-- Keep the OpenAPI spec generated from zod up to date (`docs/api/`).
+- OpenAPI (R2.5d): every v1 route is described in `server/src/openapi/registry.ts`: access, body schema built from the route's own zod rules with `fromZod` (`server/src/openapi/schema.ts`), error codes, and a working example. `npm run api:docs` writes `docs/api/openapi.json` and `docs/api/README.md` (repository only, not served). `tests/api/openapi.test.ts` fails when a v1 route is not in the registry, an example stops returning its documented status, or `docs/api` is stale. New v1 route: add it to the registry, in example order, then run `npm run api:docs`.
 
 ---
 
@@ -339,7 +340,7 @@ These facts come from Hostinger's support pages. Design around them:
 Project lifecycle, in order, each with acceptance criteria and a phase report:
 **Understand → Audit → Stabilize → Refactor → Test → Deploy & Operate**. SaaS Transformation is a later, separate project. Don't skip a phase: no refactoring before stabilization, and no SaaS before the base architecture is sound.
 
-Current position: **R0 and R1 are done; in R2, R2.1–R2.4 are done (every route is in a module); next are R2.5 (API v1) and R2.6 (cookie sessions)**, then R3 (MariaDB). See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
+Current position: **R0 and R1 are done; in R2, R2.1–R2.5 are done (every route is in a module; API v1 reads, writes and OpenAPI docs). R2.5d is on branch `r2/openapi` and deploys with R2.6 (owner's decision). Next is R2.6 (cookie sessions + CSRF)**, then R3 (MariaDB). See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
 
 ---
 

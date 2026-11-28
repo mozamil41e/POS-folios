@@ -1,0 +1,4574 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mizan POS API",
+    "version": "1.0.0",
+    "description": "API v1 of Mizan POS (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. Generated from server/src/openapi by `npm run api:docs`; do not edit by hand."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health"
+    },
+    {
+      "name": "Auth"
+    },
+    {
+      "name": "Settings"
+    },
+    {
+      "name": "Roles"
+    },
+    {
+      "name": "Users"
+    },
+    {
+      "name": "Customers"
+    },
+    {
+      "name": "Suppliers"
+    },
+    {
+      "name": "Categories"
+    },
+    {
+      "name": "Products"
+    },
+    {
+      "name": "Stock"
+    },
+    {
+      "name": "Purchases"
+    },
+    {
+      "name": "Vouchers"
+    },
+    {
+      "name": "Held carts"
+    },
+    {
+      "name": "Invoices"
+    }
+  ],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Server and database are reachable",
+        "description": "Public (no session).",
+        "operationId": "getApiV1Health",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "{ status: \"ok\" } (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: UNHEALTHY.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/status": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Whether first-run setup is still open",
+        "description": "Public (no session).",
+        "operationId": "getApiV1AuthStatus",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "{ hasUsers, setupTokenRequired } (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/setup": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "First-run setup: the first administrator",
+        "description": "Public (no session).",
+        "operationId": "postApiV1AuthSetup",
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "{ token, user: AuthUser } (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: REGISTRATION_CLOSED, INVALID_SETUP_TOKEN, VALIDATION_FAILED, PASSWORD_TOO_SHORT, RATE_LIMITED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "full_name": {
+                    "type": "string",
+                    "description": "2 to 100 characters."
+                  },
+                  "email": {
+                    "type": "string",
+                    "description": "A valid address (^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$); At most 160 characters. Stored in lower case."
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "8 to 128 characters."
+                  },
+                  "setup_token": {
+                    "type": "string",
+                    "description": "The SETUP_TOKEN of the server; required when one is configured (always in production)."
+                  }
+                },
+                "required": [
+                  "full_name",
+                  "email",
+                  "password"
+                ]
+              },
+              "example": {
+                "full_name": "Owner",
+                "email": "owner@example.com",
+                "password": "owner-pass-123",
+                "setup_token": "<SETUP_TOKEN>"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in",
+        "description": "Public (no session).",
+        "operationId": "postApiV1AuthLogin",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "{ token, user: AuthUser } (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, INVALID_CREDENTIALS, LOGIN_LOCKED, ACCOUNT_DEACTIVATED, RATE_LIMITED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              },
+              "example": {
+                "email": "owner@example.com",
+                "password": "owner-pass-123"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "The signed-in user and permissions",
+        "description": "Any signed-in user.",
+        "operationId": "getApiV1AuthMe",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "AuthUser (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Restaurant and printing settings (public fields)",
+        "description": "Any signed-in user.",
+        "operationId": "getApiV1Settings",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "OrganizationSettings (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Change the settings",
+        "description": "Permission settings.manage.",
+        "operationId": "patchApiV1Settings",
+        "x-permission": "settings.manage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "OrganizationSettings (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "public_base_url": {
+                    "type": "string",
+                    "description": "http(s) link for the receipt QR, saved without a trailing slash; At most 300 characters. Not sent: keeps its current value."
+                  },
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Required (with vat_number); At most 120 characters."
+                  },
+                  "vat_number": {
+                    "type": "string",
+                    "description": "15 digits starting and ending with 3. Required."
+                  },
+                  "name_en": {
+                    "type": "string"
+                  },
+                  "cr_number": {
+                    "type": "string",
+                    "description": "At most 30 characters."
+                  },
+                  "street_ar": {
+                    "type": "string",
+                    "description": "At most 120 characters."
+                  },
+                  "building_no": {
+                    "type": "string",
+                    "description": "At most 20 characters."
+                  },
+                  "city_ar": {
+                    "type": "string",
+                    "description": "At most 60 characters."
+                  },
+                  "postal_code": {
+                    "type": "string",
+                    "description": "At most 20 characters."
+                  },
+                  "thermal_width_mm": {
+                    "enum": [
+                      58,
+                      80
+                    ],
+                    "description": "Paper width in mm."
+                  },
+                  "auto_print_receipt": {
+                    "enum": [
+                      0,
+                      1,
+                      true,
+                      false
+                    ],
+                    "description": "Print the receipt after each sale."
+                  },
+                  "font_size": {
+                    "enum": [
+                      "small",
+                      "medium",
+                      "large"
+                    ]
+                  },
+                  "table_page_size": {
+                    "enum": [
+                      5,
+                      10,
+                      20,
+                      50
+                    ],
+                    "description": "Rows per page in the tables."
+                  }
+                }
+              },
+              "example": {
+                "name_ar": "مطعم الميزان",
+                "vat_number": "300000000000003",
+                "city_ar": "الرياض"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles": {
+      "get": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "All roles",
+        "description": "Permission users.manage.",
+        "operationId": "getApiV1Roles",
+        "x-permission": "users.manage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "RoleRecord (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Create a role",
+        "description": "Permission users.manage.",
+        "operationId": "postApiV1Roles",
+        "x-permission": "users.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "RoleRecord (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "2 to 60 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name."
+                  },
+                  "description_ar": {
+                    "type": "string"
+                  },
+                  "description_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic description."
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "pos.access",
+                        "pos.discount",
+                        "pos.hold",
+                        "sales.view",
+                        "sales.return",
+                        "customers.manage",
+                        "inventory.view",
+                        "inventory.manage",
+                        "inventory.adjust",
+                        "purchases.view",
+                        "purchases.manage",
+                        "reports.view",
+                        "vouchers.manage",
+                        "settings.manage",
+                        "users.manage"
+                      ]
+                    },
+                    "description": "Unknown keys are dropped."
+                  }
+                },
+                "required": [
+                  "name_ar"
+                ]
+              },
+              "example": {
+                "name_ar": "مطبخ",
+                "name_en": "Kitchen",
+                "permissions": [
+                  "inventory.view"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles/{id}": {
+      "patch": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Change a role",
+        "description": "Permission users.manage.",
+        "operationId": "patchApiV1RolesId",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "RoleRecord (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, ROLE_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "2 to 60 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name. Not sent: keeps its current value."
+                  },
+                  "description_ar": {
+                    "type": "string"
+                  },
+                  "description_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic description."
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "pos.access",
+                        "pos.discount",
+                        "pos.hold",
+                        "sales.view",
+                        "sales.return",
+                        "customers.manage",
+                        "inventory.view",
+                        "inventory.manage",
+                        "inventory.adjust",
+                        "purchases.view",
+                        "purchases.manage",
+                        "reports.view",
+                        "vouchers.manage",
+                        "settings.manage",
+                        "users.manage"
+                      ]
+                    },
+                    "description": "Replaces the permissions; not sent: unchanged. The admin role always has all."
+                  }
+                }
+              },
+              "example": {
+                "permissions": [
+                  "inventory.view",
+                  "reports.view"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Delete a role without users",
+        "description": "Permission users.manage.",
+        "operationId": "deleteApiV1RolesId",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success, no body"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: ROLE_NOT_FOUND, SYSTEM_ROLE, ROLE_IN_USE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "All user accounts",
+        "description": "Permission users.manage.",
+        "operationId": "getApiV1Users",
+        "x-permission": "users.manage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "ManagedUser (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Create a user account",
+        "description": "Permission users.manage.",
+        "operationId": "postApiV1Users",
+        "x-permission": "users.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ManagedUser (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, PASSWORD_TOO_SHORT, EMAIL_EXISTS.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "full_name": {
+                    "type": "string",
+                    "description": "2 to 100 characters."
+                  },
+                  "email": {
+                    "type": "string",
+                    "description": "At most 160 characters."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "8 to 128 characters."
+                  },
+                  "role_id": {
+                    "type": "integer",
+                    "description": "An existing role id."
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "description": "false or 0 deactivate; default active. Deactivation signs the user out."
+                  }
+                },
+                "required": [
+                  "full_name",
+                  "email",
+                  "password",
+                  "role_id"
+                ]
+              },
+              "example": {
+                "full_name": "Cashier One",
+                "email": "cashier@example.com",
+                "phone": "0500000000",
+                "password": "cashier-pass-1",
+                "role_id": 4,
+                "is_active": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}": {
+      "patch": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Change a user account",
+        "description": "Permission users.manage.",
+        "operationId": "patchApiV1UsersId",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ManagedUser (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, PASSWORD_TOO_SHORT, USER_NOT_FOUND, EMAIL_EXISTS, CANNOT_DEACTIVATE_SELF, LAST_ADMIN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "full_name": {
+                    "type": "string",
+                    "description": "2 to 100 characters."
+                  },
+                  "email": {
+                    "type": "string",
+                    "description": "At most 160 characters."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "A new password (8 to 128 characters.); not sent or empty: unchanged."
+                  },
+                  "role_id": {
+                    "type": "integer",
+                    "description": "An existing role id."
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "description": "false or 0 deactivate; default active. Deactivation signs the user out."
+                  }
+                }
+              },
+              "example": {
+                "phone": "0501234567"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Delete a user account (and its sessions)",
+        "description": "Permission users.manage.",
+        "operationId": "deleteApiV1UsersId",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success, no body"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: USER_NOT_FOUND, CANNOT_DELETE_SELF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Add a customer",
+        "description": "Permission customers.manage.",
+        "operationId": "postApiV1Customers",
+        "x-permission": "customers.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Customer (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Required; At most 120 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                  },
+                  "vat_number": {
+                    "type": "string",
+                    "description": "15 digits starting and ending with 3 (KSA VAT number), or empty. The same number may appear on several records (branches)."
+                  },
+                  "cr_number": {
+                    "type": "string",
+                    "description": "At most 30 characters."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                  },
+                  "address_ar": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  }
+                },
+                "required": [
+                  "name_ar"
+                ]
+              },
+              "example": {
+                "name_ar": "شركة الأفق",
+                "vat_number": "300000000000003",
+                "phone": "0500000000"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Customers, oldest first",
+        "description": "Read rule \"customers\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Customers",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Customer (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers/{id}": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "One customer",
+        "description": "Read rule \"customers\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1CustomersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Customer (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: CUSTOMER_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Change a customer",
+        "description": "Permission customers.manage.",
+        "operationId": "patchApiV1CustomersId",
+        "x-permission": "customers.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Customer (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, CUSTOMER_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Required; At most 120 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                  },
+                  "vat_number": {
+                    "type": "string",
+                    "description": "15 digits starting and ending with 3 (KSA VAT number), or empty. The same number may appear on several records (branches)."
+                  },
+                  "cr_number": {
+                    "type": "string",
+                    "description": "At most 30 characters."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                  },
+                  "address_ar": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  }
+                }
+              },
+              "example": {
+                "cr_number": "1010101010"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/suppliers": {
+      "post": {
+        "tags": [
+          "Suppliers"
+        ],
+        "summary": "Add a supplier",
+        "description": "Permission purchases.manage.",
+        "operationId": "postApiV1Suppliers",
+        "x-permission": "purchases.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Supplier (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "description": "Optional; a valid address; At most 160 characters."
+                  },
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Required; At most 120 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                  },
+                  "vat_number": {
+                    "type": "string",
+                    "description": "15 digits starting and ending with 3 (KSA VAT number), or empty. The same number may appear on several records (branches)."
+                  },
+                  "cr_number": {
+                    "type": "string",
+                    "description": "At most 30 characters."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                  },
+                  "address_ar": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  }
+                },
+                "required": [
+                  "name_ar"
+                ]
+              },
+              "example": {
+                "name_ar": "مورد اللحوم",
+                "email": "orders@meat.example"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Suppliers"
+        ],
+        "summary": "Suppliers, newest first",
+        "description": "Read rule \"suppliers\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Suppliers",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Supplier (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/suppliers/{id}": {
+      "get": {
+        "tags": [
+          "Suppliers"
+        ],
+        "summary": "One supplier",
+        "description": "Read rule \"suppliers\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1SuppliersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Supplier (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: SUPPLIER_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Suppliers"
+        ],
+        "summary": "Change a supplier",
+        "description": "Permission purchases.manage.",
+        "operationId": "patchApiV1SuppliersId",
+        "x-permission": "purchases.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Supplier (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, SUPPLIER_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "description": "Optional; a valid address; At most 160 characters."
+                  },
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Required; At most 120 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                  },
+                  "vat_number": {
+                    "type": "string",
+                    "description": "15 digits starting and ending with 3 (KSA VAT number), or empty. The same number may appear on several records (branches)."
+                  },
+                  "cr_number": {
+                    "type": "string",
+                    "description": "At most 30 characters."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                  },
+                  "address_ar": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  }
+                }
+              },
+              "example": {
+                "phone": "0112345678"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/categories": {
+      "post": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Add a category",
+        "description": "Permission inventory.manage.",
+        "operationId": "postApiV1Categories",
+        "x-permission": "inventory.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Category (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, CATEGORY_EXISTS.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Unique; At most 60 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name."
+                  }
+                },
+                "required": [
+                  "name_ar"
+                ]
+              },
+              "example": {
+                "name_ar": "مشروبات",
+                "name_en": "Drinks"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "All categories in till order",
+        "description": "Read rule \"categories\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Categories",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Category (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Add a product (opening stock as a movement)",
+        "description": "Permission inventory.manage.",
+        "operationId": "postApiV1Products",
+        "x-permission": "inventory.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Product (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, SKU_EXISTS.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "At most 120 characters."
+                  },
+                  "sku": {
+                    "type": "string",
+                    "description": "Barcode / SKU, unique; At most 64 characters."
+                  },
+                  "name_en": {
+                    "type": "string"
+                  },
+                  "unit_ar": {
+                    "type": "string"
+                  },
+                  "unit_en": {
+                    "type": "string"
+                  },
+                  "cost_price": {
+                    "type": "number",
+                    "description": "0 to 1000000; hidden from users without cost permission."
+                  },
+                  "sell_price": {
+                    "type": "number",
+                    "description": "Above 0, at most 1000000; VAT-exclusive."
+                  },
+                  "tax_rate": {
+                    "enum": [
+                      15,
+                      0
+                    ],
+                    "description": "VAT in percent: 15 or 0."
+                  },
+                  "min_stock_alert": {
+                    "type": "number",
+                    "description": "Whole number."
+                  },
+                  "expiry_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "YYYY-MM-DD or null."
+                  },
+                  "stock_qty": {
+                    "type": "integer",
+                    "description": "Opening stock (recorded as a movement); later changes only through stock movements."
+                  },
+                  "category_id": {
+                    "type": "integer",
+                    "description": "An existing category; or send category_ar to find or create one by name."
+                  },
+                  "category_ar": {
+                    "type": "string",
+                    "description": "At most 60 characters."
+                  },
+                  "category_en": {
+                    "type": "string",
+                    "description": "At most 60 characters."
+                  }
+                },
+                "required": [
+                  "sku",
+                  "name_ar",
+                  "sell_price",
+                  "tax_rate"
+                ]
+              },
+              "example": {
+                "sku": "TEA-1",
+                "name_ar": "شاي",
+                "name_en": "Tea",
+                "sell_price": 10,
+                "cost_price": 4,
+                "tax_rate": 15,
+                "stock_qty": 50,
+                "category_id": 1
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Active products, oldest first",
+        "description": "Read rule \"products\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Products",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Product (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "One active product",
+        "description": "Read rule \"products\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1ProductsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Product (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: PRODUCT_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Change a product (not its stock)",
+        "description": "Permission inventory.manage.",
+        "operationId": "patchApiV1ProductsId",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Product (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, PRODUCT_NOT_FOUND, SKU_EXISTS.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "At most 120 characters."
+                  },
+                  "sku": {
+                    "type": "string",
+                    "description": "Barcode / SKU, unique; At most 64 characters."
+                  },
+                  "name_en": {
+                    "type": "string"
+                  },
+                  "unit_ar": {
+                    "type": "string"
+                  },
+                  "unit_en": {
+                    "type": "string"
+                  },
+                  "cost_price": {
+                    "type": "number",
+                    "description": "0 to 1000000; hidden from users without cost permission."
+                  },
+                  "sell_price": {
+                    "type": "number",
+                    "description": "Above 0, at most 1000000; VAT-exclusive."
+                  },
+                  "tax_rate": {
+                    "enum": [
+                      15,
+                      0
+                    ],
+                    "description": "VAT in percent: 15 or 0."
+                  },
+                  "min_stock_alert": {
+                    "type": "number",
+                    "description": "Whole number."
+                  },
+                  "expiry_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "YYYY-MM-DD or null."
+                  },
+                  "category_id": {
+                    "type": "integer",
+                    "description": "An existing category; or send category_ar to find or create one by name."
+                  },
+                  "category_ar": {
+                    "type": "string",
+                    "description": "At most 60 characters."
+                  },
+                  "category_en": {
+                    "type": "string",
+                    "description": "At most 60 characters."
+                  }
+                }
+              },
+              "example": {
+                "sell_price": 12
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Hide a product (soft delete)",
+        "description": "Permission inventory.manage.",
+        "operationId": "deleteApiV1ProductsId",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success, no body"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/categories/{id}": {
+      "patch": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Rename a category (reaches its products)",
+        "description": "Permission inventory.manage.",
+        "operationId": "patchApiV1CategoriesId",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Category (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, CATEGORY_NOT_FOUND, CATEGORY_EXISTS.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Unique; At most 60 characters."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "Not sent or empty: the Arabic name."
+                  }
+                }
+              },
+              "example": {
+                "name_ar": "مشروبات ساخنة"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Delete a category without active products",
+        "description": "Permission inventory.manage.",
+        "operationId": "deleteApiV1CategoriesId",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success, no body"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: CATEGORY_NOT_FOUND, CATEGORY_IN_USE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/categories/order": {
+      "put": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Set the order of all categories",
+        "description": "Permission inventory.manage.",
+        "operationId": "putApiV1CategoriesOrder",
+        "x-permission": "inventory.manage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Category (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "Every category id exactly once, in the new order."
+                  }
+                },
+                "required": [
+                  "ids"
+                ]
+              },
+              "example": {
+                "ids": [
+                  1
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/import": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Import products from CSV (preview by default)",
+        "description": "Permission inventory.manage.",
+        "operationId": "postApiV1ProductsImport",
+        "x-permission": "inventory.manage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ImportReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: IMPORT_INVALID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "csv": {
+                    "type": "string",
+                    "description": "The file's text; at most 1000 rows; Arabic or English headings."
+                  },
+                  "dryRun": {
+                    "type": "boolean",
+                    "description": "Default true (a preview). false imports, all rows or none."
+                  }
+                },
+                "required": [
+                  "csv"
+                ]
+              },
+              "example": {
+                "csv": "الباركود,الاسم بالعربية,سعر البيع\nCOF-1,قهوة,9\n",
+                "dryRun": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stock-movements": {
+      "post": {
+        "tags": [
+          "Stock"
+        ],
+        "summary": "Record a stock movement",
+        "description": "Permission inventory.adjust.",
+        "operationId": "postApiV1StockMovements",
+        "x-permission": "inventory.adjust",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "StockMovement (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, PRODUCT_NOT_FOUND, INSUFFICIENT_STOCK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "product_id": {
+                    "type": "integer",
+                    "description": "An active product."
+                  },
+                  "type": {
+                    "enum": [
+                      "purchase",
+                      "adjustment",
+                      "return"
+                    ],
+                    "description": "purchase and return add; adjustment adds or takes off by its sign."
+                  },
+                  "qty": {
+                    "type": "integer",
+                    "description": "Not 0; at most 1000000. Stock never goes below 0."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  },
+                  "reference_no": {
+                    "type": "string",
+                    "description": "At most 60 characters. Generated when empty."
+                  }
+                },
+                "required": [
+                  "product_id",
+                  "type",
+                  "qty"
+                ]
+              },
+              "example": {
+                "product_id": 1,
+                "type": "adjustment",
+                "qty": -2,
+                "notes": "تالف"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Stock"
+        ],
+        "summary": "Stock movements, newest first",
+        "description": "Read rule \"movements\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1StockMovements",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "StockMovement (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases": {
+      "post": {
+        "tags": [
+          "Purchases"
+        ],
+        "summary": "Record a purchase (adds stock)",
+        "description": "Permission purchases.manage.",
+        "operationId": "postApiV1Purchases",
+        "x-permission": "purchases.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Purchase (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, SUPPLIER_NOT_FOUND, PRODUCT_NOT_FOUND, INVALID_PURCHASE_LINE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "supplier_id": {
+                    "type": "number",
+                    "description": "An existing supplier."
+                  },
+                  "supplier_invoice_no": {
+                    "type": "string"
+                  },
+                  "payment_status": {
+                    "enum": [
+                      "paid",
+                      "credit",
+                      "partial"
+                    ],
+                    "description": "Default paid."
+                  },
+                  "paid_amount": {
+                    "type": "number",
+                    "description": "Read for \"partial\" only; the status then follows the amount (0: credit, the total: paid)."
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "qty": {
+                          "type": "number",
+                          "description": "Whole number above 0; at most 1000000."
+                        },
+                        "unit_cost": {
+                          "type": "number",
+                          "description": "VAT-exclusive; becomes the product cost price."
+                        },
+                        "tax_rate": {
+                          "enum": [
+                            15,
+                            0
+                          ],
+                          "description": "Default 15."
+                        },
+                        "product_id": {
+                          "type": "integer",
+                          "description": "An active product."
+                        }
+                      },
+                      "required": [
+                        "product_id",
+                        "qty"
+                      ]
+                    },
+                    "description": "At least one line; a product may appear on several lines."
+                  }
+                },
+                "required": [
+                  "supplier_id",
+                  "items"
+                ]
+              },
+              "example": {
+                "supplier_id": 1,
+                "supplier_invoice_no": "S-1001",
+                "payment_status": "credit",
+                "items": [
+                  {
+                    "product_id": 1,
+                    "qty": 10,
+                    "unit_cost": 4,
+                    "tax_rate": 15
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "summary": "Purchases with lines, newest first",
+        "description": "Read rule \"purchases\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Purchases",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Purchase (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases/{id}": {
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "summary": "One purchase with its lines",
+        "description": "Read rule \"purchases\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1PurchasesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Purchase (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: PURCHASE_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases/{id}/payments": {
+      "post": {
+        "tags": [
+          "Purchases"
+        ],
+        "summary": "Pay a supplier",
+        "description": "Permission purchases.manage.",
+        "operationId": "postApiV1PurchasesIdPayments",
+        "x-permission": "purchases.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Purchase (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, PURCHASE_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number",
+                    "description": "Above 0; more than is owed is capped."
+                  }
+                },
+                "required": [
+                  "amount"
+                ]
+              },
+              "example": {
+                "amount": 20
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vouchers": {
+      "post": {
+        "tags": [
+          "Vouchers"
+        ],
+        "summary": "Record a cash receipt or payment",
+        "description": "Permission vouchers.manage.",
+        "operationId": "postApiV1Vouchers",
+        "x-permission": "vouchers.manage",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Voucher (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "party_name": {
+                    "type": "string",
+                    "description": "At most 120 characters."
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "At least 0.01 after rounding to halalas."
+                  },
+                  "voucher_type": {
+                    "enum": [
+                      "receipt",
+                      "payment"
+                    ],
+                    "description": "Default receipt."
+                  },
+                  "payment_channel": {
+                    "enum": [
+                      "cash",
+                      "bank"
+                    ],
+                    "description": "Default cash."
+                  },
+                  "voucher_date": {
+                    "type": "string",
+                    "description": "YYYY-MM-DD, not after today (Riyadh); not sent: today."
+                  },
+                  "category": {
+                    "type": "string",
+                    "description": "At most 60 characters. Empty: a default by type."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  }
+                },
+                "required": [
+                  "party_name",
+                  "amount"
+                ]
+              },
+              "example": {
+                "voucher_type": "payment",
+                "payment_channel": "cash",
+                "party_name": "شركة الكهرباء",
+                "category": "كهرباء",
+                "amount": 350
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Vouchers"
+        ],
+        "summary": "Vouchers by date, newest first",
+        "description": "Read rule \"vouchers\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Vouchers",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Voucher (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vouchers/{id}": {
+      "get": {
+        "tags": [
+          "Vouchers"
+        ],
+        "summary": "One voucher",
+        "description": "Read rule \"vouchers\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1VouchersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Voucher (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VOUCHER_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Vouchers"
+        ],
+        "summary": "Always refused: vouchers are voided, never deleted",
+        "description": "Permission vouchers.manage.",
+        "operationId": "deleteApiV1VouchersId",
+        "x-permission": "vouchers.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VOUCHER_DELETE_NOT_ALLOWED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vouchers/{id}/void": {
+      "post": {
+        "tags": [
+          "Vouchers"
+        ],
+        "summary": "Void a voucher (who, when, why are kept)",
+        "description": "Permission vouchers.manage.",
+        "operationId": "postApiV1VouchersIdVoid",
+        "x-permission": "vouchers.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Voucher (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, VOID_REASON_REQUIRED, NOT_FOUND, ALREADY_VOID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "3 to 300 characters."
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              },
+              "example": {
+                "reason": "أُدخل مرتين"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/held-carts": {
+      "post": {
+        "tags": [
+          "Held carts"
+        ],
+        "summary": "Put a cart on hold",
+        "description": "Permission pos.hold.",
+        "operationId": "postApiV1HeldCarts",
+        "x-permission": "pos.hold",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "HeldCart (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "At most 60 characters. Not sent: a generated name."
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "product_id": {
+                          "type": "integer",
+                          "description": "An active product."
+                        },
+                        "qty": {
+                          "type": "integer",
+                          "description": "Whole number above 0; at most 1000000."
+                        }
+                      },
+                      "required": [
+                        "product_id",
+                        "qty"
+                      ]
+                    }
+                  },
+                  "discount": {
+                    "type": "number"
+                  },
+                  "customer_id": {
+                    "type": "integer"
+                  },
+                  "invoice_subtype": {
+                    "enum": [
+                      "0200000",
+                      "0100000"
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "label": "طاولة 4",
+                "items": [
+                  {
+                    "product_id": 1,
+                    "qty": 2
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Held carts"
+        ],
+        "summary": "All held carts, newest first",
+        "description": "Read rule \"heldCarts\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1HeldCarts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "HeldCart (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/held-carts/{id}": {
+      "delete": {
+        "tags": [
+          "Held carts"
+        ],
+        "summary": "Take a cart back or drop it",
+        "description": "Permission pos.hold.",
+        "operationId": "deleteApiV1HeldCartsId",
+        "x-permission": "pos.hold",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success, no body"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invoices": {
+      "post": {
+        "tags": [
+          "Invoices"
+        ],
+        "summary": "Sell (checkout); requires an Idempotency-Key",
+        "description": "Permission pos.access.",
+        "operationId": "postApiV1Invoices",
+        "x-permission": "pos.access",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "8 to 100 letters, digits, - _ : . One per sale attempt; the same key again returns the first invoice (Idempotent-Replayed: true).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Invoice (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: IDEMPOTENCY_KEY_REQUIRED, INVALID_IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED, INVALID_DOCUMENT_TYPE, VALIDATION_FAILED, DISCOUNT_NOT_ALLOWED, CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, CUSTOMER_VAT_INVALID, INVALID_QTY, PRODUCT_NOT_FOUND, INSUFFICIENT_STOCK, INVALID_SPLIT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "product_id": {
+                          "type": "integer",
+                          "description": "An active product."
+                        },
+                        "qty": {
+                          "type": "integer",
+                          "description": "Whole number above 0; at most 1000000."
+                        }
+                      },
+                      "required": [
+                        "product_id",
+                        "qty"
+                      ]
+                    },
+                    "description": "At least one line. Prices and VAT come from the database."
+                  },
+                  "invoice_subtype": {
+                    "enum": [
+                      "0200000",
+                      "0100000"
+                    ],
+                    "description": "0200000 simplified (default) or 0100000 tax invoice (needs a customer with a VAT number)."
+                  },
+                  "payment_method": {
+                    "enum": [
+                      "cash",
+                      "card",
+                      "split"
+                    ],
+                    "description": "Default cash."
+                  },
+                  "discount_total": {
+                    "type": "number",
+                    "description": "Needs pos.discount; at most the subtotal; VAT shrinks in proportion."
+                  },
+                  "cash_amount": {
+                    "type": "number",
+                    "description": "Split only: above 0 and below the total; the card part is the rest."
+                  },
+                  "customer_id": {
+                    "type": "integer",
+                    "description": "A registered customer; required for a tax invoice."
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              },
+              "example": {
+                "items": [
+                  {
+                    "product_id": 1,
+                    "qty": 2
+                  }
+                ],
+                "payment_method": "split",
+                "cash_amount": 10,
+                "invoice_subtype": "0200000",
+                "discount_total": 0
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Invoices"
+        ],
+        "summary": "Sales and credit notes with lines, newest first",
+        "description": "Read rule \"invoices\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Invoices",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Invoice (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invoices/{id}": {
+      "get": {
+        "tags": [
+          "Invoices"
+        ],
+        "summary": "One invoice or credit note with its lines",
+        "description": "Read rule \"invoices\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1InvoicesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Invoice (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVOICE_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invoices/{id}/credit-note": {
+      "post": {
+        "tags": [
+          "Invoices"
+        ],
+        "summary": "Reverse a whole sale, once (no restock, D5)",
+        "description": "Permission sales.return.",
+        "operationId": "postApiV1InvoicesIdCreditNote",
+        "x-permission": "sales.return",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Invoice (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVOICE_NOT_FOUND, NOT_A_SALES_INVOICE, ALREADY_RETURNED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign out this session",
+        "description": "Any signed-in user.",
+        "operationId": "postApiV1AuthLogout",
+        "responses": {
+          "204": {
+            "description": "Success, no body"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The token from /api/v1/auth/login (cookie sessions come in R2.6)."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "details"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Stable code the client translates (e.g. VALIDATION_FAILED)."
+              },
+              "message": {
+                "type": "string",
+                "description": "English, for logs and developers."
+              },
+              "details": {
+                "type": "object",
+                "description": "field and reason for invalid input; more for some codes (available, line, ...)."
+              }
+            }
+          }
+        }
+      },
+      "PageMeta": {
+        "type": "object",
+        "required": [
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}
