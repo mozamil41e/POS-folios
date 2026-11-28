@@ -37,7 +37,7 @@ if (!isValidPasswordLength(password)) {
 }
 
 try {
-  await prepareDatabase();
+  await prepareDatabase(kysely);
 } catch (err) {
   fail(err instanceof Error ? err.message : String(err));
 }

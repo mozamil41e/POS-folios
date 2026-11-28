@@ -86,10 +86,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         'Import server modules inside the test (await import(...)) after createTestApp().'
     );
   }
-  const { migrateToLatest } = await import('../../server/src/db/migrate.ts');
-  await migrateToLatest(kysely);
+  // The server's own start-up step: migrations (R3.5) and the admin role refresh.
   const { prepareDatabase } = await import('../../server/src/db/startup.ts');
-  await prepareDatabase();
+  await prepareDatabase(kysely);
 
   const { createApp } = await import('../../server/src/app.ts');
   const { app } = createApp();

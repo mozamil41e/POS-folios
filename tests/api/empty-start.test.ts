@@ -66,8 +66,8 @@ describe('first start without demo data (R1.7)', () => {
 
     // Two restarts: the start-up step of the server, twice.
     const { prepareDatabase } = await import('../../server/src/db/startup.ts');
-    await prepareDatabase();
-    await prepareDatabase();
+    await prepareDatabase(t.db);
+    await prepareDatabase(t.db);
     expect(await counts()).toEqual(empty);
   });
 

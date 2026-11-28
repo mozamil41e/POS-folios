@@ -3,12 +3,23 @@ import * as m001 from './001-schema-v1.ts';
 import * as m002 from './002-default-data.ts';
 
 /**
+ * A migration of this project (R3.5): Kysely's up/down, plus `destructive`
+ * when it removes or rewrites data. Such a migration needs the owner's
+ * approval (CLAUDE.md §10), and the tables it lists are copied inside the
+ * database just before it runs (server/src/db/migrate.ts).
+ */
+export interface MizanMigration extends Migration {
+  readonly destructive?: { readonly tables: readonly string[] };
+}
+
+/**
  * Every migration, in order (R3.2). Listed in code rather than read from a
  * folder at run time: the server is bundled into one server.js, and
- * production does not run .ts files. A new migration gets the next number and
- * a line here; an applied migration is never edited, only followed by a new one.
+ * production does not run .ts files. A new migration gets the next number
+ * (its name starts with it) and a line here; an applied migration is never
+ * edited, only followed by a new one.
  */
-export const MIGRATIONS: Record<string, Migration> = {
+export const MIGRATIONS: Record<string, MizanMigration> = {
   '001-schema-v1': m001,
   '002-default-data': m002,
 };

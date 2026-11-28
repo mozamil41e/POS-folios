@@ -185,7 +185,7 @@ describe('deleting, option (a) (R1.11c)', () => {
 
     // A restart (the start-up step, R3.3) does not bring it back from the hidden product.
     const { prepareDatabase } = await import('../../server/src/db/startup.ts');
-    await prepareDatabase();
+    await prepareDatabase(t.db);
     expect((await categories()).some((c) => c.name_ar === 'موسمي')).toBe(false);
   });
 });

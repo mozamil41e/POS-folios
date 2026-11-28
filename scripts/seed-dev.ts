@@ -19,7 +19,7 @@ const { seedDemoData } = await import('../server/src/db/seeds/demo.ts');
 
 let seeded = false;
 try {
-  await prepareDatabase();
+  await prepareDatabase(kysely);
   seeded = await seedDemoData(kysely);
 } catch (err) {
   console.error(`seed:dev: ${err instanceof Error ? err.message : String(err)}`);

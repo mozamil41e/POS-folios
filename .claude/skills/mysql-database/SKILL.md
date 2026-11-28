@@ -18,6 +18,15 @@ Engine: **MariaDB 12.3.3 on Hostinger Business** (`SELECT VERSION()`, 2026-11-28
 - A read that decides a write, inside a transaction, uses FOR UPDATE (see `server/src/db/transaction.ts`).
 - Tests: a database per test file (`tests/helpers/app.ts`), `tests/api/mysql-schema.test.ts` for the schema, `tests/api/concurrency.test.ts` for locking.
 
+## Migrations at start-up and recovery (R3.5)
+- `prepareDatabase(kysely, { logger })` runs at every start (`server/src/main.ts`): pending migrations under the database's own lock (`migrationLockName()` in `server/src/db/mysql.ts`), then the admin role refresh. It throws on a failed migration or a lock not obtained in 60 s, and the server exits.
+- A new migration: next number in its name (`003-...`), a line in `migrations/index.ts`, `up` and `down`, one small change. Destructive (drops or rewrites data): add `destructive: { tables: [...] }`, ask the owner first; the tables are copied to `backup_<number>_<table>` before it runs, and a copy left by a failed attempt is kept.
+- Recovery when a start fails in production (hPanel shows "database not ready" in the app's log):
+  1. Read the error. Wrong or missing `DB_*` variables, or the lock held: fix them in hPanel and restart; nothing was changed.
+  2. A migration failed half way: MySQL kept the statements that ran. Look at the schema in phpMyAdmin, undo those statements by hand (or finish them), then restart: the migration runs again from the top. Never mark it as applied by hand.
+  3. Data lost by a destructive migration: restore from `backup_<number>_<table>` (`INSERT ... SELECT`, or `RENAME TABLE`). Drop the copies only once the owner confirms the data is right.
+  4. Last resort: revert `main` to the previous commit, only when the old code works with the schema as it now is.
+
 ## Design rules
 - Engine `InnoDB`, charset `utf8mb4`, collation `utf8mb4_unicode_ci` on every table.
 - Primary keys: `BIGINT UNSIGNED AUTO_INCREMENT`. Tables are plural `snake_case`. Bilingual columns use the `_ar`/`_en` suffix.

@@ -32,11 +32,12 @@ async function main(): Promise<void> {
   const { createApp } = await import('./app.ts');
   const { app, logger, errorHandler } = createApp({ config });
 
-  // R3.3: the database must answer and its schema be current before the
-  // first request (R3.5 will run the pending migrations here).
+  // The database must answer and its schema be current before the first
+  // request: the pending migrations run here (R3.5); a failure stops the start.
   const { prepareDatabase } = await import('./db/startup.ts');
+  const { kysely } = await import('./db/kysely.ts');
   try {
-    await prepareDatabase();
+    await prepareDatabase(kysely, { logger });
   } catch (err) {
     logger.fatal({ err }, 'database not ready');
     console.error(`Mizan POS cannot start: ${err instanceof Error ? err.message : String(err)}`);

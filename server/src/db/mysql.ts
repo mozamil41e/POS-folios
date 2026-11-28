@@ -1,4 +1,13 @@
-import { CompiledQuery, Kysely, MysqlDialect } from 'kysely';
+import crypto from 'node:crypto';
+import {
+  CompiledQuery,
+  Kysely,
+  MysqlAdapter,
+  MysqlDialect,
+  sql,
+  type DialectAdapter,
+  type MysqlDialectConfig,
+} from 'kysely';
 import { createPool, type PoolOptions } from 'mysql2';
 import type { DatabaseConfig } from '../config/env.ts';
 import { isoFromMysql, TimestampPlugin } from './timestamps.ts';
@@ -60,10 +69,77 @@ export function poolOptions(database: DatabaseConfig): PoolOptions {
   };
 }
 
+/**
+ * The migration lock (R3.5). Kysely's own MySQL lock is one fixed GET_LOCK
+ * name, and GET_LOCK names are shared by every database on the server: on
+ * Hostinger's shared MariaDB another customer's migrations could hold it, and
+ * Kysely waits up to an hour without checking it got the lock. Ours carries
+ * the database's name, waits MIGRATION_LOCK_WAIT_SECONDS and refuses to go on
+ * without it. It is released when the migrations end, or by the server if the
+ * process dies (the lock belongs to the connection).
+ */
+export const MIGRATION_LOCK_WAIT_SECONDS = 60;
+
+export class MigrationLockTimeoutError extends Error {
+  constructor(lockName: string, seconds: number) {
+    super(`Another process has been migrating this database for more than ${seconds} s (lock ${lockName}).`);
+    this.name = 'MigrationLockTimeoutError';
+  }
+}
+
+/** One lock per database; GET_LOCK names are at most 64 characters. */
+export function migrationLockName(databaseName: string): string {
+  const name = `mizan_migrations_${databaseName}`;
+  if (name.length <= 64) return name;
+  return `mizan_migrations_${crypto.createHash('sha256').update(databaseName).digest('hex').slice(0, 40)}`;
+}
+
+class MigrationLockAdapter extends MysqlAdapter {
+  readonly #lockName: string;
+  readonly #waitSeconds: number;
+
+  constructor(lockName: string, waitSeconds: number) {
+    super();
+    this.#lockName = lockName;
+    this.#waitSeconds = waitSeconds;
+  }
+
+  override async acquireMigrationLock(db: Kysely<unknown>): Promise<void> {
+    const { rows } = await sql<{ locked: number | null }>`SELECT GET_LOCK(${this.#lockName}, ${this.#waitSeconds}) AS locked`.execute(db);
+    if (Number(rows[0]?.locked) !== 1) throw new MigrationLockTimeoutError(this.#lockName, this.#waitSeconds);
+  }
+
+  override async releaseMigrationLock(db: Kysely<unknown>): Promise<void> {
+    await sql`SELECT RELEASE_LOCK(${this.#lockName})`.execute(db);
+  }
+}
+
+class LockedMigrationsDialect extends MysqlDialect {
+  readonly #adapter: DialectAdapter;
+
+  constructor(config: MysqlDialectConfig, adapter: DialectAdapter) {
+    super(config);
+    this.#adapter = adapter;
+  }
+
+  override createAdapter(): DialectAdapter {
+    return this.#adapter;
+  }
+}
+
+export interface MysqlKyselyOptions {
+  /** How long migrations wait for this database's lock (tests shorten it). */
+  migrationLockWaitSeconds?: number;
+}
+
 /** A query builder on its own pool; close it with `destroy()` when done. */
-export function createMysqlKysely<DB>(database: DatabaseConfig): Kysely<DB> {
+export function createMysqlKysely<DB>(database: DatabaseConfig, options: MysqlKyselyOptions = {}): Kysely<DB> {
+  const adapter = new MigrationLockAdapter(
+    migrationLockName(database.name),
+    options.migrationLockWaitSeconds ?? MIGRATION_LOCK_WAIT_SECONDS
+  );
   return new Kysely<DB>({
-    dialect: new MysqlDialect({
+    dialect: new LockedMigrationsDialect({
       pool: createPool(poolOptions(database)),
       onCreateConnection: async (connection) => {
         await connection.executeQuery(
@@ -72,7 +148,7 @@ export function createMysqlKysely<DB>(database: DatabaseConfig): Kysely<DB> {
           )
         );
       },
-    }),
+    }, adapter),
     plugins: [new TimestampPlugin()],
   });
 }
