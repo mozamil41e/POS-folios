@@ -166,6 +166,17 @@ export const users = {
     return (await q.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst())?.id;
   },
 
+  /**
+   * Locks every account row, in id order, until the transaction ends (R3.3).
+   * Taken first by every transaction that changes accounts or deletes a
+   * role: they then run one after the other, so the checks inside them (email
+   * taken, last user administrator, role in use) read current data and stay
+   * true until commit. The table holds a handful of rows.
+   */
+  async lockAll(q: Executor): Promise<void> {
+    await q.selectFrom('users').select('id').orderBy('id', 'asc').forUpdate().execute();
+  },
+
   /** True when an account other than `exceptId` uses this email. */
   async emailTaken(q: Executor, email: string, exceptId = 0): Promise<boolean> {
     const row = await q

@@ -15,6 +15,8 @@ import type { Executor } from '../../db/kysely.ts';
 export const LOGIN_MAX_FAILURES = 5;
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 export const LOGIN_LOCK_MS = 15 * 60 * 1000;
+/** The length of login_attempts.email (R3.2); longer emails are never recorded. */
+export const LOCKOUT_EMAIL_MAX = 255;
 
 export type LoginFailureResult =
   | { locked: true; retryAfterMs: number }
@@ -22,11 +24,12 @@ export type LoginFailureResult =
 
 const normalise = (email: string) => email.trim().toLowerCase();
 
-function readRow(q: Executor, email: string) {
+function readRow(q: Executor, email: string, forUpdate = false) {
   return q
     .selectFrom('login_attempts')
     .select(['failed_count', 'window_started_at', 'locked_until'])
     .where('email', '=', email)
+    .$if(forUpdate, (qb) => qb.forUpdate())
     .executeTakeFirst();
 }
 
@@ -42,7 +45,15 @@ export async function lockRemainingMs(q: Executor, email: string, now = Date.now
  * the window. Pass the transaction: the read and the write belong together.
  */
 export async function recordFailure(q: Executor, email: string, now = Date.now()): Promise<LoginFailureResult> {
-  const row = await readRow(q, email);
+  // R3.3: the row exists first (INSERT IGNORE, a no-op when it does), then is
+  // read locked: failures sent at the same moment are all counted. A fresh
+  // row (count 0, window starting now) gives the same result as no row.
+  await q
+    .insertInto('login_attempts')
+    .ignore()
+    .values({ email, failed_count: 0, window_started_at: new Date(now).toISOString(), locked_until: null })
+    .execute();
+  const row = await readRow(q, email, true);
   const windowExpired = !row || now - Date.parse(row.window_started_at) >= LOGIN_WINDOW_MS;
   const lockExpired = Boolean(row?.locked_until) && Date.parse(row?.locked_until ?? '') <= now;
 
@@ -53,12 +64,7 @@ export async function recordFailure(q: Executor, email: string, now = Date.now()
   const lockedUntil = failedCount >= LOGIN_MAX_FAILURES ? new Date(now + LOGIN_LOCK_MS).toISOString() : null;
 
   const values = { failed_count: failedCount, window_started_at: windowStartedAt, locked_until: lockedUntil };
-  // Read then insert or update (no dialect-specific upsert, ready for MariaDB in R3).
-  if (row) {
-    await q.updateTable('login_attempts').set(values).where('email', '=', email).execute();
-  } else {
-    await q.insertInto('login_attempts').values({ email, ...values }).execute();
-  }
+  await q.updateTable('login_attempts').set(values).where('email', '=', email).execute();
 
   return lockedUntil
     ? { locked: true, retryAfterMs: LOGIN_LOCK_MS }

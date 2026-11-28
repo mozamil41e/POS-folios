@@ -55,6 +55,9 @@ export const INPUT_LIMITS = {
   notes: 300,
   reference: 60,
   maxAmount: 1_000_000,
+  // R3.3, owner's option (a): the total of one line and of one document. Far
+  // below what DECIMAL(12,2) holds (about 10 billion), with a clear error.
+  maxDocumentAmount: 10_000_000,
   maxQty: 1_000_000,
   maxSortOrder: 100_000,
   maxCategories: 500,

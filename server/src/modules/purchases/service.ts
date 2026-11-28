@@ -1,4 +1,6 @@
+import { riyadhDate } from '../../../../shared/dates.ts';
 import { lineAmounts, roundMoney, sumMoney } from '../../../../shared/money.ts';
+import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import type { FieldProblem, Raw } from '../../../../shared/schemas/common.ts';
 import {
   initialPayment,
@@ -13,9 +15,9 @@ import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
 import { kysely } from '../../db/kysely.ts';
 import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
-import { AppError, NotFoundError } from '../../shared/errors.ts';
+import { amountTooLarge, AppError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
-import { findActiveProduct, receiveStock } from '../inventory/service.ts';
+import { lockProducts, receiveStock } from '../inventory/service.ts';
 import { suppliers } from '../suppliers/repository.ts';
 import * as repo from './repository.ts';
 
@@ -45,7 +47,8 @@ export const lists = {
 
 export async function createPurchase(raw: Raw): Promise<number> {
   const header = valueOrThrow(parsePurchaseHeader(raw));
-  const now = new Date().toISOString();
+  const received = new Date();
+  const now = received.toISOString();
 
   return withTransaction(async (trx) => {
     const supplier = await suppliers.findById(trx, header.supplier_id);
@@ -53,20 +56,32 @@ export async function createPurchase(raw: Raw): Promise<number> {
     // Atomic yearly number (R1.8); rolled back with a failed purchase.
     const purchaseNumber = await nextDocumentNumber(trx, 'PO');
 
+    // The products locked in id order first (R3.3), so two purchases never deadlock.
+    const locked = await lockProducts(
+      trx,
+      header.items.flatMap((entry) => {
+        const parsed = parsePurchaseLine(entry);
+        return parsed.ok ? [parsed.value.product_id] : [];
+      })
+    );
+
     // Line by line, as before: the first bad line or unknown product stops it.
     const lines: Array<PurchaseLineInput & { product: Product; amounts: ReturnType<typeof lineAmounts> }> = [];
     for (const [index, entry] of header.items.entries()) {
       const parsed = parsePurchaseLine(entry);
       if (!parsed.ok) throw invalidLine(index + 1, parsed.problems[0]);
-      const product = await findActiveProduct(trx, parsed.value.product_id);
-      if (!product) throw productNotFound(index + 1);
+      const product = locked.get(parsed.value.product_id);
+      if (!product || product.active !== 1) throw productNotFound(index + 1);
       const { unit_cost, qty, tax_rate } = parsed.value;
-      lines.push({ ...parsed.value, product, amounts: lineAmounts(unit_cost, qty, tax_rate) });
+      const amounts = lineAmounts(unit_cost, qty, tax_rate);
+      if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line: index + 1, field: 'qty' });
+      lines.push({ ...parsed.value, product, amounts });
     }
 
     const subtotal = sumMoney(lines.map((l) => l.amounts.subtotal));
     const vatTotal = sumMoney(lines.map((l) => l.amounts.vat));
     const grandTotal = roundMoney(subtotal + vatTotal);
+    if (grandTotal > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ field: 'items' });
     const payment = initialPayment(header.payment_status, header.partial_amount, grandTotal);
 
     const purchaseId = await repo.purchases.insert(trx, {
@@ -83,6 +98,7 @@ export async function createPurchase(raw: Raw): Promise<number> {
       notes: header.notes,
       received_at: now,
       created_at: now,
+      business_date: riyadhDate(received),
     });
 
     for (const line of lines) {
@@ -108,7 +124,8 @@ export async function createPurchase(raw: Raw): Promise<number> {
 /** A payment to the supplier; more than is owed is capped (as before). */
 export async function payPurchase(id: number, raw: Raw): Promise<void> {
   await withTransaction(async (trx) => {
-    const purchase = await repo.purchases.findById(trx, id);
+    // Locked (R3.3): two payments at the same moment are added up, not lost.
+    const purchase = await repo.purchases.findById(trx, id, { forUpdate: true });
     if (!purchase) throw purchaseNotFound();
     const amount = valueOrThrow(parsePaymentAmount(raw));
     const paid = Math.min(purchase.grand_total, roundMoney(purchase.paid_amount + amount));

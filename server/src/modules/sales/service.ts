@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { DOCUMENT_TYPES, INVOICE_KINDS } from '../../../../shared/constants.ts';
+import { riyadhDate } from '../../../../shared/dates.ts';
+import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import { discountedTotals, lineAmounts } from '../../../../shared/money.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import {
@@ -16,11 +18,19 @@ import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
 import { kysely, type Executor } from '../../db/kysely.ts';
 import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
-import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors.ts';
-import { rememberKey, requestHash, savedResourceId, type IdempotencyScope } from '../../shared/idempotency.ts';
+import { amountTooLarge, AppError, ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors.ts';
+import {
+  claimKey,
+  IdempotencyKeyTaken,
+  purgeExpiredKeys,
+  requestHash,
+  savedResourceId,
+  settleKey,
+  type IdempotencyScope,
+} from '../../shared/idempotency.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { customers } from '../customers/repository.ts';
-import { findActiveProduct, issueStock } from '../inventory/service.ts';
+import { issueStock, lockProducts } from '../inventory/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -66,6 +76,7 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
     ? { userId: actor.id, key: idempotencyKey, endpoint: CHECKOUT_ENDPOINT, hash: requestHash(raw) }
     : null;
   if (scope) {
+    await purgeExpiredKeys(kysely);
     const earlier = await savedResourceId(kysely, scope);
     if (earlier !== undefined) return replayed(kysely, earlier);
   }
@@ -103,18 +114,27 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
     }
   }
 
-  return withTransaction(async (trx) => {
-    // Checked again inside the transaction: of two identical requests sent
-    // together, the second finds the first one's key here.
-    if (scope) {
-      const earlier = await savedResourceId(trx, scope);
-      if (earlier !== undefined) return replayed(trx, earlier);
-    }
-    const createdAt = new Date().toISOString();
-    const invoiceNumber = await nextDocumentNumber(trx, 'INV');
+  const sell = () =>
+    withTransaction(async (trx) => {
+      // First the key (R3.3): of two identical requests sent together, the
+      // second waits here and then finds the first one's invoice.
+      if (scope) await claimKey(trx, scope);
+      const now = new Date();
+      const createdAt = now.toISOString();
+      const invoiceNumber = await nextDocumentNumber(trx, 'INV');
+
+      // Every product of the cart locked in id order before any is read (R3.3):
+      // two sales of the last unit cannot both take it.
+      const locked = await lockProducts(
+        trx,
+        header.items.flatMap((entry) => {
+          const parsed = parseSaleLine(entry);
+          return parsed.ok ? [parsed.value.product_id] : [];
+        })
+      );
 
     // Line by line, as before: prices and VAT from the database, stock taken now.
-    const lines: Array<Omit<InvoiceItem, 'id' | 'invoice_id'>> = [];
+    const lines: Array<Omit<repo.NewInvoiceItem, 'invoice_id'>> = [];
     for (const [index, entry] of header.items.entries()) {
       const line = index + 1;
       const parsed = parseSaleLine(entry);
@@ -123,8 +143,10 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
         throw new AppError(400, 'INVALID_QTY', 'INVALID_QTY', { line, field: problem.field, reason: problem.reason });
       }
       const { product_id, qty } = parsed.value;
-      const product = await findActiveProduct(trx, product_id);
-      if (!product) throw new AppError(400, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_FOUND', { line, field: 'product_id' });
+      const product = locked.get(product_id);
+      if (!product || product.active !== 1) {
+        throw new AppError(400, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_FOUND', { line, field: 'product_id' });
+      }
       if (product.stock_qty < qty) {
         throw new AppError(400, 'INSUFFICIENT_STOCK', `INSUFFICIENT_STOCK:${product.name_ar}`, {
           line,
@@ -136,6 +158,9 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
       await issueStock(trx, { product_id: product.id, qty }, invoiceNumber, 'بيع عبر نقطة البيع', createdAt);
 
       const amounts = lineAmounts(product.sell_price, qty, product.tax_rate);
+      if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line, field: 'qty' });
+      // The sold quantity is now off this row's balance (read it again if listed twice).
+      locked.set(product.id, { ...product, stock_qty: product.stock_qty - qty });
       lines.push({
         product_id: product.id,
         sku: product.sku,
@@ -150,6 +175,8 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
         line_subtotal: amounts.subtotal,
         line_vat: amounts.vat,
         line_total: amounts.total,
+        // The cost at the moment of sale (R3.3, H9): profit stays right when costs change later.
+        unit_cost: product.cost_price ?? 0,
       });
     }
 
@@ -157,6 +184,7 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
       lines.map((l) => ({ subtotal: l.line_subtotal, vat: l.line_vat })),
       header.discount_total
     );
+    if (totals.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ field: 'items' });
     const paid = paymentAmounts(header.payment_method, header.split_cash, totals.total);
     if (!paid) throw new AppError(400, 'INVALID_SPLIT', SPLIT_ERROR, { field: 'cash_amount', grand_total: totals.total });
 
@@ -177,11 +205,22 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
       grand_total: totals.total,
       related_invoice_number: null,
       created_at: createdAt,
+      business_date: riyadhDate(now),
     });
     for (const line of lines) await repo.invoices.insertItem(trx, { ...line, invoice_id: id });
-    if (scope) await rememberKey(trx, scope, id);
+    if (scope) await settleKey(trx, scope, id);
     return { id, invoiceNumber };
   });
+
+  try {
+    return await sell();
+  } catch (err) {
+    if (!scope || !(err instanceof IdempotencyKeyTaken)) throw err;
+    // The same sale, saved a moment ago by the request we waited for.
+    const earlier = await savedResourceId(kysely, scope);
+    if (earlier !== undefined) return replayed(kysely, earlier);
+    return sell();
+  }
 }
 
 // --------------------------------------------------------------- credit note
@@ -194,30 +233,35 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
  */
 export async function creditNote(sourceId: number): Promise<Saved> {
   return withTransaction(async (trx) => {
-    const source = await repo.invoices.findById(trx, sourceId);
+    // Locked (R3.3): two credit notes for the same invoice wait for each other.
+    const source = await repo.invoices.findById(trx, sourceId, { forUpdate: true });
     if (!source) throw new NotFoundError('INVOICE_NOT_FOUND', 'Original invoice not found.');
     if (source.invoice_type_code !== DOCUMENT_TYPES.SALES_INVOICE) {
       throw new AppError(400, 'NOT_A_SALES_INVOICE', 'Credit note can only be issued for a sales invoice.');
     }
     // Inside the transaction: of two requests at the same moment, one wins.
-    const existing = await repo.invoices.creditNoteFor(trx, source.invoice_number);
+    const existing = await repo.invoices.creditNoteFor(trx, source.invoice_number, { forUpdate: true });
     if (existing) {
       throw new AppError(400, 'ALREADY_RETURNED', `Invoice already returned via ${existing}.`, {
         credit_note_number: existing,
       });
     }
 
-    const items = await repo.invoices.items(trx, sourceId);
+    // With each line's cost at the original sale: the return reverses that cost.
+    const items = await repo.invoices.itemsWithCost(trx, sourceId);
     // Credit notes have their own sequence (R1.8).
     const invoiceNumber = await nextDocumentNumber(trx, 'CN');
     const { id: _sourceId, ...copy } = source;
+    const now = new Date();
     const id = await repo.invoices.insert(trx, {
       ...copy,
       uuid: crypto.randomUUID(),
       invoice_number: invoiceNumber,
       invoice_type_code: DOCUMENT_TYPES.CREDIT_NOTE,
       related_invoice_number: source.invoice_number,
-      created_at: new Date().toISOString(),
+      created_at: now.toISOString(),
+      // Owner's option (a): a return counts on the day it is issued.
+      business_date: riyadhDate(now),
     });
     for (const { id: _itemId, invoice_id: _invoiceId, ...item } of items) {
       await repo.invoices.insertItem(trx, { ...item, invoice_id: id });

@@ -76,9 +76,10 @@ export async function setupFirstAdmin(raw: Raw, setupToken: string | undefined):
 
   return withTransaction(async (trx) => {
     // Re-checked inside the transaction so two simultaneous setup requests
-    // cannot both create an account.
-    if (await repo.users.any(trx)) throw registrationClosed();
-    const adminRole = await repo.roles.findBySlug(trx, 'admin');
+    // cannot both create an account (R3.3): the administrator role row is
+    // locked first, so the second request waits and then finds the account.
+    const adminRole = await repo.roles.findBySlug(trx, 'admin', { forUpdate: true });
+    if (await repo.users.any(trx, { forUpdate: true })) throw registrationClosed();
     const userId = await repo.users.insertFirstAdmin(trx, {
       full_name: input.full_name,
       email: input.email,
@@ -99,6 +100,13 @@ export async function login(raw: Raw): Promise<SignedIn> {
     throw new ValidationError(first.field, first.reason, first.message);
   }
   const { email, password } = parsed.value;
+  // No account has an email this long (160 at most): answer as for an unknown
+  // email, without recording an attempt the lockout table cannot hold (R3.3).
+  if (email.length > lockout.LOCKOUT_EMAIL_MAX) {
+    throw new UnauthorizedError('INVALID_CREDENTIALS', 'Invalid email or password.', {
+      attemptsLeft: lockout.LOGIN_MAX_FAILURES - 1,
+    });
+  }
 
   // R1.9 (SEC-05): while locked, even the right password is refused.
   const lockedForMs = await lockout.lockRemainingMs(kysely, email);

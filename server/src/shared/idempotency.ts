@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isDuplicateKey } from '../db/errors.ts';
 import type { Executor } from '../db/kysely.ts';
 import { AppError, ConflictError } from './errors.ts';
 
@@ -75,19 +76,60 @@ export async function savedResourceId(q: Executor, scope: IdempotencyScope, now 
   return row.resource_id;
 }
 
-/** Records the key with what it created; old keys are purged first. Call it inside the document's transaction. */
-export async function rememberKey(q: Executor, scope: IdempotencyScope, resourceId: number, now = Date.now()): Promise<void> {
-  // Purging first also frees an expired record of the same key for reuse.
+/** Another request holds or saved this key (thrown by claimKey; the caller replays). */
+export class IdempotencyKeyTaken extends Error {
+  constructor() {
+    super('This Idempotency-Key is taken by another request.');
+    this.name = 'IdempotencyKeyTaken';
+  }
+}
+
+/** Expired keys, all users (outside any transaction: a short statement on its own). */
+export async function purgeExpiredKeys(q: Executor, now = Date.now()): Promise<void> {
   await q.deleteFrom('idempotency_keys').where('created_at', '<=', new Date(now - IDEMPOTENCY_TTL_MS).toISOString()).execute();
-  await q
-    .insertInto('idempotency_keys')
-    .values({
-      user_id: scope.userId,
-      idem_key: scope.key,
-      endpoint: scope.endpoint,
-      request_hash: scope.hash,
-      resource_id: resourceId,
-      created_at: new Date(now).toISOString(),
-    })
+}
+
+/**
+ * Reserves the key at the start of the document's transaction (R3.3), before
+ * any work. A second request with the same key, sent at the same moment,
+ * waits on this row: if the first commits, its insert fails as a duplicate
+ * and claimKey throws IdempotencyKeyTaken (the caller then returns the first
+ * document); if the first fails, its row is rolled back and the second goes
+ * on. resource_id is 0 until settleKey(), inside the same transaction, so no
+ * other request ever sees the placeholder.
+ */
+export async function claimKey(trx: Executor, scope: IdempotencyScope, now = Date.now()): Promise<void> {
+  // An expired record of this key is freed for reuse (one row, by primary key).
+  await trx
+    .deleteFrom('idempotency_keys')
+    .where('user_id', '=', scope.userId)
+    .where('idem_key', '=', scope.key)
+    .where('created_at', '<=', new Date(now - IDEMPOTENCY_TTL_MS).toISOString())
+    .execute();
+  try {
+    await trx
+      .insertInto('idempotency_keys')
+      .values({
+        user_id: scope.userId,
+        idem_key: scope.key,
+        endpoint: scope.endpoint,
+        request_hash: scope.hash,
+        resource_id: 0,
+        created_at: new Date(now).toISOString(),
+      })
+      .execute();
+  } catch (err) {
+    if (isDuplicateKey(err)) throw new IdempotencyKeyTaken();
+    throw err;
+  }
+}
+
+/** Records what the claimed key created, inside the same transaction. */
+export async function settleKey(trx: Executor, scope: IdempotencyScope, resourceId: number): Promise<void> {
+  await trx
+    .updateTable('idempotency_keys')
+    .set({ resource_id: resourceId })
+    .where('user_id', '=', scope.userId)
+    .where('idem_key', '=', scope.key)
     .execute();
 }

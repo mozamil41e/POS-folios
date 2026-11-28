@@ -1,3 +1,4 @@
+import { INPUT_LIMITS } from '../../../shared/schemas/common.ts';
 /**
  * Application errors (R2.1). Services throw these; the central error handler
  * turns them into JSON with a stable `code` the UI can translate. Anything
@@ -71,4 +72,14 @@ export class ValidationError extends AppError {
     this.field = field;
     this.reason = reason;
   }
+}
+
+/**
+ * R3.3, owner's option (a): a line or a document whose total is above
+ * INPUT_LIMITS.maxDocumentAmount (10,000,000) is refused with a clear code,
+ * instead of overflowing the DECIMAL column.
+ */
+export function amountTooLarge(details: Record<string, unknown> = {}): AppError {
+  const max = INPUT_LIMITS.maxDocumentAmount;
+  return new AppError(400, 'AMOUNT_TOO_LARGE', `The total of a line or a document cannot exceed ${max}.`, { ...details, max });
 }

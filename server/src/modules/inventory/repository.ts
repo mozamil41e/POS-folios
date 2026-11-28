@@ -1,6 +1,6 @@
 import type { Insertable, Kysely, Updateable } from 'kysely';
-import { categoryKey } from '../../../../src/server/db.ts';
 import type { Category, Product, StockMovement } from '../../../../shared/types.ts';
+import { isDuplicateKey } from '../../db/errors.ts';
 import type { Database, ProductsTable } from '../../db/schema.ts';
 
 /**
@@ -13,17 +13,58 @@ export type Executor = Kysely<Database>;
 
 const now = () => new Date().toISOString();
 
+/** Normalised name used for uniqueness: trimmed, single spaces, lower case. */
+export function categoryKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * `{ forUpdate: true }`: read with FOR UPDATE inside a transaction, when the
+ * row decides a write (stock): the row is locked until commit and read as
+ * last committed, not as the transaction's first snapshot (R3.3).
+ */
+export interface ReadOptions {
+  forUpdate?: boolean;
+}
+
 // ------------------------------------------------------------------ products
 
 export const products = {
-  async findById(q: Executor, id: number): Promise<Product | undefined> {
-    return (await q.selectFrom('products').selectAll().where('id', '=', id).executeTakeFirst()) as Product | undefined;
+  async findById(q: Executor, id: number, options: ReadOptions = {}): Promise<Product | undefined> {
+    return (await q
+      .selectFrom('products')
+      .selectAll()
+      .where('id', '=', id)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .executeTakeFirst()) as Product | undefined;
   },
 
-  async findActiveById(q: Executor, id: number): Promise<Product | undefined> {
-    return (await q.selectFrom('products').selectAll().where('id', '=', id).where('active', '=', 1).executeTakeFirst()) as
-      | Product
-      | undefined;
+  async findActiveById(q: Executor, id: number, options: ReadOptions = {}): Promise<Product | undefined> {
+    return (await q
+      .selectFrom('products')
+      .selectAll()
+      .where('id', '=', id)
+      .where('active', '=', 1)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .executeTakeFirst()) as Product | undefined;
+  },
+
+  /**
+   * Locks these products (active or not) for the rest of the transaction, in
+   * ascending id order: two sales of the same products always take the locks
+   * in the same order, so they wait for each other instead of deadlocking.
+   */
+  async lock(q: Executor, ids: readonly number[]): Promise<Map<number, Product>> {
+    const unique = [...new Set(ids.filter((id) => Number.isInteger(id)))].sort((a, b) => a - b);
+    if (unique.length === 0) return new Map();
+    const rows = (await q
+      .selectFrom('products')
+      .selectAll()
+      .where('id', 'in', unique)
+      .orderBy('id', 'asc')
+      .forUpdate()
+      .execute()) as Product[];
+    return new Map(rows.map((p) => [p.id, p]));
   },
 
   async skuTaken(q: Executor, sku: string, exceptId = 0): Promise<boolean> {
@@ -156,28 +197,55 @@ export const categories = {
     return Boolean(row);
   },
 
-  /** The category with this Arabic name, created (last in order) when missing. */
+  /**
+   * The category with this Arabic name, created (last in order) when missing.
+   * Read with FOR UPDATE inside a transaction (latest committed); when another
+   * request creates the same name at the same moment, the unique key refuses
+   * the second insert and the category the first one made is used.
+   */
   async findOrCreate(q: Executor, nameAr: string, nameEn = ''): Promise<{ category: Category; created: boolean }> {
     const cleanAr = nameAr.trim().replace(/\s+/g, ' ');
-    const existing = await q.selectFrom('categories').select('id').where('name_key', '=', categoryKey(cleanAr)).executeTakeFirst();
-    if (existing) return { category: (await this.findById(q, existing.id))!, created: false };
+    const key = categoryKey(cleanAr);
+    const existingId = async () =>
+      (
+        await q
+          .selectFrom('categories')
+          .select('id')
+          .where('name_key', '=', key)
+          .$if(q.isTransaction, (qb) => qb.forUpdate())
+          .executeTakeFirst()
+      )?.id;
+    const found = await existingId();
+    if (found !== undefined) return { category: await this.findByIdOrThrow(q, found), created: false };
     const next = await q
       .selectFrom('categories')
       .select((eb) => eb.fn.coalesce(eb.fn.max('sort_order'), eb.val(0)).as('max'))
       .executeTakeFirst();
     const stamp = now();
-    const result = await q
-      .insertInto('categories')
-      .values({
-        name_ar: cleanAr,
-        name_en: nameEn.trim() || cleanAr,
-        name_key: categoryKey(cleanAr),
-        sort_order: Number(next?.max ?? 0) + 1,
-        created_at: stamp,
-        updated_at: stamp,
-      })
-      .executeTakeFirstOrThrow();
-    return { category: (await this.findById(q, Number(result.insertId)))!, created: true };
+    try {
+      const result = await q
+        .insertInto('categories')
+        .values({
+          name_ar: cleanAr,
+          name_en: nameEn.trim() || cleanAr,
+          name_key: key,
+          sort_order: Number(next?.max ?? 0) + 1,
+          created_at: stamp,
+          updated_at: stamp,
+        })
+        .executeTakeFirstOrThrow();
+      return { category: await this.findByIdOrThrow(q, Number(result.insertId)), created: true };
+    } catch (err) {
+      const raced = isDuplicateKey(err, 'uq_categories_name_key') ? await existingId() : undefined;
+      if (raced === undefined) throw err;
+      return { category: await this.findByIdOrThrow(q, raced), created: false };
+    }
+  },
+
+  async findByIdOrThrow(q: Executor, id: number): Promise<Category> {
+    const category = await this.findById(q, id);
+    if (!category) throw new Error(`Category ${id} vanished inside its own transaction.`);
+    return category;
   },
 
   /** A rename reaches every product of the category (their display copy). */

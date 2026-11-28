@@ -54,8 +54,14 @@ export const vouchers = {
     return Number(row?.n ?? 0);
   },
 
-  async findById(q: Executor, id: number): Promise<Voucher | undefined> {
-    const row = await q.selectFrom('vouchers').select(COLUMNS).where('id', '=', id).executeTakeFirst();
+  /** `{ forUpdate: true }` inside a transaction when the row decides a write (R3.3). */
+  async findById(q: Executor, id: number, options: { forUpdate?: boolean } = {}): Promise<Voucher | undefined> {
+    const row = await q
+      .selectFrom('vouchers')
+      .select(COLUMNS)
+      .where('id', '=', id)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .executeTakeFirst();
     return row ? typed(row) : undefined;
   },
 

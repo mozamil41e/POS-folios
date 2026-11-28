@@ -91,8 +91,16 @@ export const sessions = {
 // --------------------------------------------------------------------- users
 
 export const users = {
-  async any(q: Executor): Promise<boolean> {
-    return Boolean(await q.selectFrom('users').select('id').limit(1).executeTakeFirst());
+  /** `forUpdate` inside first-run setup: the answer read as last committed (R3.3). */
+  async any(q: Executor, options: { forUpdate?: boolean } = {}): Promise<boolean> {
+    return Boolean(
+      await q
+        .selectFrom('users')
+        .select('id')
+        .limit(1)
+        .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+        .executeTakeFirst()
+    );
   },
 
   /** What sign-in needs; emails are stored in lower case. */
@@ -180,7 +188,13 @@ export const users = {
 // --------------------------------------------------------------------- roles
 
 export const roles = {
-  async findBySlug(q: Executor, slug: string) {
-    return q.selectFrom('roles').select(['id', 'slug']).where('slug', '=', slug).executeTakeFirst();
+  /** `forUpdate`: the row is locked until commit (first-run setup, R3.3). */
+  async findBySlug(q: Executor, slug: string, options: { forUpdate?: boolean } = {}) {
+    return q
+      .selectFrom('roles')
+      .select(['id', 'slug'])
+      .where('slug', '=', slug)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .executeTakeFirst();
   },
 };

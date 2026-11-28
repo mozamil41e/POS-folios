@@ -10,6 +10,7 @@ import {
   type CategoryRef,
 } from '../../../../shared/schemas/inventory.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
+import { isDuplicateKey } from '../../db/errors.ts';
 import { kysely } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.ts';
@@ -29,7 +30,8 @@ export { valueOrThrow };
 const skuExists = () => new ConflictError('SKU_EXISTS', 'SKU/Barcode already exists.', { field: 'sku' });
 const productNotFound = () => new NotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
 const categoryNotFound = () => new NotFoundError('CATEGORY_NOT_FOUND', 'Category not found.');
-const isUniqueViolation = (err: unknown) => err instanceof Error && err.message.includes('UNIQUE');
+// Two requests saving the same SKU at once: the unique index decides (R3.3: MySQL's key name).
+const isUniqueViolation = (err: unknown) => isDuplicateKey(err, 'uq_products_sku');
 const timestamp = () => new Date().toISOString();
 
 /**
@@ -135,7 +137,7 @@ export async function recordMovement(raw: Raw): Promise<number> {
   if (!Number.isInteger(movement.product_id)) throw productNotFound();
 
   return withTransaction(async (trx) => {
-    const product = await repo.products.findActiveById(trx, movement.product_id);
+    const product = await repo.products.findActiveById(trx, movement.product_id, { forUpdate: true });
     if (!product) throw productNotFound();
     const delta = movement.type === 'purchase' || movement.type === 'return' ? Math.abs(movement.qty) : movement.qty;
     const balance = product.stock_qty + delta;
@@ -160,8 +162,16 @@ export async function recordMovement(raw: Raw): Promise<number> {
 
 // ------------------------------------------- stock received (other modules)
 
-/** An active product, for modules that sell or buy it (purchases, R2.4b). */
-export const findActiveProduct = (q: repo.Executor, id: number) => repo.products.findActiveById(q, id);
+/** An active product, for modules that sell or buy it (purchases, R2.4b); locked inside a transaction (R3.3). */
+export const findActiveProduct = (q: repo.Executor, id: number) =>
+  repo.products.findActiveById(q, id, { forUpdate: q.isTransaction });
+
+/**
+ * Locks the products of a sale or purchase in ascending id order (R3.3)
+ * before any of them is read for its stock: two documents with the same
+ * products then wait for each other instead of deadlocking.
+ */
+export const lockProducts = (trx: repo.Executor, ids: readonly number[]) => repo.products.lock(trx, ids);
 
 export interface ReceivedLine {
   product_id: number;
@@ -183,8 +193,13 @@ export async function receiveStock(
   notes: string,
   at: string
 ): Promise<void> {
+  // Locked in id order first (R3.3), so two purchases never deadlock.
+  await repo.products.lock(
+    trx,
+    lines.map((l) => l.product_id)
+  );
   for (const line of lines) {
-    const product = await repo.products.findById(trx, line.product_id);
+    const product = await repo.products.findById(trx, line.product_id, { forUpdate: true });
     if (!product) throw productNotFound();
     const balance = product.stock_qty + line.qty;
     await repo.products.update(trx, product.id, { stock_qty: balance, cost_price: line.unit_cost, updated_at: at });
@@ -213,7 +228,7 @@ export async function issueStock(
   notes: string,
   at: string
 ): Promise<number> {
-  const product = await repo.products.findById(trx, line.product_id);
+  const product = await repo.products.findById(trx, line.product_id, { forUpdate: true });
   if (!product) throw productNotFound();
   const balance = product.stock_qty - line.qty;
   if (balance < 0) {

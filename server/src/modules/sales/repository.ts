@@ -69,8 +69,20 @@ function typedItem<T extends { tax_category: string }>(row: T): Omit<T, 'tax_cat
   return { ...row, tax_category: TAX_CATEGORIES.find((c) => c === row.tax_category) ?? 'S' };
 }
 
-export type NewInvoice = Omit<Invoice, 'id' | 'items'>;
-export type NewInvoiceItem = Omit<InvoiceItem, 'id'> & { invoice_id: number };
+/**
+ * What is stored besides what the API returns (R3.3): the Riyadh business
+ * date of the document, and the cost of each line at the moment of sale.
+ * The cost never goes into a response (it would show cost prices to users
+ * without that permission); only the credit note copies it.
+ */
+export type NewInvoice = Omit<Invoice, 'id' | 'items'> & { business_date: string };
+export type NewInvoiceItem = Omit<InvoiceItem, 'id'> & { invoice_id: number; unit_cost: number };
+export type CostedInvoiceItem = InvoiceItem & { unit_cost: number };
+
+/** `{ forUpdate: true }` inside a transaction when the row decides a write (R3.3). */
+export interface ReadOptions {
+  forUpdate?: boolean;
+}
 
 export const invoices = {
   /** The latest invoices and credit notes with their lines, newest first (the limit goes with server-side reports in R6). */
@@ -107,9 +119,25 @@ export const invoices = {
     return invoice ? { ...invoice, items: await this.items(q, id) } : undefined;
   },
 
-  async findById(q: Executor, id: number): Promise<Omit<Invoice, 'items'> | undefined> {
-    const row = await q.selectFrom('invoices').select(INVOICE_COLUMNS).where('id', '=', id).executeTakeFirst();
+  async findById(q: Executor, id: number, options: ReadOptions = {}): Promise<Omit<Invoice, 'items'> | undefined> {
+    const row = await q
+      .selectFrom('invoices')
+      .select(INVOICE_COLUMNS)
+      .where('id', '=', id)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .executeTakeFirst();
     return row ? typed(row) : undefined;
+  },
+
+  /** The lines with their cost at the moment of sale, for the credit note only. */
+  async itemsWithCost(q: Executor, invoiceId: number): Promise<CostedInvoiceItem[]> {
+    const rows = await q
+      .selectFrom('invoice_items')
+      .select([...ITEM_COLUMNS, 'unit_cost'])
+      .where('invoice_id', '=', invoiceId)
+      .orderBy('id', 'asc')
+      .execute();
+    return rows.map(typedItem);
   },
 
   async items(q: Executor, invoiceId: number): Promise<InvoiceItem[]> {
@@ -118,12 +146,13 @@ export const invoices = {
   },
 
   /** The credit note already issued for this sale, if any. */
-  async creditNoteFor(q: Executor, invoiceNumber: string): Promise<string | undefined> {
+  async creditNoteFor(q: Executor, invoiceNumber: string, options: ReadOptions = {}): Promise<string | undefined> {
     const row = await q
       .selectFrom('invoices')
       .select('invoice_number')
       .where('invoice_type_code', '=', '381')
       .where('related_invoice_number', '=', invoiceNumber)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
       .executeTakeFirst();
     return row?.invoice_number;
   },

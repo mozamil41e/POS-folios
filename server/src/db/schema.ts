@@ -1,12 +1,13 @@
 /**
- * Kysely table types (R2.3), generated from the SQLite schema that
- * initDatabase() builds (src/server/db.ts), including the additive ALTERs.
- * tests/api/data-layer.test.ts checks TABLE_COLUMNS against the real
- * database, so a column added in db.ts without updating this file fails CI.
- * Until the MariaDB migrations (R3) this file is maintained by hand.
+ * Kysely table types (R2.3) of the MySQL / MariaDB schema built by the
+ * migrations in server/src/db/migrations (R3.2). Maintained by hand:
+ * tests/api/mysql-schema.test.ts checks TABLE_COLUMNS against the migrated
+ * database, so a column added in a migration without updating this file
+ * fails CI.
  *
  * Generated<T>: the database fills it (autoincrement id or DEFAULT), so it
- * is optional on insert. Money is REAL (number) until DECIMAL in R3.
+ * is optional on insert. DECIMAL comes back as a number, DATETIME as an ISO
+ * string and DATE as YYYY-MM-DD (server/src/db/mysql.ts).
  */
 import type { Generated } from 'kysely';
 
@@ -72,6 +73,8 @@ export interface InvoiceItemsTable {
   line_subtotal: number;
   line_vat: number;
   line_total: number;
+  /** The product's cost at the moment of sale (R3.3, H9); never in a response. */
+  unit_cost: number;
 }
 
 export interface InvoicesTable {
@@ -92,6 +95,8 @@ export interface InvoicesTable {
   grand_total: number;
   related_invoice_number: string | null;
   created_at: string;
+  /** The Riyadh date of the sale or credit note (R3.3), for daily reports. */
+  business_date: string;
 }
 
 export interface LoginAttemptsTable {
@@ -171,6 +176,8 @@ export interface PurchasesTable {
   notes: Generated<string>;
   received_at: string;
   created_at: string;
+  /** The Riyadh date the purchase was received (R3.3). */
+  business_date: string;
 }
 
 export interface RolesTable {
@@ -274,13 +281,13 @@ export const TABLE_COLUMNS = {
   document_sequences: ['doc_type', 'period_year', 'last_value'],
   held_carts: ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'created_at'],
   idempotency_keys: ['user_id', 'idem_key', 'endpoint', 'request_hash', 'resource_id', 'created_at'],
-  invoice_items: ['id', 'invoice_id', 'product_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'qty', 'unit_price', 'discount', 'tax_rate', 'tax_category', 'line_subtotal', 'line_vat', 'line_total'],
-  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at'],
+  invoice_items: ['id', 'invoice_id', 'product_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'qty', 'unit_price', 'discount', 'tax_rate', 'tax_category', 'line_subtotal', 'line_vat', 'line_total', 'unit_cost'],
+  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date'],
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
   organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size'],
   products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id'],
   purchase_items: ['id', 'purchase_id', 'product_id', 'sku', 'name_ar', 'name_en', 'qty', 'unit_cost', 'tax_rate', 'line_subtotal', 'line_vat', 'line_total'],
-  purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at'],
+  purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at', 'business_date'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],
   stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at'],
   suppliers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'phone', 'email', 'address_ar', 'created_at'],

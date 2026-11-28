@@ -1,4 +1,3 @@
-import { categoryKey } from '../../../../src/server/db.ts';
 import { isBlankRow, parseCsv } from '../../../../shared/csv.ts';
 import type { Category } from '../../../../shared/types.ts';
 import { parseCategoryRef, parseOpeningStock, parseProduct, type ProductInput } from '../../../../shared/schemas/inventory.ts';
@@ -142,10 +141,10 @@ export async function importProducts(body: Record<string, unknown>): Promise<Imp
   report.validRows = dataRows.filter(({ row }) => !problemRows.has(row)).length;
 
   // --- categories that will be created
-  const existing = new Set((await repo.categories.list(kysely)).map((c) => categoryKey(c.name_ar)));
+  const existing = new Set((await repo.categories.list(kysely)).map((c) => repo.categoryKey(c.name_ar)));
   const fresh = new Map<string, string>();
   for (const v of valid) {
-    const key = categoryKey(v.categoryName);
+    const key = repo.categoryKey(v.categoryName);
     if (!existing.has(key) && !fresh.has(key)) fresh.set(key, v.categoryName.trim().replace(/\s+/g, ' '));
   }
   report.newCategories = [...fresh.values()];
@@ -157,7 +156,7 @@ export async function importProducts(body: Record<string, unknown>): Promise<Imp
   await withTransaction(async (trx) => {
     const byKey = new Map<string, Category>();
     for (const v of valid) {
-      const key = categoryKey(v.categoryName);
+      const key = repo.categoryKey(v.categoryName);
       let category = byKey.get(key);
       if (!category) {
         category = (await repo.categories.findOrCreate(trx, v.categoryName, v.categoryNameEn)).category;

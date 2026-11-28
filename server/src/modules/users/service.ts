@@ -61,6 +61,7 @@ export async function createUser(raw: Raw): Promise<number> {
 
   const passwordHash = await hashPassword(input.password);
   return withTransaction(async (trx) => {
+    await repo.users.lockAll(trx);
     // Re-checked after the hashing: another request may have used the email meanwhile.
     if (await repo.users.emailTaken(trx, input.email)) throw emailExists();
     const userId = await repo.users.insert(trx, {
@@ -121,7 +122,9 @@ export async function updateUser(id: number, raw: Raw, actor: AuthUser): Promise
 
   await withTransaction(async (trx) => {
     // The hashing let other requests run: check again against the current data
-    // (two administrators demoting each other at the same moment).
+    // (two administrators demoting each other at the same moment), with every
+    // account locked so the answer holds until commit (R3.3).
+    await repo.users.lockAll(trx);
     const current = await repo.users.findById(trx, id);
     if (!current) throw userNotFound();
     const role = await roleOrThrow(trx, input.role_id);
@@ -152,6 +155,7 @@ export async function updateUser(id: number, raw: Raw, actor: AuthUser): Promise
 export async function deleteUser(id: number, actor: AuthUser): Promise<void> {
   if (id === actor.id) throw new AppError(400, 'CANNOT_DELETE_SELF', 'You cannot delete your own account.');
   await withTransaction(async (trx) => {
+    await repo.users.lockAll(trx);
     if (!(await repo.users.findById(trx, id))) throw userNotFound();
     await revokeAllSessionsForUser(id, trx);
     await repo.users.delete(trx, id);
@@ -204,6 +208,8 @@ export async function updateRole(id: number, raw: Raw): Promise<void> {
 
 export async function deleteRole(id: number): Promise<void> {
   await withTransaction(async (trx) => {
+    // No account can move to this role while its users are counted (R3.3).
+    await repo.users.lockAll(trx);
     const role = await repo.roles.findById(trx, id);
     if (!role) throw roleNotFound();
     if (role.is_system === 1 || role.slug === 'admin') {

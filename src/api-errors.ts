@@ -18,6 +18,8 @@ export interface ApiErrorBody {
   line?: number;
   /** The credit note that already reverses an invoice (R2.4b). */
   credit_note_number?: string;
+  /** The highest total allowed for a line or a document (AMOUNT_TOO_LARGE, R3.3). */
+  max?: number;
 }
 
 type Bilingual = { ar: string; en: string };
@@ -139,6 +141,16 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
         : 'The file has problems; nothing was imported. Check the preview and fix the file';
     // Customers and suppliers (R2.4b); CUSTOMER_NOT_FOUND also comes from the checkout.
     // Sales (R2.4b; the codes are those of R1.5–R1.11)
+    // R3.3 (owner's option a): one line or one document above 10,000,000 SAR.
+    case 'AMOUNT_TOO_LARGE': {
+      const max = typeof body.max === 'number' ? body.max.toLocaleString(isAr ? 'ar-SA' : 'en-US') : '10,000,000';
+      if (typeof body.line === 'number') {
+        return isAr
+          ? `البند ${body.line}: إجمالي البند أكبر من الحد المسموح (${max} ر.س)`
+          : `Line ${body.line}: the line total is above the limit (${max} SAR)`;
+      }
+      return isAr ? `إجمالي المستند أكبر من الحد المسموح (${max} ر.س)` : `The document total is above the limit (${max} SAR)`;
+    }
     case 'INVALID_SPLIT':
       return isAr
         ? 'الدفع المقسّم يحتاج جزءاً نقدياً أكبر من صفر وأقل من الإجمالي. إن كان المبلغ كله نقداً أو كله شبكة فاختر نقدي أو شبكة'

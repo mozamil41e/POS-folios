@@ -36,9 +36,9 @@ export async function voidVoucher(id: number, raw: Raw, actor: AuthUser): Promis
   if (!reason.ok) throw new AppError(400, 'VOID_REASON_REQUIRED', VOID_REASON_ERROR, { field: 'reason' });
 
   await withTransaction(async (trx) => {
-    const voucher = await repo.vouchers.findById(trx, id);
+    // Locked (R3.3): of two voids at the same moment, one wins.
+    const voucher = await repo.vouchers.findById(trx, id, { forUpdate: true });
     if (!voucher) throw new NotFoundError('NOT_FOUND', 'Voucher not found.');
-    // Inside the transaction: of two voids at the same moment, one wins.
     if (voucher.status === 'void') throw new ConflictError('ALREADY_VOID', 'This voucher is already void.');
     await repo.vouchers.void(trx, id, reason.value, new Date().toISOString(), actor.id);
   });

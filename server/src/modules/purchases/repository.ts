@@ -58,6 +58,13 @@ export interface NewPurchase {
   notes: string;
   received_at: string;
   created_at: string;
+  /** The Riyadh date it was received (R3.3). */
+  business_date: string;
+}
+
+/** `{ forUpdate: true }` inside a transaction when the row decides a write (R3.3). */
+export interface ReadOptions {
+  forUpdate?: boolean;
 }
 
 export type NewPurchaseItem = Omit<PurchaseItem, 'id'> & { purchase_id: number };
@@ -99,8 +106,13 @@ export const purchases = {
     return { ...purchase, items };
   },
 
-  async findById(q: Executor, id: number): Promise<Omit<Purchase, 'items'> | undefined> {
-    const row = await q.selectFrom('purchases').select(PURCHASE_COLUMNS).where('id', '=', id).executeTakeFirst();
+  async findById(q: Executor, id: number, options: ReadOptions = {}): Promise<Omit<Purchase, 'items'> | undefined> {
+    const row = await q
+      .selectFrom('purchases')
+      .select(PURCHASE_COLUMNS)
+      .where('id', '=', id)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .executeTakeFirst();
     return row ? { ...row, payment_status: paymentStatus(row.payment_status) } : undefined;
   },
 
