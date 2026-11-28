@@ -4,20 +4,29 @@
 //
 // Production always starts empty and never runs this: the script refuses when
 // NODE_ENV=production, and on any database that already holds business data
-// (products, invoices, customers, ...). It uses the same database as the
-// server: MIZAN_DB_PATH, or ./data/mizan-pos.db.
+// (products, invoices, customers, ...). It uses the same MySQL / MariaDB
+// database as the server (the DB_* variables, R3.3); run `npm run db:migrate`
+// first.
 if (process.env.NODE_ENV === 'production') {
   console.error('seed:dev: refusing to load demo data with NODE_ENV=production.');
   process.exit(1);
 }
 
-// Imported only after the check: opening db.ts creates the database file.
-const { db, initDatabase } = await import('../src/server/db.ts');
-const { seedDemoData } = await import('../src/server/demo-data.ts');
+// Imported only after the check: loading kysely.ts opens the database pool.
+const { closeDatabase, kysely } = await import('../server/src/db/kysely.ts');
+const { prepareDatabase } = await import('../server/src/db/startup.ts');
+const { seedDemoData } = await import('../server/src/db/seeds/demo.ts');
 
-initDatabase();
-const seeded = seedDemoData();
-db.close();
+let seeded = false;
+try {
+  await prepareDatabase();
+  seeded = await seedDemoData(kysely);
+} catch (err) {
+  console.error(`seed:dev: ${err instanceof Error ? err.message : String(err)}`);
+  await closeDatabase();
+  process.exit(1);
+}
+await closeDatabase();
 
 if (!seeded) {
   console.error('seed:dev: this database already has business data; nothing was added.');

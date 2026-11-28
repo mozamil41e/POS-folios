@@ -1,23 +1,22 @@
 ---
 name: mysql-database
-description: Use for Mizan POS database work - schema design, normalization, relationships, foreign keys, indexes, CHECK constraints, Kysely migrations, query optimization, transactions and row locking, document numbering, data integrity, and backups. Target is MariaDB on Hostinger (MySQL-compatible SQL only); current code is SQLite in src/server/db.ts.
+description: Use for Mizan POS database work - schema design, normalization, relationships, foreign keys, indexes, CHECK constraints, Kysely migrations, query optimization, transactions and row locking, document numbering, data integrity, and backups. The app runs on MySQL / MariaDB since R3.3 (Hostinger's MariaDB 12.3.3; the owner's MySQL locally): SQL common to both engines only.
 ---
 
 # MySQL / MariaDB Database — Mizan POS
 
-Target engine: **MariaDB on Hostinger Business** (the version varies, so check it with `SELECT VERSION();` in phpMyAdmin; expect 10.11 or 11.x). Write SQL in the **portable MySQL/MariaDB subset**. The full target schema is in `docs/DATABASE_AUDIT.md` §11.
+Engine: **MariaDB 12.3.3 on Hostinger Business** (`SELECT VERSION()`, 2026-11-28) and the owner's MySQL locally; CI tests MySQL 8.4 and MariaDB 12.3.3. Write SQL in the **portable MySQL/MariaDB subset**. The full target schema is in `docs/DATABASE_AUDIT.md` §11.
 
 ## When to use / not use
 - **Use:** creating or altering tables, writing migrations, adding indexes or constraints, designing new entities (menu, recipes, sequences), tuning queries, transactions and locking, backup and restore.
 - **Don't use for:** business-rule placement (`nodejs-backend`) or hosting setup (`devops`).
 
-## Current state (SQLite, until R3)
-- The schema lives in `initDatabase()` (`src/server/db.ts:40-267`), with "migrations" done as `PRAGMA table_info` + `ALTER` (`:269-306`).
-- No secondary indexes. Money stored as `REAL`, quantities as `INTEGER`, dates as ISO text in UTC.
-- Demo seeds run whenever a table is empty (`:356-459`). In R1 they become dev-only.
-- `data/*.db*` is committed to git. R1.7 removes it from tracking.
-- **The SQLite file would be wiped on every Hostinger deploy.** MariaDB is mandatory before go-live (R3).
-- During R1–R2 keep SQLite changes minimal: new tables or columns only when a task needs them (for example `document_sequences`). Data is demo-only, so recreating the dev DB after a backup is acceptable.
+## Current state (MySQL / MariaDB since R3.3)
+- The schema is the Kysely migrations in `server/src/db/migrations/` (listed in `index.ts`, run by `migrate.ts` / `npm run db:migrate`). Never edit an applied migration: add the next number.
+- Connections: `server/src/db/mysql.ts` (pool of 5, UTC, strict `SQL_MODE`, 10 s lock wait, DECIMAL as numbers, DATETIME as ISO strings through `timestamps.ts`).
+- `last_value` is reserved in MySQL 8+: quote it in hand-written SQL. Do not sort `information_schema` in SQL (MariaDB orders names case-insensitively). Group by every selected non-aggregated column (MariaDB's ONLY_FULL_GROUP_BY does not infer it from the key).
+- A read that decides a write, inside a transaction, uses FOR UPDATE (see `server/src/db/transaction.ts`).
+- Tests: a database per test file (`tests/helpers/app.ts`), `tests/api/mysql-schema.test.ts` for the schema, `tests/api/concurrency.test.ts` for locking.
 
 ## Design rules
 - Engine `InnoDB`, charset `utf8mb4`, collation `utf8mb4_unicode_ci` on every table.

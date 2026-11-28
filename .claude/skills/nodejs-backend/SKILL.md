@@ -13,7 +13,7 @@ Practical rules for building the Express backend described in `docs/ARCHITECTURE
 
 ## Current state (read before editing)
 - Since R2.1: `server/src/main.ts` (entry, env check, Vite or dist), `server/src/app.ts` (`createApp`: request id, pino request log, helmet, JSON, routes, central error handler), `config/env.ts` (zod), `shared/errors.ts` (`AppError` family), `logger.ts`. Since R2.4 every route lives in a module under `server/src/modules/` (auth, users, settings, customers, suppliers, inventory, purchases, vouchers, sales, public-invoice, workspace), with zod rules in `shared/schemas/` and Kysely in each `repository.ts`; the legacy router is gone.
-- `src/server/db.ts` holds the schema, ad-hoc migrations and what the demo seed needs. Since R2.4b sessions, scrypt and the login lockout live in `server/src/modules/auth/` (`repository.ts`, `passwords.ts`, `lockout.ts`); legacy code calls them through `modules/auth/service.ts`.
+- The database is MySQL / MariaDB since R3.3 (`server/src/db/`: `kysely.ts`, `mysql.ts`, `migrations/`, `startup.ts`, `seeds/demo.ts`); `src/server/db.ts` is gone. Sessions, scrypt and the login lockout live in `server/src/modules/auth/` (`repository.ts`, `passwords.ts`, `lockout.ts`).
 - Express 5 (R2.1): async errors reach the error handler without a wrapper; `req.body` is normalised to `{}` when there is no JSON body.
 - Transitional rule (R1): make **minimal, tested** fixes in place. Don't half-migrate a route to the new structure during R1.
 - From R2: move **one domain at a time** into `server/src/modules/<domain>/`. Keep the old path working (it calls the same service) until the frontend migrates.
@@ -110,8 +110,8 @@ export const validate = (s: { body?: ZodTypeAny; query?: ZodTypeAny; params?: Zo
 
 ## Transactions & concurrency
 - Every multi-table write goes inside `withTransaction(async (trx) => …)` (`server/src/db/transaction.ts`, R2.3), and the service passes `trx` to the repositories. Do not nest it.
-- **SQLite rule until R3 (one shared connection):** a transaction body contains database work only. Hash passwords, call APIs or wait on timers *before* it starts. A violation is rolled back (`TransactionSpanError`) and requests arriving meanwhile get 503 `SERVER_BUSY`; `tests/api/data-layer.test.ts` shows both.
-- With MariaDB, requests interleave. Lock stock before reading balances:
+- A transaction body contains database work only: hash passwords, call APIs or wait on timers *before* it starts. Each transaction holds its own pooled connection, and a deadlock victim is run again whole (twice at most), so the body must be safe to repeat.
+- Requests interleave (R3.3). Every read that decides a write uses FOR UPDATE (repositories take `{ forUpdate: true }`); lock the products of a document in id order before reading them (`lockProducts`):
 ```ts
 const items = await trx.selectFrom('inventory_items')
   .select(['id', 'stock_qty', 'avg_cost'])

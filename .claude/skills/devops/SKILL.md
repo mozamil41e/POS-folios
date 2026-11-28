@@ -151,7 +151,7 @@ jobs:
 - **Linux/VPS-level hardening** (firewall, fail2ban, unattended upgrades, non-root services) becomes relevant only if the SaaS phase moves to a VPS. It isn't applicable on shared hosting.
 
 ## Anti-patterns already in this repo (don't copy them)
-- A database file inside the app directory (`src/server/db.ts:30-36`), which would be lost on deploy.
+- A database file inside the app directory (the SQLite file before R3.3), which was lost on every deploy.
 - DB files committed to git (`data/*.db-wal`).
 - A mixed `bun.lock` with npm scripts. There's no `engines` field and the `clean` script is POSIX-only (`rm -rf`).
 - AI Studio leftovers: `DISABLE_HMR`, an asset-copy plugin for a folder that doesn't exist, and an unused `GEMINI_API_KEY`.

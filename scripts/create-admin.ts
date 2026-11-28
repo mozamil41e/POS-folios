@@ -7,10 +7,10 @@
 //   PowerShell:  $env:ADMIN_EMAIL='owner@example.com'; $env:ADMIN_NAME='Owner'; $env:ADMIN_PASSWORD='...'; npm run admin:create
 //   Bash:        ADMIN_EMAIL=owner@example.com ADMIN_NAME=Owner ADMIN_PASSWORD='...' npm run admin:create
 //
-// It uses the same database as the server: MIZAN_DB_PATH, or ./data/mizan-pos.db.
-// Since R2.4b it goes through the auth and users modules (no SQL here).
-import { db, initDatabase } from '../src/server/db.ts';
-import { kysely } from '../server/src/db/kysely.ts';
+// It uses the same MySQL / MariaDB database as the server (the DB_* variables,
+// R3.3). Since R2.4b it goes through the auth and users modules (no SQL here).
+import { closeDatabase, kysely } from '../server/src/db/kysely.ts';
+import { prepareDatabase } from '../server/src/db/startup.ts';
 import { withTransaction } from '../server/src/db/transaction.ts';
 import { clearLoginFailures, hashPassword, revokeAllSessionsForUser } from '../server/src/modules/auth/service.ts';
 import * as users from '../server/src/modules/users/repository.ts';
@@ -20,6 +20,8 @@ import { isValidPasswordLength } from '../shared/validation.ts';
 
 function fail(message: string): never {
   console.error(`create-admin: ${message}`);
+  // The pool keeps Node alive; the process ends here anyway.
+  void closeDatabase();
   process.exit(1);
 }
 
@@ -34,7 +36,11 @@ if (!isValidPasswordLength(password)) {
   fail('ADMIN_PASSWORD must be between 8 and 128 characters.');
 }
 
-initDatabase();
+try {
+  await prepareDatabase();
+} catch (err) {
+  fail(err instanceof Error ? err.message : String(err));
+}
 const passwordHash = await hashPassword(password);
 
 const adminRole = await users.roles.findBySlug(kysely, 'admin');
@@ -76,4 +82,4 @@ if (existingId !== undefined) {
   console.log(`create-admin: created administrator ${email} (user #${userId}).`);
 }
 
-db.close();
+await closeDatabase();
