@@ -95,13 +95,15 @@ export const validate = (s: { body?: ZodTypeAny; query?: ZodTypeAny; params?: Zo
 ```
 
 ## Auth, sessions, permissions
-- `requireAuth`:
-  - reads the `sid` cookie (or the legacy Bearer header until R4.3);
-  - hashes it with SHA-256 and looks up `user_sessions` joined to an active user;
-  - extends the sliding expiry;
+- `requireAuth` (`server/src/middleware/auth.ts`, R2.6):
+  - takes the `Authorization: Bearer` header when there is one (the current UI until R4.3; no fallback to the cookie), else the session cookie (`__Host-mizan_session` in production, `mizan_session` locally);
+  - hashes the token with SHA-256 and looks up `user_sessions` joined to an active user (unexpired and younger than 7 days);
+  - for a cookie session on POST/PUT/PATCH/DELETE, requires `X-CSRF-Token` equal to `csrfTokenFor(token)` (`server/src/modules/auth/cookies.ts`), else 403 `CSRF_FAILED`;
+  - extends the sliding expiry (12 h after the last use, at most one write per 15 minutes) and refreshes the cookies;
   - sets `res.locals.authUser`.
 - `requirePermission(key)` checks `authUser.permissions.includes(key)`. The `admin` role always gets every key (as `db.ts` does today).
-- CSRF: on non-GET requests, check that `Origin` matches the configured app origin **and** that the `X-CSRF-Token` header equals the CSRF cookie.
+- CSRF, first layer: `requireSameOrigin()` (`server/src/middleware/csrf.ts`) runs on every `/api` write before the routes. `Sec-Fetch-Site` must be `same-origin` (or `none`); without it, `Origin` must match the request host. No app-origin setting is needed. Never accept `same-site`: the temporary `*.hostingersite.com` domain is shared with other customers' sites.
+- Sign-in and setup set the cookies with `setSessionCookies()`; sign-out calls `clearSessionCookies()`. Do not set cookies anywhere else.
 - Passwords: `hashPassword`/`verifyPassword` in `server/src/modules/auth/passwords.ts` (async scrypt, 64-byte key, `timingSafeEqual`). Never use `scryptSync`, because it blocks the event loop. Hash **before** `withTransaction()`, never inside it.
 - A 429 is a `TooManyRequestsError` (sets `retryAfterSeconds` and the `Retry-After` header); `AppError` can carry response headers.
 - Login: rate limit per IP in memory (single process), record each attempt in `login_attempts`, lock out after 5 failures in 15 minutes, and always reply with the same generic message.

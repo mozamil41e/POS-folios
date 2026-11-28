@@ -209,8 +209,8 @@ export const Invalid    = (details: unknown) => new AppError(422, 'VALIDATION_FA
 ### 6.5 المصادقة والجلسات
 - **معالج الإعداد الأول:** `POST /api/v1/auth/setup` يعمل فقط إذا لم يوجد أي مستخدم، ويتطلب `SETUP_TOKEN` من متغيرات البيئة.
 - **الدخول:** scrypt غير متزامن؛ محاولات مسجلة في `login_attempts`؛ قفل مؤقت بعد 5 محاولات فاشلة/15 دقيقة للبريد، ومحدد معدل لكل IP في الذاكرة (عملية واحدة).
-- **الجلسة:** cookie `sid` (`httpOnly; Secure; SameSite=Lax; Path=/`)، التوكن مخزن كـ SHA-256 في `user_sessions`، انتهاء انزلاقي (مثلاً 12 ساعة عمل)، إلغاء من شاشة المستخدم.
-- **CSRF:** فحص `Origin` لكل طلب غير GET + توكن `X-CSRF-Token` (double-submit).
+- **الجلسة (R2.6):** cookie `__Host-mizan_session` (`httpOnly; Secure; SameSite=Lax; Path=/`؛ ومحلياً `mizan_session` بلا `Secure`)، التوكن مخزن كـ SHA-256 في `user_sessions`، انتهاء انزلاقي: 12 ساعة دون استعمال و7 أيام من الدخول على الأكثر (قرار المالك)، إلغاء من شاشة المستخدم (R4).
+- **CSRF (R2.6):** فحص `Sec-Fetch-Site` (أو `Origin` للمتصفحات القديمة) لكل طلب حفظ تحت `/api` + توكن `X-CSRF-Token` (double-submit من cookie `__Host-mizan_csrf`) لكل حفظ بالـ cookie.
 - **`trust proxy`:** يُضبط وفق وكيل Hostinger ليعمل الـ rate limit والكوكيز الآمنة.
 
 ### 6.6 الصلاحيات (RBAC)

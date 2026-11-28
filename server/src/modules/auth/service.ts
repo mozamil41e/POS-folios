@@ -130,11 +130,22 @@ export async function logout(token: string): Promise<void> {
   await repo.sessions.revoke(kysely, token);
 }
 
-/** The user of a valid session (requireAuth), or null. */
-export async function userForSession(token: string): Promise<AuthUser | null> {
-  const userId = await repo.sessions.findActiveUserId(kysely, token);
-  return userId === undefined ? null : repo.users.authUserById(kysely, userId);
+export interface ActiveSession extends repo.ActiveSessionRow {
+  user: AuthUser;
 }
+
+/** A valid session and its user (requireAuth), or null. */
+export async function findSession(token: string): Promise<ActiveSession | null> {
+  const session = await repo.sessions.findActive(kysely, token);
+  const user = session ? await repo.users.authUserById(kysely, session.userId) : null;
+  return session && user ? { ...session, user } : null;
+}
+
+/** Sliding expiry (R2.6): the session's new end, or undefined when it was not due. */
+export const extendSession = (token: string, session: ActiveSession) => repo.sessions.extend(kysely, token, session);
+
+/** How long a new session (and its cookies) lasts unless it is used. */
+export { SESSION_IDLE_MS } from './repository.ts';
 
 // ------------------------- used by the users module and scripts/create-admin.ts
 // Each takes the executor last, so a caller can pass its transaction (`trx`).

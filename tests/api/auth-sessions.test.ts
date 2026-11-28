@@ -127,14 +127,21 @@ describe('sessions (R2.4b)', () => {
     expect(sessionCount(userId)).toBe(1); // the expired one is gone, the new one remains
   });
 
-  it('lasts 24 hours', async () => {
+  // Owner's decision for R2.6 (2026-11-28): sessions slide. Until then a
+  // session lasted 24 hours from sign-in, used or not.
+  it('ends 12 hours after its last use', async () => {
+    const hour = 60 * 60 * 1000;
     const { token } = await createUserWithRole(t.app, adminToken, 'cashier', 'day@test.local', 'day-pass-123');
     const start = Date.now();
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(start + 23 * 60 * 60 * 1000);
-    expect((await me(token)).status).toBe(200);
-    vi.setSystemTime(start + 24 * 60 * 60 * 1000 + 1000);
-    expect((await me(token)).status).toBe(401);
+    vi.setSystemTime(start + 11 * hour);
+    expect((await me(token)).status).toBe(200); // used: now ends at 23 h
+    vi.setSystemTime(start + 22 * hour);
+    expect((await me(token)).status).toBe(200); // used again: now ends at 34 h
+    vi.setSystemTime(start + 30 * hour);
+    expect((await me(token)).status).toBe(200); // beyond the old 24-hour limit: now ends at 42 h
+    vi.setSystemTime(start + 42 * hour + 1000);
+    expect((await me(token)).status).toBe(401); // 12 hours without use
   });
 
   it('rejects the token of an account deactivated directly in the database', async () => {

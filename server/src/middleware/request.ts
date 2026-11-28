@@ -39,6 +39,18 @@ export function requestLogger(logger: Logger): RequestHandler {
   };
 }
 
+/**
+ * API answers are private and current (R2.6): no browser or proxy may keep a
+ * copy. With cookie sessions a shared cache could otherwise serve one user's
+ * data to another.
+ */
+export function noStore(): RequestHandler {
+  return (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  };
+}
+
 /** Express 5 leaves req.body undefined when there is no JSON body; routes expect an object. */
 export function emptyBodyAsObject(): RequestHandler {
   return (req, _res, next) => {

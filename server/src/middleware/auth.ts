@@ -1,25 +1,52 @@
 import type { RequestHandler } from 'express';
-import { userForSession } from '../modules/auth/service.ts';
+import {
+  clearSessionCookies,
+  CSRF_HEADER,
+  csrfTokenMatches,
+  sessionTokenFromCookie,
+  setSessionCookies,
+} from '../modules/auth/cookies.ts';
+import { extendSession, findSession } from '../modules/auth/service.ts';
 import { sendError } from '../shared/respond.ts';
 import { canViewData, type VisibleDataKey } from '../../../shared/permissions.ts';
 import type { AuthUser, PermissionKey } from '../../../shared/types.ts';
 
+/** Methods that change something, and so need CSRF protection (R2.6). */
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+export const isUnsafeMethod = (method: string): boolean => UNSAFE_METHODS.has(method);
+
 /**
- * Bearer-session authentication and permission checks (moved out of the
- * legacy routes in R2.4a so the modules use the same code). Sessions belong
- * to the auth module (R2.4b). Cookie sessions replace the Bearer token in R2.6.
+ * Session authentication and permission checks (moved out of the legacy
+ * routes in R2.4a so the modules use the same code). Sessions belong to the
+ * auth module (R2.4b).
+ *
+ * R2.6: the session comes from the Authorization header (Bearer: the current
+ * UI and scripts) or, when there is no such header, from the session cookie.
+ * A header decides alone, with no fallback to the cookie. A browser never
+ * adds that header by itself, so another site cannot forge a Bearer request;
+ * it can make the browser send the cookie, so every cookie write must also
+ * carry X-CSRF-Token. Each use slides the session's expiry (and the cookies').
  */
 export function requireAuth(): RequestHandler {
   return async (req, res, next) => {
-    const header = req.headers.authorization || '';
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const user = token ? await userForSession(token) : null;
-    if (!user) {
+    const header = req.headers.authorization ?? '';
+    const viaCookie = header === '';
+    const token = viaCookie ? sessionTokenFromCookie(req) : header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const session = token ? await findSession(token) : null;
+    if (!session) {
+      // A dead cookie is removed, so the browser stops sending it.
+      if (viaCookie && token) clearSessionCookies(req, res);
       // The current routes answered without a code; v1 gets UNAUTHENTICATED (R2.5).
       sendError(req, res, 401, 'UNAUTHENTICATED', 'Authentication required.', {}, { legacyWithoutCode: true });
       return;
     }
-    res.locals.authUser = user;
+    if (viaCookie && isUnsafeMethod(req.method) && !csrfTokenMatches(req.get(CSRF_HEADER), token)) {
+      sendError(req, res, 403, 'CSRF_FAILED', 'Missing or invalid CSRF token.', { reason: 'TOKEN' });
+      return;
+    }
+    const extendedUntil = await extendSession(token, session);
+    if (extendedUntil && viaCookie) setSessionCookies(req, res, token, extendedUntil.getTime() - Date.now());
+    res.locals.authUser = session.user;
     res.locals.authToken = token;
     next();
   };

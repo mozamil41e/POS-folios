@@ -4,7 +4,8 @@
 
 - النجاح: `{ data }`، والقوائم: `{ data, meta: { page, pageSize, total } }`، والأخطاء: `{ error: { code, message, details } }`.
 - الصفحات: `?page=1&pageSize=50` (حتى 200).
-- الدخول: ترويسة `Authorization: Bearer <token>` من `/api/v1/auth/login` (جلسات cookie في R2.6).
+- الدخول: ترويسة `Authorization: Bearer <token>` من `/api/v1/auth/login`، أو cookie الجلسة التي يضبطها الدخول (`__Host-mizan_session` في الإنتاج). الجلسة تنتهي بعد 12 ساعة دون استعمال، وبعد 7 أيام من الدخول على الأكثر.
+- مع cookie الجلسة: كل طلب حفظ يحمل ترويسة `X-CSRF-Token` بقيمة cookie `__Host-mizan_csrf`. وأي طلب حفظ من موقع آخر يُرفض (403 `CSRF_FAILED`).
 - البيع يتطلب ترويسة `Idempotency-Key`.
 
 ## Health
@@ -18,10 +19,10 @@
 | الطريقة | المسار | الصلاحية | الوصف |
 |---|---|---|---|
 | `GET` | `/api/v1/auth/status` | عام | هل الإعداد الأول ما زال مفتوحاً |
-| `POST` | `/api/v1/auth/setup` | عام | الإعداد الأول: إنشاء أول مدير |
-| `POST` | `/api/v1/auth/login` | عام | تسجيل الدخول |
+| `POST` | `/api/v1/auth/setup` | عام | الإعداد الأول: إنشاء أول مدير (ويضبط cookie الجلسة) |
+| `POST` | `/api/v1/auth/login` | عام | تسجيل الدخول (ويضبط cookie الجلسة) |
 | `GET` | `/api/v1/auth/me` | أي مستخدم مسجّل | المستخدم الحالي وصلاحياته |
-| `POST` | `/api/v1/auth/logout` | أي مستخدم مسجّل | تسجيل الخروج |
+| `POST` | `/api/v1/auth/logout` | أي مستخدم مسجّل | تسجيل الخروج (ويمسح cookie الجلسة) |
 
 ## Settings
 

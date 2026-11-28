@@ -4,6 +4,8 @@ import { createRateLimiters, resolveTrustProxy, securityHeaders } from '../../sr
 import { loadConfig, type AppConfig } from './config/env.ts';
 import { requestsWaitWhileTransactionOpen } from './db/transaction.ts';
 import { requireAuth } from './middleware/auth.ts';
+import { requireSameOrigin } from './middleware/csrf.ts';
+import { configureCookies } from './modules/auth/cookies.ts';
 import { createAuthRouter } from './modules/auth/routes.ts';
 import { createHealthRouter } from './modules/health/routes.ts';
 import { createPublicInvoiceRouter } from './modules/public-invoice/routes.ts';
@@ -17,7 +19,7 @@ import { createUsersRouter } from './modules/users/routes.ts';
 import { createVouchersRouter } from './modules/vouchers/routes.ts';
 import { createInventoryRouter } from './modules/inventory/routes.ts';
 import { createLogger, type Logger } from './logger.ts';
-import { emptyBodyAsObject, requestId, requestLogger } from './middleware/request.ts';
+import { emptyBodyAsObject, noStore, requestId, requestLogger } from './middleware/request.ts';
 import { AppError } from './shared/errors.ts';
 import { sendError } from './shared/respond.ts';
 
@@ -83,11 +85,17 @@ export function createApp(options: CreateAppOptions = {}): MizanApp {
 
   const app = express();
   app.disable('x-powered-by');
+  // Session cookies (R2.6): Secure and __Host- names in production only, so
+  // local http (LAN devices included) keeps working.
+  configureCookies(app, config.isProduction);
   // Client IPs come from Hostinger's proxy (X-Forwarded-For); see security.ts (SEC-22).
   app.set('trust proxy', resolveTrustProxy(config.trustProxy, config.isProduction));
   app.use(requestId());
   app.use('/api', requestLogger(logger));
   app.use(securityHeaders);
+  // R2.6: API answers are never cached, and a write must come from this
+  // site's own pages (CSRF, first layer; requireAuth checks the token).
+  app.use('/api', noStore(), requireSameOrigin(logger));
   app.use(express.json({ limit: '2mb' }));
   app.use(emptyBodyAsObject());
   // R2.3: never let a request touch the shared SQLite connection while a

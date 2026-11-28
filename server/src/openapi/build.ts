@@ -29,6 +29,9 @@ const ENVELOPES: Record<string, JsonSchema> = {
   },
 };
 
+/** Methods that change something: CSRF rules apply (R2.6). */
+const UNSAFE = new Set(['post', 'put', 'patch', 'delete']);
+
 /** /api/v1/products/:id → /api/v1/products/{id} */
 const openApiPath = (path: string) => path.replace(/:([A-Za-z_]+)/g, '{$1}');
 const pathParams = (path: string) => [...path.matchAll(/:([A-Za-z_]+)/g)].map((m) => m[1]);
@@ -60,6 +63,7 @@ function dataSchema(route: RouteDoc): JsonSchema | undefined {
 }
 
 function operation(route: RouteDoc): JsonSchema {
+  const unsafe = UNSAFE.has(route.method);
   const parameters: JsonSchema[] = pathParams(route.path).map((name) => ({ name, in: 'path', required: true, schema: { type: 'integer' } }));
   if (route.paged) {
     parameters.push(
@@ -69,6 +73,15 @@ function operation(route: RouteDoc): JsonSchema {
   }
   for (const header of route.headers ?? []) {
     parameters.push({ name: header.name, in: 'header', required: header.required, description: header.description, schema: { type: 'string' } });
+  }
+  if (unsafe && route.access.kind !== 'public') {
+    parameters.push({
+      name: 'X-CSRF-Token',
+      in: 'header',
+      required: false,
+      description: 'Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.',
+      schema: { type: 'string' },
+    });
   }
 
   const responses: Record<string, JsonSchema> = {};
@@ -80,9 +93,16 @@ function operation(route: RouteDoc): JsonSchema {
   }
   const errorBody = { content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } };
   if (route.access.kind !== 'public') responses['401'] = { description: 'UNAUTHENTICATED: no valid session.', ...errorBody };
-  if (route.access.kind === 'permission' || route.access.kind === 'canView') {
-    responses['403'] = { description: 'FORBIDDEN: the user lacks the permission.', ...errorBody };
+  const forbidden: string[] = [];
+  if (route.access.kind === 'permission' || route.access.kind === 'canView') forbidden.push('FORBIDDEN: the user lacks the permission.');
+  if (unsafe) {
+    forbidden.push(
+      route.access.kind === 'public'
+        ? 'CSRF_FAILED: sent from another site.'
+        : 'CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.'
+    );
   }
+  if (forbidden.length > 0) responses['403'] = { description: forbidden.join(' '), ...errorBody };
   if (route.errors && route.errors.length > 0) responses['4XX'] = { description: `Error codes: ${route.errors.join(', ')}.`, ...errorBody };
 
   const op: JsonSchema = {
@@ -118,14 +138,27 @@ export function buildOpenApi(routes: readonly RouteDoc[] = ROUTES): JsonSchema {
       version: '1.0.0',
       description:
         'API v1 of Mizan POS (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. ' +
+        'Sessions (R2.6): a Bearer token, or the session cookie set at sign-in; with the cookie every write also needs X-CSRF-Token, ' +
+        'and a write sent from another site is refused. ' +
         'Generated from server/src/openapi by `npm run api:docs`; do not edit by hand.',
     },
     servers: [{ url: '/' }],
-    security: [{ bearerAuth: [] }],
+    security: [{ bearerAuth: [] }, { cookieAuth: [] }],
     tags: [...new Set(routes.map((r) => r.tag))].map((name) => ({ name })),
     paths,
     components: {
-      securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', description: 'The token from /api/v1/auth/login (cookie sessions come in R2.6).' } },
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer', description: 'The token from /api/v1/auth/login (the current UI and scripts).' },
+        cookieAuth: {
+          type: 'apiKey',
+          in: 'cookie',
+          name: '__Host-mizan_session',
+          description:
+            'Set by /api/v1/auth/login and /auth/setup (mizan_session outside production); httpOnly, SameSite=Lax. ' +
+            'Ends 12 hours after the last use, 7 days after sign-in at the latest. ' +
+            'Writes also need the X-CSRF-Token header with the value of the __Host-mizan_csrf cookie.',
+        },
+      },
       schemas: ENVELOPES,
     },
   };
@@ -152,7 +185,8 @@ export function buildReadme(routes: readonly RouteDoc[] = ROUTES): string {
     '',
     '- النجاح: `{ data }`، والقوائم: `{ data, meta: { page, pageSize, total } }`، والأخطاء: `{ error: { code, message, details } }`.',
     `- الصفحات: \`?page=1&pageSize=${PAGING.defaultSize}\` (حتى ${PAGING.maxSize}).`,
-    '- الدخول: ترويسة `Authorization: Bearer <token>` من `/api/v1/auth/login` (جلسات cookie في R2.6).',
+    '- الدخول: ترويسة `Authorization: Bearer <token>` من `/api/v1/auth/login`، أو cookie الجلسة التي يضبطها الدخول (`__Host-mizan_session` في الإنتاج). الجلسة تنتهي بعد 12 ساعة دون استعمال، وبعد 7 أيام من الدخول على الأكثر.',
+    '- مع cookie الجلسة: كل طلب حفظ يحمل ترويسة `X-CSRF-Token` بقيمة cookie `__Host-mizan_csrf`. وأي طلب حفظ من موقع آخر يُرفض (403 `CSRF_FAILED`).',
     '- البيع يتطلب ترويسة `Idempotency-Key`.',
     '',
   ];

@@ -9,20 +9,32 @@ import type { Executor } from '../../db/kysely.ts';
  * the executor, so a service passes `trx` when writes belong together.
  */
 
-/** Sessions last 24 hours (sliding expiry and cookies come in R2.6). */
-export const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Sessions slide (R2.6): one ends 12 hours after its last use, and 7 days
+ * after sign-in at the latest. Use extends it at most once every 15 minutes,
+ * so reads do not write on every request.
+ */
+export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
+export const SESSION_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+export const SESSION_RENEW_EVERY_MS = 15 * 60 * 1000;
 
 /** Only the SHA-256 of a session token is stored: a leaked table cannot be replayed. */
 const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
 // ------------------------------------------------------------------ sessions
 
+export interface ActiveSessionRow {
+  userId: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
 export const sessions = {
   /** A new random token; the user's expired sessions are purged on the way. */
   async create(q: Executor, userId: number, now = new Date()): Promise<{ token: string; expiresAt: string }> {
     const token = crypto.randomBytes(32).toString('hex');
     const nowIso = now.toISOString();
-    const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString();
+    const expiresAt = new Date(now.getTime() + SESSION_IDLE_MS).toISOString();
 
     await q.deleteFrom('user_sessions').where('user_id', '=', userId).where('expires_at', '<=', nowIso).execute();
     await q
@@ -32,18 +44,37 @@ export const sessions = {
     return { token, expiresAt };
   },
 
-  /** The user behind a token that is unexpired and belongs to an active account. */
-  async findActiveUserId(q: Executor, token: string, now = new Date()): Promise<number | undefined> {
+  /** A session that is unexpired, younger than 7 days and belongs to an active account. */
+  async findActive(q: Executor, token: string, now = new Date()): Promise<ActiveSessionRow | undefined> {
     if (!token) return undefined;
-    const row = await q
+    return q
       .selectFrom('user_sessions as s')
       .innerJoin('users as u', 'u.id', 's.user_id')
-      .select('u.id')
+      .select(['u.id as userId', 's.expires_at as expiresAt', 's.created_at as createdAt'])
       .where('s.token_hash', '=', hashToken(token))
       .where('s.expires_at', '>', now.toISOString())
+      .where('s.created_at', '>', new Date(now.getTime() - SESSION_MAX_MS).toISOString())
       .where('u.is_active', '=', 1)
       .executeTakeFirst();
-    return row?.id;
+  },
+
+  /**
+   * Sliding expiry (R2.6): moves the end to 12 hours from now, never past
+   * 7 days from sign-in. Returns the new end, or undefined when the session
+   * was extended less than 15 minutes ago or already ends at the 7-day limit.
+   */
+  async extend(q: Executor, token: string, session: ActiveSessionRow, now = new Date()): Promise<Date | undefined> {
+    const end = Date.parse(session.expiresAt);
+    if (now.getTime() - (end - SESSION_IDLE_MS) < SESSION_RENEW_EVERY_MS) return undefined;
+    const next = Math.min(now.getTime() + SESSION_IDLE_MS, Date.parse(session.createdAt) + SESSION_MAX_MS);
+    if (next <= end) return undefined;
+    const expiresAt = new Date(next);
+    await q
+      .updateTable('user_sessions')
+      .set({ expires_at: expiresAt.toISOString() })
+      .where('token_hash', '=', hashToken(token))
+      .execute();
+    return expiresAt;
   },
 
   async revoke(q: Executor, token: string): Promise<void> {

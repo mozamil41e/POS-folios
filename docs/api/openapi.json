@@ -3,7 +3,7 @@
   "info": {
     "title": "Mizan POS API",
     "version": "1.0.0",
-    "description": "API v1 of Mizan POS (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. Generated from server/src/openapi by `npm run api:docs`; do not edit by hand."
+    "description": "API v1 of Mizan POS (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. Sessions (R2.6): a Bearer token, or the session cookie set at sign-in; with the cookie every write also needs X-CSRF-Token, and a write sent from another site is refused. Generated from server/src/openapi by `npm run api:docs`; do not edit by hand."
   },
   "servers": [
     {
@@ -13,6 +13,9 @@
   "security": [
     {
       "bearerAuth": []
+    },
+    {
+      "cookieAuth": []
     }
   ],
   "tags": [
@@ -139,7 +142,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "First-run setup: the first administrator",
+        "summary": "First-run setup: the first administrator (also sets the session cookies)",
         "description": "Public (no session).",
         "operationId": "postApiV1AuthSetup",
         "security": [],
@@ -159,6 +162,16 @@
                       "description": "{ token, user: AuthUser } (see shared/types.ts)"
                     }
                   }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF_FAILED: sent from another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -220,7 +233,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Sign in",
+        "summary": "Sign in (also sets the session cookies)",
         "description": "Public (no session).",
         "operationId": "postApiV1AuthLogin",
         "security": [],
@@ -240,6 +253,16 @@
                       "description": "{ token, user: AuthUser } (see shared/types.ts)"
                     }
                   }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF_FAILED: sent from another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -372,6 +395,17 @@
         "description": "Permission settings.manage.",
         "operationId": "patchApiV1Settings",
         "x-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -403,7 +437,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -575,6 +609,17 @@
         "description": "Permission users.manage.",
         "operationId": "postApiV1Roles",
         "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -606,7 +651,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -705,6 +750,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -738,7 +792,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -831,6 +885,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -848,7 +911,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -936,6 +999,17 @@
         "description": "Permission users.manage.",
         "operationId": "postApiV1Users",
         "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -967,7 +1041,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1056,6 +1130,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1089,7 +1172,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1165,6 +1248,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1182,7 +1274,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1213,6 +1305,17 @@
         "description": "Permission customers.manage.",
         "operationId": "postApiV1Customers",
         "x-permission": "customers.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -1244,7 +1347,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1475,6 +1578,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1508,7 +1620,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1578,6 +1690,17 @@
         "description": "Permission purchases.manage.",
         "operationId": "postApiV1Suppliers",
         "x-permission": "purchases.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -1609,7 +1732,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1843,6 +1966,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1876,7 +2008,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1950,6 +2082,17 @@
         "description": "Permission inventory.manage.",
         "operationId": "postApiV1Categories",
         "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -1981,7 +2124,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2095,6 +2238,17 @@
         "description": "Permission inventory.manage.",
         "operationId": "postApiV1Products",
         "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -2126,7 +2280,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2400,6 +2554,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2433,7 +2596,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2540,6 +2703,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2557,7 +2729,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2585,6 +2757,15 @@
             "required": true,
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2619,7 +2800,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2679,6 +2860,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2696,7 +2886,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2727,6 +2917,17 @@
         "description": "Permission inventory.manage.",
         "operationId": "putApiV1CategoriesOrder",
         "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -2765,7 +2966,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2823,6 +3024,17 @@
         "description": "Permission inventory.manage.",
         "operationId": "postApiV1ProductsImport",
         "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -2854,7 +3066,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2912,6 +3124,17 @@
         "description": "Permission inventory.adjust.",
         "operationId": "postApiV1StockMovements",
         "x-permission": "inventory.adjust",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -2943,7 +3166,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3100,6 +3323,17 @@
         "description": "Permission purchases.manage.",
         "operationId": "postApiV1Purchases",
         "x-permission": "purchases.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -3131,7 +3365,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3403,6 +3637,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3436,7 +3679,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3489,6 +3732,17 @@
         "description": "Permission vouchers.manage.",
         "operationId": "postApiV1Vouchers",
         "x-permission": "vouchers.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -3520,7 +3774,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3764,6 +4018,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3778,7 +4041,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3817,6 +4080,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3850,7 +4122,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3903,6 +4175,17 @@
         "description": "Permission pos.hold.",
         "operationId": "postApiV1HeldCarts",
         "x-permission": "pos.hold",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "Success",
@@ -3934,7 +4217,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4086,6 +4369,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4103,7 +4395,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4130,6 +4422,15 @@
             "in": "header",
             "required": true,
             "description": "8 to 100 letters, digits, - _ : . One per sale attempt; the same key again returns the first invoice (Idempotent-Replayed: true).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
             "schema": {
               "type": "string"
             }
@@ -4166,7 +4467,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4430,6 +4731,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4463,7 +4773,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the user lacks the permission.",
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4490,15 +4800,36 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Sign out this session",
+        "summary": "Sign out this session (and clear its cookies)",
         "description": "Any signed-in user.",
         "operationId": "postApiV1AuthLogout",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "Success, no body"
           },
           "401": {
             "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4516,7 +4847,13 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The token from /api/v1/auth/login (cookie sessions come in R2.6)."
+        "description": "The token from /api/v1/auth/login (the current UI and scripts)."
+      },
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-mizan_session",
+        "description": "Set by /api/v1/auth/login and /auth/setup (mizan_session outside production); httpOnly, SameSite=Lax. Ends 12 hours after the last use, 7 days after sign-in at the latest. Writes also need the X-CSRF-Token header with the value of the __Host-mizan_csrf cookie."
       }
     },
     "schemas": {

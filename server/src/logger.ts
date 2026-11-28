@@ -9,6 +9,8 @@ import type { LogLevel } from './config/env.ts';
 export const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
+  'req.headers["x-csrf-token"]',
+  'res.headers["set-cookie"]',
   'password',
   'token',
   'setup_token',

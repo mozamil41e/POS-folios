@@ -52,10 +52,10 @@ The production target is a **Hostinger Business (Unlimited) Node.js app plus Mar
 const Env = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().default(3000),
-  APP_ORIGIN: z.string().url(),                 // https://pos.example.com — used for CSRF Origin checks
+  // No APP_ORIGIN: the CSRF check compares Sec-Fetch-Site / Origin with the request host (R2.6).
   DB_HOST: z.string(), DB_PORT: z.coerce.number().default(3306),
   DB_NAME: z.string(), DB_USER: z.string(), DB_PASSWORD: z.string().min(12),
-  SESSION_TTL_HOURS: z.coerce.number().default(12),
+  // Session length is fixed in code: 12 h after the last use, 7 days at most (owner, R2.6).
   SETUP_TOKEN: z.string().min(24).optional(),   // first-run admin creation only
   TRUST_PROXY: z.string().default('1'),
   SENTRY_DSN: z.string().url().optional(),

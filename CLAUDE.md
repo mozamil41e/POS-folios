@@ -57,7 +57,7 @@ Kysely (D3) and TanStack Query (D4) are **proposed** and still awaiting the owne
 | Validation | Manual `String(b.x ?? '')` checks | zod schemas in `shared/schemas` |
 | Data access | Kysely 0.29 (`server/src/db/kysely.ts`) in each module's `repository.ts`, on the better-sqlite3 connection that `src/server/db.ts` opens; table types in `server/src/db/schema.ts`; writes through `withTransaction()` (`server/src/db/transaction.ts`). `db.ts` keeps only schema creation, migrations and what the demo seed needs | Kysely on **MariaDB via mysql2** (R3) |
 | Database | SQLite file in `./data` | **MariaDB** (Hostinger; MySQL-compatible SQL only) |
-| Auth | Bearer token held in React state | httpOnly cookie session + CSRF |
+| Auth | The UI sends a Bearer token held in React state; since R2.6 the server also accepts the httpOnly session cookie set at sign-in, with CSRF protection | The UI on the cookie, Bearer off (R4.3) |
 | Logging | pino JSON on stdout, one line per API request with `X-Request-Id`, credentials redacted (R2.1) | + optional Sentry |
 | Tests | Vitest: API tests with Supertest (`tests/api`, temp SQLite per file) and UI tests with Testing Library + jsdom (`tests/ui/*.test.tsx`); CI on Node 22/24 | + MariaDB integration tests, Playwright E2E |
 | Package manager | npm + `package-lock.json`, package `mizan-pos`, `engines.node >= 22`. Build tools (vite and its plugins) stay in `dependencies` because Hostinger builds on the server; CI runs `npm audit --omit=dev --audit-level=high` (R1.11) | — |
@@ -94,7 +94,12 @@ Do not assume that the target structure exists yet.
   - `repository.ts`: Kysely, the only place with SQL.
   - Validation: the zod rules in `shared/schemas/` (`common.ts`, `inventory.ts`, `product-import.ts`), whose failures carry `{ field, reason }` codes.
   - `shared/csv.ts`: reads and writes CSV.
-- `server/src/modules/auth/` (R2.4b): first-run setup, sign-in, `me`, sign-out (same paths and responses as before). It owns sessions (`repository.ts`: 24 h, only the SHA-256 of the token is stored), password hashing (`passwords.ts`: async scrypt, `salt:hash`; hash before `withTransaction`, never inside) and the per-email lockout (`lockout.ts`). `requireAuth()` reads sessions through it; the legacy users routes and `scripts/create-admin.ts` call its `hashPassword`, `revokeAllSessionsForUser`, `clearLoginFailures` and `resolveAuthUserById`. Input rules: `shared/schemas/auth.ts` (also for the users module). A 429 is thrown as `TooManyRequestsError` (the error handler sets `Retry-After`).
+- `server/src/modules/auth/` (R2.4b): first-run setup, sign-in, `me`, sign-out (same paths and responses as before). It owns sessions (`repository.ts`: 12 h after the last use and 7 days after sign-in at most, R2.6; only the SHA-256 of the token is stored), password hashing (`passwords.ts`: async scrypt, `salt:hash`; hash before `withTransaction`, never inside) and the per-email lockout (`lockout.ts`). `requireAuth()` reads sessions through it; the legacy users routes and `scripts/create-admin.ts` call its `hashPassword`, `revokeAllSessionsForUser`, `clearLoginFailures` and `resolveAuthUserById`. Input rules: `shared/schemas/auth.ts` (also for the users module). A 429 is thrown as `TooManyRequestsError` (the error handler sets `Retry-After`).
+- Cookie sessions (R2.6, server only; the current UI keeps Bearer until R4.3):
+  - Sign-in and first-run setup (both paths) also set `mizan_session` (httpOnly) and `mizan_csrf` (readable); in production `__Host-mizan_session` / `__Host-mizan_csrf` with Secure (`server/src/modules/auth/cookies.ts`). Sign-out clears them. The body still carries the token.
+  - `requireAuth()` takes the `Authorization` header when there is one (no fallback to the cookie), else the cookie. A cookie write needs `X-CSRF-Token` = the csrf cookie (an HMAC of the session token, nothing stored), else 403 `CSRF_FAILED` (`reason: TOKEN`). Each use slides the session, writing at most once every 15 minutes.
+  - `requireSameOrigin()` (`server/src/middleware/csrf.ts`) refuses every `/api` write the browser does not mark `Sec-Fetch-Site: same-origin` (or `none`); `same-site` is refused too. Older browsers: `Origin` against the request host. No header at all (scripts, curl) passes. 403 `CSRF_FAILED` (`reason: ORIGIN`), logged with what was compared.
+  - Every `/api` answer has `Cache-Control: no-store` (`noStore()` in `server/src/middleware/request.ts`).
 - `server/src/modules/users/` (R2.4b): users and roles (`/api/users`, `/api/roles`, all `users.manage`). Rules in `shared/schemas/users.ts`; the phone rule (`phoneField` in `shared/schemas/common.ts`) is the customers/suppliers one. Checks that the password hashing could invalidate (duplicate email, last user administrator) run again inside the transaction. Deleting a user is still a hard delete (owner, 2026-11-25; revisit in R3 with `created_by`). `/api/bootstrap` and `scripts/create-admin.ts` read users and roles through it.
 - `server/src/modules/settings/` (R2.4b): `PUT /api/settings` (`settings.manage`); rules in `shared/schemas/settings.ts` (length limits, choices refused with `INVALID_CHOICE`, public link normalised). It reads named columns, never `SELECT *`. `/api/bootstrap` uses it; checkout, credit note and the public invoice still call `getOrganizationSettings()` in `src/server/db.ts` until their modules move. Modules turn a failed parse into a 400 with `valueOrThrow` (`server/src/shared/validation.ts`).
 - `server/src/modules/customers/` and `server/src/modules/suppliers/` (R2.4b): `POST/PUT /api/customers` (`customers.manage`) and `POST/PUT /api/suppliers` (`purchases.manage`); shared rules in `shared/schemas/parties.ts` (the R1.10 rules; a VAT number may repeat, owner's decision). Neither is ever deleted. The checkout still reads a customer inline until the sales module moves.
@@ -222,7 +227,7 @@ These facts come from Hostinger's support pages. Design around them:
 
 ## 11. API Development Guidelines
 
-- Middleware order: `requestId → logger → helmet → json(limit) → requireAuth → csrf → requirePermission(key) → validate(schema) → controller`.
+- Middleware order: `requestId → logger → helmet → /api: noStore + requireSameOrigin → json(limit) → requireAuth (session, plus the CSRF token for cookie writes) → requirePermission(key) → validate(schema) → controller`.
 - **Every route declares a permission**, reads included. The UI hiding something is not access control.
 - Express 5 (R2.1) passes errors from `async` routes to the error handler by itself: no wrapper. Throw an `AppError` subclass (`NotFoundError`, `ConflictError`, `ValidationError`, ...) for known cases; anything else ends as JSON 500 `INTERNAL` with the request id, logged, no internals.
 - Read configuration from the validated `AppConfig` (`server/src/config/env.ts`), never from `process.env` in routes. Add a new variable to the schema and to `.env.example`.
@@ -246,12 +251,12 @@ These facts come from Hostinger's support pages. Design around them:
 ## 12. Security Guidelines
 
 - Parameterised queries only; this already holds today. In Kysely, never pass user input to `sql.raw`.
-- Sessions:
-  - httpOnly + Secure + SameSite=Lax cookie;
+- Sessions (R2.6, server side):
+  - httpOnly + SameSite=Lax cookie, Secure with the `__Host-` prefix in production. The temporary `*.hostingersite.com` domain is not a public suffix, so other customers' sites on it are "same site": never rely on SameSite alone, and keep the prefix;
   - token stored as SHA-256;
-  - sliding expiry;
+  - sliding expiry: 12 hours after the last use, 7 days after sign-in at most (owner, 2026-11-28);
   - revoked on password change or deactivation.
-- CSRF: `Origin` check plus a double-submit token on every non-GET request.
+- CSRF (R2.6): a `Sec-Fetch-Site`/`Origin` check on every `/api` write (`same-site` refused too), plus a double-submit token (`X-CSRF-Token`) on every cookie write. Bearer requests need no token. A new client that uses the cookie must send the header on every write.
 - Passwords: async `crypto.scrypt`, minimum 8 characters, rate limit per IP, lockout per email (`login_attempts`).
 - First-run setup only creates the first admin, gated by `SETUP_TOKEN`. After that there is **no self-registration**.
 - Secrets live only in hPanel env vars, validated at boot. Never commit `.env*` (except `.env.example`), `data/` or `*.db*`.
@@ -340,7 +345,7 @@ These facts come from Hostinger's support pages. Design around them:
 Project lifecycle, in order, each with acceptance criteria and a phase report:
 **Understand → Audit → Stabilize → Refactor → Test → Deploy & Operate**. SaaS Transformation is a later, separate project. Don't skip a phase: no refactoring before stabilization, and no SaaS before the base architecture is sound.
 
-Current position: **R0 and R1 are done; in R2, R2.1–R2.5 are done (every route is in a module; API v1 reads, writes and OpenAPI docs). R2.5d is on branch `r2/openapi` and deploys with R2.6 (owner's decision). Next is R2.6 (cookie sessions + CSRF)**, then R3 (MariaDB). See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
+Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). R2.5d (branch `r2/openapi`) and R2.6 (branch `r2/cookie-sessions`) are not deployed yet and go out together (owner's decision). Next: the R2 phase report, then R3 (MariaDB)**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
 
 ---
 

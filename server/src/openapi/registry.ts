@@ -244,8 +244,8 @@ export const ROUTES: readonly RouteDoc[] = [
 
   // ----------------------------------------------------------------- auth
   { method: 'get', path: '/api/v1/auth/status', tag: 'Auth', summary: 'Whether first-run setup is still open', summaryAr: 'هل الإعداد الأول ما زال مفتوحاً', access: pub, success: { status: 200, data: '{ hasUsers, setupTokenRequired }' }, example: {} },
-  { method: 'post', path: '/api/v1/auth/setup', tag: 'Auth', summary: 'First-run setup: the first administrator', summaryAr: 'الإعداد الأول: إنشاء أول مدير', access: pub, body: setupBody, success: { status: 201, data: '{ token, user: AuthUser }' }, errors: ['REGISTRATION_CLOSED', 'INVALID_SETUP_TOKEN', VALIDATION, 'PASSWORD_TOO_SHORT', 'RATE_LIMITED'], example: { body: { full_name: 'Owner', email: 'owner@example.com', password: 'owner-pass-123', setup_token: '<SETUP_TOKEN>' } } },
-  { method: 'post', path: '/api/v1/auth/login', tag: 'Auth', summary: 'Sign in', summaryAr: 'تسجيل الدخول', access: pub, body: loginBody, success: { status: 200, data: '{ token, user: AuthUser }' }, errors: [VALIDATION, 'INVALID_CREDENTIALS', 'LOGIN_LOCKED', 'ACCOUNT_DEACTIVATED', 'RATE_LIMITED'], example: { body: { email: 'owner@example.com', password: 'owner-pass-123' } } },
+  { method: 'post', path: '/api/v1/auth/setup', tag: 'Auth', summary: 'First-run setup: the first administrator (also sets the session cookies)', summaryAr: 'الإعداد الأول: إنشاء أول مدير (ويضبط cookie الجلسة)', access: pub, body: setupBody, success: { status: 201, data: '{ token, user: AuthUser }' }, errors: ['REGISTRATION_CLOSED', 'INVALID_SETUP_TOKEN', VALIDATION, 'PASSWORD_TOO_SHORT', 'RATE_LIMITED'], example: { body: { full_name: 'Owner', email: 'owner@example.com', password: 'owner-pass-123', setup_token: '<SETUP_TOKEN>' } } },
+  { method: 'post', path: '/api/v1/auth/login', tag: 'Auth', summary: 'Sign in (also sets the session cookies)', summaryAr: 'تسجيل الدخول (ويضبط cookie الجلسة)', access: pub, body: loginBody, success: { status: 200, data: '{ token, user: AuthUser }' }, errors: [VALIDATION, 'INVALID_CREDENTIALS', 'LOGIN_LOCKED', 'ACCOUNT_DEACTIVATED', 'RATE_LIMITED'], example: { body: { email: 'owner@example.com', password: 'owner-pass-123' } } },
   { method: 'get', path: '/api/v1/auth/me', tag: 'Auth', summary: 'The signed-in user and permissions', summaryAr: 'المستخدم الحالي وصلاحياته', access: session, success: { status: 200, data: 'AuthUser' }, example: {} },
 
   // ------------------------------------------------------------- settings
@@ -314,7 +314,7 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'delete', path: '/api/v1/categories/:id', tag: 'Categories', summary: 'Delete a category without active products', summaryAr: 'حذف تصنيف بلا أصناف نشطة', access: perm('inventory.manage'), success: { status: 204 }, errors: ['CATEGORY_NOT_FOUND', 'CATEGORY_IN_USE'], example: { params: { id: 1 } } },
   { method: 'delete', path: '/api/v1/roles/:id', tag: 'Roles', summary: 'Delete a role without users', summaryAr: 'حذف دور بلا مستخدمين', access: perm('users.manage'), success: { status: 204 }, errors: ['ROLE_NOT_FOUND', 'SYSTEM_ROLE', 'ROLE_IN_USE'], example: { params: { id: 5 } } },
   { method: 'delete', path: '/api/v1/users/:id', tag: 'Users', summary: 'Delete a user account (and its sessions)', summaryAr: 'حذف حساب مستخدم', access: perm('users.manage'), success: { status: 204 }, errors: ['USER_NOT_FOUND', 'CANNOT_DELETE_SELF'], example: { params: { id: 2 } } },
-  { method: 'post', path: '/api/v1/auth/logout', tag: 'Auth', summary: 'Sign out this session', summaryAr: 'تسجيل الخروج', access: session, success: { status: 204 }, example: {} },
+  { method: 'post', path: '/api/v1/auth/logout', tag: 'Auth', summary: 'Sign out this session (and clear its cookies)', summaryAr: 'تسجيل الخروج (ويمسح cookie الجلسة)', access: session, success: { status: 204 }, example: {} },
 ];
 
 export const PAGING = { defaultSize: PAGE_SIZE_DEFAULT, maxSize: PAGE_SIZE_MAX };
