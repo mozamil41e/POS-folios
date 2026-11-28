@@ -28,9 +28,20 @@ function readConfig(): AppConfig {
 
 async function main(): Promise<void> {
   const config = readConfig();
-  // Imported only after the check: loading the app opens (and may create) the database file.
+  // Imported only after the check: loading the app opens the database pool.
   const { createApp } = await import('./app.ts');
   const { app, logger, errorHandler } = createApp({ config });
+
+  // R3.3: the database must answer and its schema be current before the
+  // first request (R3.5 will run the pending migrations here).
+  const { prepareDatabase } = await import('./db/startup.ts');
+  try {
+    await prepareDatabase();
+  } catch (err) {
+    logger.fatal({ err }, 'database not ready');
+    console.error(`Mizan POS cannot start: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
 
   // Last-resort safety net (R1.5): a stray rejected promise is logged, not fatal.
   process.on('unhandledRejection', (reason) => {

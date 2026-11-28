@@ -1,35 +1,33 @@
-import { formatDocumentNumber, riyadhYear, type DocumentType } from '../../../src/server/sequences.ts';
+import { sql } from 'kysely';
+import { riyadhYear } from '../../../shared/dates.ts';
 import type { Executor } from './kysely.ts';
 
 /**
- * Yearly document numbers for the modules (R2.4b), e.g. PO-2026-00042: the
- * Kysely version of nextDocumentNumber() in src/server/sequences.ts (R1.8),
- * on the same document_sequences table, so old and new code share one counter
- * per type and year. The synchronous version stays for the demo data seed.
+ * Yearly document numbers (R1.8), e.g. PO-2026-00042: one counter per type
+ * and Riyadh year in document_sequences.
  *
- * Call it with the `trx` of the transaction that saves the document: a failed
- * save rolls the number back. Read then write, without a dialect-specific
- * upsert; in MariaDB (R3) the read takes FOR UPDATE.
+ * On MySQL / MariaDB (R3.3) the increment is one atomic statement: the row is
+ * created at 1 or raised by 1, and LAST_INSERT_ID(expr) hands the new value
+ * back on this connection. Two documents saved at the same moment always get
+ * different numbers. Call it with the `trx` of the transaction that saves the
+ * document: a failed save rolls the number back, and both statements must run
+ * on the same connection (refused otherwise).
  */
-export async function nextDocumentNumber(q: Executor, type: DocumentType, date: Date = new Date()): Promise<string> {
-  const year = riyadhYear(date);
-  const current = await q
-    .selectFrom('document_sequences')
-    .select('last_value')
-    .where('doc_type', '=', type)
-    .where('period_year', '=', year)
-    .executeTakeFirst();
-  const value = (current?.last_value ?? 0) + 1;
+export type DocumentType = 'INV' | 'CN' | 'PO' | 'RCV' | 'PAY';
 
-  if (current) {
-    await q
-      .updateTable('document_sequences')
-      .set({ last_value: value })
-      .where('doc_type', '=', type)
-      .where('period_year', '=', year)
-      .execute();
-  } else {
-    await q.insertInto('document_sequences').values({ doc_type: type, period_year: year, last_value: value }).execute();
-  }
-  return formatDocumentNumber(type, year, value);
+export function formatDocumentNumber(type: DocumentType, year: number, value: number): string {
+  return `${type}-${year}-${String(value).padStart(5, '0')}`;
+}
+
+export async function nextDocumentNumber(q: Executor, type: DocumentType, date: Date = new Date()): Promise<string> {
+  if (!q.isTransaction) throw new Error('nextDocumentNumber() needs the trx of the document being saved.');
+  const year = riyadhYear(date);
+  // last_value is a reserved word in MySQL 8+; sql.ref() quotes it.
+  await q
+    .insertInto('document_sequences')
+    .values({ doc_type: type, period_year: year, last_value: sql<number>`LAST_INSERT_ID(1)` })
+    .onDuplicateKeyUpdate({ last_value: sql<number>`LAST_INSERT_ID(${sql.ref('last_value')} + 1)` })
+    .execute();
+  const { rows } = await sql<{ value: number }>`SELECT LAST_INSERT_ID() AS value`.execute(q);
+  return formatDocumentNumber(type, year, Number(rows[0]?.value));
 }

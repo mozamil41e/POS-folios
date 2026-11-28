@@ -1,8 +1,7 @@
 import express, { type ErrorRequestHandler, type Express } from 'express';
-import { initDatabase } from '../../src/server/db.ts';
 import { createRateLimiters, resolveTrustProxy, securityHeaders } from '../../src/server/security.ts';
 import { loadConfig, type AppConfig } from './config/env.ts';
-import { requestsWaitWhileTransactionOpen } from './db/transaction.ts';
+import { isDeadlock, isDuplicateKey, isLockTimeout } from './db/errors.ts';
 import { requireAuth } from './middleware/auth.ts';
 import { requireSameOrigin } from './middleware/csrf.ts';
 import { configureCookies } from './modules/auth/cookies.ts';
@@ -66,6 +65,20 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       sendError(req, res, err.status, err.code, err.message, err.details);
       return;
     }
+    // MySQL / MariaDB (R3.3). A duplicate the services did not name (two
+    // requests creating the same thing at once) is a conflict, not a crash;
+    // a lock held too long, or a deadlock still failing after the retries of
+    // withTransaction(), is a busy server: the client may simply try again.
+    if (isDuplicateKey(err)) {
+      sendError(req, res, 409, 'CONFLICT', 'This record already exists.');
+      return;
+    }
+    if (isLockTimeout(err) || isDeadlock(err)) {
+      logger.warn({ reqId: res.locals.requestId as string | undefined, path: req.originalUrl.split('?')[0] }, 'database busy');
+      res.setHeader('Retry-After', '1');
+      sendError(req, res, 503, 'SERVER_BUSY', 'The server is busy. Please try again.');
+      return;
+    }
 
     const reqId = res.locals.requestId as string | undefined;
     logger.error({ err, reqId, method: req.method, path: req.originalUrl.split('?')[0] }, 'unhandled error');
@@ -80,8 +93,6 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
 export function createApp(options: CreateAppOptions = {}): MizanApp {
   const config = options.config ?? loadConfig();
   const logger = options.logger ?? createLogger(config.logLevel);
-
-  initDatabase();
 
   const app = express();
   app.disable('x-powered-by');
@@ -98,9 +109,6 @@ export function createApp(options: CreateAppOptions = {}): MizanApp {
   app.use('/api', noStore(), requireSameOrigin(logger));
   app.use(express.json({ limit: '2mb' }));
   app.use(emptyBodyAsObject());
-  // R2.3: never let a request touch the shared SQLite connection while a
-  // transaction is open (see server/src/db/transaction.ts).
-  app.use(requestsWaitWhileTransactionOpen());
 
   // The modules (R2.4): each route authenticates itself and declares its
   // permission. One set of rate limiters per app.

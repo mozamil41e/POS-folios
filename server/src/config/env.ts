@@ -14,7 +14,6 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   SETUP_TOKEN: z.string().trim().optional(),
   TRUST_PROXY: z.string().trim().optional(),
-  MIZAN_DB_PATH: z.string().trim().optional(),
   LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
   // MySQL / MariaDB (R3.1). The password is never trimmed: spaces may belong to it.
   DB_HOST: z.string().trim().optional(),
@@ -48,13 +47,12 @@ export interface AppConfig {
   /** Undefined only outside production (local first-run setup stays open). */
   setupToken: string | undefined;
   trustProxy: string | undefined;
-  dbPath: string | undefined;
   logLevel: LogLevel;
   /**
    * The MySQL / MariaDB connection (R3.1), or undefined when no DB_* variable
-   * is set. Optional everywhere for now: nothing uses it until the switch from
-   * SQLite (R3.3), which makes it required in production. Requiring it earlier
-   * would stop the live site, whose hPanel has no DB_* variables yet.
+   * is set. Required in production since the switch from SQLite (R3.3): the
+   * server refuses to start without it. Elsewhere the database module asks
+   * for it when the app actually opens the database (server/src/db/kysely.ts).
    */
   database: DatabaseConfig | undefined;
 }
@@ -117,6 +115,9 @@ export function loadConfig(
     }
   }
   const database = databaseFrom(values, problems);
+  if (isProduction && !database && !problems.some((p) => p.startsWith('DB_'))) {
+    for (const key of DB_REQUIRED) problems.push(`${key}: required in production (the database created in Hostinger hPanel).`);
+  }
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -125,7 +126,6 @@ export function loadConfig(
     port: values.PORT,
     setupToken: values.SETUP_TOKEN,
     trustProxy: values.TRUST_PROXY,
-    dbPath: values.MIZAN_DB_PATH,
     logLevel: values.LOG_LEVEL ?? (values.NODE_ENV === 'test' ? 'silent' : 'info'),
     database,
   };
