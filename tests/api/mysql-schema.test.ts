@@ -59,13 +59,16 @@ async function snapshot(db: Db) {
   return { tables, columns: await columnsOf(db), indexes, foreignKeys, checks };
 }
 
+/** Sorted here, not in SQL: MariaDB orders information_schema names case-insensitively ('_' after 's'). */
+const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
 async function foreignKeysOf(db: Db) {
   return (
     await sql<{ name: string; table: string; references: string; onDelete: string }>`
       SELECT CONSTRAINT_NAME AS name, TABLE_NAME AS \`table\`, REFERENCED_TABLE_NAME AS \`references\`, DELETE_RULE AS onDelete
-      FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() ORDER BY CONSTRAINT_NAME
+      FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
     `.execute(db)
-  ).rows;
+  ).rows.sort(byName);
 }
 
 const server = testServer();
