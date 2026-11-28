@@ -16,31 +16,30 @@ Practical rules for building the Express backend described in `docs/ARCHITECTURE
 - `src/server/db.ts` holds the schema, ad-hoc migrations and what the demo seed needs. Since R2.4b sessions, scrypt and the login lockout live in `server/src/modules/auth/` (`repository.ts`, `passwords.ts`, `lockout.ts`); legacy code calls them through `modules/auth/service.ts`.
 - Express 5 (R2.1): async errors reach the error handler without a wrapper; `req.body` is normalised to `{}` when there is no JSON body.
 - Transitional rule (R1): make **minimal, tested** fixes in place. Don't half-migrate a route to the new structure during R1.
-- From R2: move **one domain at a time** into `server/src/modules/<domain>/`. Keep the old path working (alias to the new controller) until the frontend migrates.
+- From R2: move **one domain at a time** into `server/src/modules/<domain>/`. Keep the old path working (it calls the same service) until the frontend migrates.
 
-## Target module layout
+## Module layout (owner, 2026-11-28: no controller.ts or schemas.ts per module)
 ```
 server/src/modules/<domain>/
-  routes.ts      # router + middleware chain only
-  controller.ts  # read validated input, call service, shape response
-  service.ts     # business rules, transactions, audit — no req/res, no raw SQL
+  routes.ts      # middleware chain, calls the service, shapes the response (sendData/sendList) — no business rules, no SQL
+  service.ts     # parses input with the shared/schemas rule (valueOrThrow), business rules, transactions — no req/res, no raw SQL
   repository.ts  # Kysely queries only — returns typed rows/DTO parts
-  schemas.ts     # zod input schemas + DTO mappers
-  <domain>.test.ts
+shared/schemas/<domain>.ts   # zod input rules returning Parsed<T>; the UI reuses them
+tests/api/<domain>*.test.ts  # Supertest on createApp()
 ```
 
 ## Recipe: add (or migrate) an endpoint
 1. **Permission:** pick or add a key in `shared/permissions.ts` (`<area>.<action>`). Every route, reads included, needs one.
-2. **Schema:** define the input with zod in `schemas.ts` (or in `shared/schemas/` if the UI reuses it).
+2. **Schema:** define the input with zod in `shared/schemas/<domain>.ts`, as a parser returning `Parsed<T>` with `{ field, reason }` problems.
 3. **Repository:** add a typed Kysely query. Select explicit columns, never `selectAll()` into a response.
 4. **Service:** implement the rule. Wrap multi-table writes in a transaction, take document numbers from `nextDocumentNumber(trx, type)`, and call `recordAudit(trx, …)`.
-5. **Controller + route:** chain `requirePermission(key)` → `validate({ body })` → controller. Return `ok(res, dto)` or `created(res, dto)`.
-6. **Tests:** cover the happy path, validation failure (422), forbidden for a role without the key (403), and the business errors (409).
-7. **OpenAPI:** register the schema so `docs/api/` stays current.
+5. **Route:** chain `requireAuth()` → `requirePermission(key)` (v1 reads: `requireCanView(key)`) → a short handler that calls the service. Under `/api/v1` answer with `sendData`/`sendList`/`sendAll`.
+6. **Tests:** cover the happy path, validation failure (400 `VALIDATION_FAILED` with `field`/`reason`), forbidden for a role without the key (403), and the business errors (409). A new v1 write also goes in `tests/api/api-v1-contract.test.ts`.
+7. **OpenAPI:** add the route to `server/src/openapi/registry.ts` (in example order) and run `npm run api:docs`; `tests/api/openapi.test.ts` fails otherwise.
 
 ### Templates
 ```ts
-// schemas.ts
+// shared/schemas/vouchers.ts (sketch; the real rule returns Parsed<T>)
 import { z } from 'zod';
 export const createVoucherSchema = z.object({
   voucher_type: z.enum(['receipt', 'payment']),
@@ -158,7 +157,7 @@ Line references below are from the R0 audit of the old `server.ts`; several are 
 ## Done checklist
 - [ ] The owner approved the impact summary.
 - [ ] The route has a permission, a zod schema and a DTO response, with no `SELECT *` leak.
-- [ ] Business logic lives in the service; the controller stays thin; SQL stays in the repository.
+- [ ] Business logic lives in the service; the route handler stays thin; SQL stays in the repository.
 - [ ] Multi-table writes are transactional, numbers come from sequences, and an audit row is recorded.
 - [ ] Money goes through `shared/money`, and the server recomputes everything.
 - [ ] Tests cover the happy path plus 422, 403 and 409. Characterization tests are still green.

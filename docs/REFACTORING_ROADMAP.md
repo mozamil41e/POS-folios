@@ -262,7 +262,7 @@ flowchart TD
 |---|---|
 | المشكلة | `server.ts` (2,021 سطراً) و`db.ts` (1,361) يخلطان كل المسؤوليات؛ استجابات غير موحدة؛ bootstrap شامل |
 | السبب | غياب الطبقات منذ البداية |
-| الحل | Strangler: نقل وحدة تلو وحدة إلى `server/src/modules/<domain>/` (routes/controller/service/repository/schemas) فوق Kysely (لهجة SQLite مؤقتاً)، مع إصدار `/api/v1` |
+| الحل | Strangler: نقل وحدة تلو وحدة إلى `server/src/modules/<domain>/` (routes/service/repository، وقواعد التحقق في `shared/schemas`) فوق Kysely (لهجة SQLite مؤقتاً)، مع إصدار `/api/v1` |
 | الملفات | `server.ts`، `src/server/db.ts` ⇒ `server/src/**`؛ `src/types.ts`، `src/permissions.ts` ⇒ `shared/` |
 | المخاطر | انحراف السلوك أثناء النقل ⇒ الاختبارات التوصيفية من R1.1 إلزامية قبل وبعد كل وحدة؛ المساران القديم والجديد متعايشان مؤقتاً |
 | الأولوية | High |

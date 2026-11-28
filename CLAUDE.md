@@ -136,7 +136,8 @@ Do not assume that the target structure exists yet.
 
 ```
 server/src/{app.ts, main.ts, config/, db/{migrations,seeds}, shared/, modules/<domain>/}
-  module = routes.ts · controller.ts · service.ts · repository.ts · schemas.ts · *.test.ts
+  module = routes.ts · service.ts · repository.ts; input rules in shared/schemas/<domain>.ts, tests in tests/api
+  (owner, 2026-11-28: no controller.ts or schemas.ts per module)
 server/scripts/            # cron jobs: cleanup, backup export
 web/{app/, api/, features/<feature>/{pages,components,hooks,api.ts}, ui/, i18n/, lib/}
 shared/{types.ts, permissions.ts, money.ts, constants.ts, schemas/}
@@ -227,7 +228,7 @@ These facts come from Hostinger's support pages. Design around them:
 
 ## 11. API Development Guidelines
 
-- Middleware order: `requestId → logger → helmet → /api: noStore + requireSameOrigin → json(limit) → requireAuth (session, plus the CSRF token for cookie writes) → requirePermission(key) → validate(schema) → controller`.
+- Middleware order: `requestId → logger → helmet → /api: noStore + requireSameOrigin → json(limit) → requireAuth (session, plus the CSRF token for cookie writes) → requirePermission(key) → route handler → service (parses the input with its `shared/schemas` rule, then applies the business rules)`.
 - **Every route declares a permission**, reads included. The UI hiding something is not access control.
 - Express 5 (R2.1) passes errors from `async` routes to the error handler by itself: no wrapper. Throw an `AppError` subclass (`NotFoundError`, `ConflictError`, `ValidationError`, ...) for known cases; anything else ends as JSON 500 `INTERNAL` with the request id, logged, no internals.
 - Read configuration from the validated `AppConfig` (`server/src/config/env.ts`), never from `process.env` in routes. Add a new variable to the schema and to `.env.example`.

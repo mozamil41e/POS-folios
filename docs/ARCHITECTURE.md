@@ -121,7 +121,7 @@ POS-folios/
 │   │       ├── reports/           ← تقارير SQL
 │   │       ├── receipts/          ← QR المرحلة الأولى (TLV بخمسة حقول)
 │   │       └── public-invoice/
-│   │           (كل وحدة: routes.ts · controller.ts · service.ts · repository.ts · schemas.ts · *.test.ts)
+│   │           (كل وحدة: routes.ts · service.ts · repository.ts؛ قواعد التحقق في shared/schemas؛ الاختبارات في tests/api)
 │   └── scripts/                   ← cron: cleanup-sessions.ts, backup-export.ts
 ├── web/                           ← (src/ الحالي بعد النقل)
 │   ├── app/                       ← router.tsx, providers.tsx, AppLayout.tsx
@@ -152,11 +152,12 @@ POS-folios/
 
 | الطبقة | المسؤولية | ممنوع فيها |
 |---|---|---|
-| `routes.ts` | ربط المسار بالـ middleware والـ controller | منطق، SQL |
-| `controller.ts` | قراءة المدخلات المتحقق منها، استدعاء الخدمة، تشكيل الاستجابة | SQL، حسابات مالية |
-| `service.ts` | منطق الأعمال، القواعد، الـ transactions، التدقيق | `req`/`res`، SQL مباشر |
+| `routes.ts` | ربط المسار بالـ middleware (الدخول والصلاحية)، استدعاء الخدمة، تشكيل الرد (`sendData`/`sendList`) | منطق أعمال، SQL، حسابات مالية |
+| `service.ts` | التحقق من المدخلات بقواعد `shared/schemas` (`valueOrThrow`)، منطق الأعمال، الـ transactions، التدقيق | `req`/`res`، SQL مباشر |
 | `repository.ts` | استعلامات Kysely فقط، تُرجع أنواعاً واضحة | قواعد أعمال |
-| `schemas.ts` | zod schemas للمدخلات والمخرجات (DTO) | — |
+| `shared/schemas/<domain>.ts` | قواعد zod للمدخلات، تستعملها الواجهة أيضاً | — |
+
+**قرار المالك (2026-11-28، تقرير R2):** لا طبقة `controller.ts` ولا `schemas.ts` داخل الوحدة. المسارات قصيرة، وقواعد التحقق في `shared/` لتشاركها الواجهة.
 
 ### 6.2 دورة حياة الطلب
 
