@@ -160,7 +160,7 @@ describe('stock movements and the ledger (R1.10, DB-11)', () => {
 
     const mismatches = (await t.all(`SELECT p.id, p.stock_qty, COALESCE(SUM(m.qty_delta), 0) AS ledger
          FROM products p LEFT JOIN stock_movements m ON m.product_id = p.id
-         GROUP BY p.id HAVING p.stock_qty != ledger`));
+         GROUP BY p.id, p.stock_qty HAVING p.stock_qty != ledger`));
     expect(mismatches).toEqual([]);
     const row = (await t.one('SELECT stock_qty FROM products WHERE id = ?', [id])) as { stock_qty: number };
     expect(row.stock_qty).toBe(10 + 5 - 4 - 2); // D5: the credit note puts nothing back
