@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ImagePlus, Trash2 } from 'lucide-react';
 import type { Language } from '../../shared/types';
 import { logoUrl, prepareLogo } from '../logo';
+import { useConfirm } from '../ui/ConfirmDialog';
 
 interface LogoSettingsProps {
   lang: Language;
@@ -35,6 +36,7 @@ const TEXT = {
 export function LogoSettings({ lang, logoVersion, onUpload, onRemove, onNotify }: LogoSettingsProps) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
 
   const handleFile = async (file: File | undefined) => {
     if (!file || busy) return;
@@ -54,7 +56,9 @@ export function LogoSettings({ lang, logoVersion, onUpload, onRemove, onNotify }
   };
 
   const handleRemove = async () => {
-    if (busy || !window.confirm(TEXT.confirmRemove[lang])) return;
+    if (busy) return;
+    const confirmed = await confirm({ title: TEXT.confirmRemove[lang], confirmLabel: TEXT.remove[lang], tone: 'danger' });
+    if (!confirmed) return;
     setBusy(true);
     try {
       await onRemove();

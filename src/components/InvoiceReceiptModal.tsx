@@ -9,10 +9,12 @@ import {
   X,
 } from 'lucide-react';
 import type { AuthUser, Invoice, Language, OrganizationSettings } from '../../shared/types';
-import { formatDateTime, formatMoney } from '../i18n';
+import { formatDateTime, formatMoney, translations } from '../i18n';
 import { loadLogo, logoUrl } from '../logo';
 import { hasPermission } from '../../shared/permissions';
 import { QrCodeCanvas } from './QrCodeCanvas';
+import { Modal } from '../ui/Modal';
+import { useConfirm } from '../ui/ConfirmDialog';
 
 interface InvoiceReceiptModalProps {
   invoice: Invoice | null;
@@ -63,6 +65,7 @@ export function InvoiceReceiptModal({
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [printing, setPrinting] = useState(false);
   const autoPrintedIdRef = useRef<number | null>(null);
+  const confirm = useConfirm();
 
   useEffect(() => {
     setFormat(settings.thermal_width_mm === 58 ? 'thermal58' : 'thermal80');
@@ -401,11 +404,13 @@ export function InvoiceReceiptModal({
   const handleIssueCreditNote = async () => {
     if (issuingCredit) return;
     // A credit note is a permanent financial document: ask first.
-    const confirmed = window.confirm(
-      isAr
-        ? `إصدار إشعار دائن (مرتجع) كامل للفاتورة ${invoice.invoice_number} بقيمة ${formatMoney(invoice.grand_total, lang)}؟ الأصناف لا تعود إلى المخزون. لا يمكن التراجع عن هذه العملية.`
-        : `Issue a full credit note for ${invoice.invoice_number} (${formatMoney(invoice.grand_total, lang)})? Items are not returned to stock. This cannot be undone.`
-    );
+    const t = translations[lang];
+    const confirmed = await confirm({
+      title: t.creditNoteTitle(invoice.invoice_number),
+      message: t.creditNoteMessage(formatMoney(invoice.grand_total, lang)),
+      confirmLabel: t.creditNoteConfirm,
+      tone: 'danger',
+    });
     if (!confirmed) return;
     setIssuingCredit(true);
     try {
@@ -418,7 +423,7 @@ export function InvoiceReceiptModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+    <Modal onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
       {/* At most the overlay's height, which is the visible screen: a vh
           height can be taller than what Android Chrome shows, and the print
           and close buttons would sit out of reach. */}
@@ -683,6 +688,6 @@ export function InvoiceReceiptModal({
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

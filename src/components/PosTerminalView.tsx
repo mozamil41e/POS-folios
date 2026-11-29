@@ -30,6 +30,7 @@ import { hasPermission } from '../../shared/permissions';
 import { isValidVatNumber } from '../../shared/validation';
 import { roundMoney } from '../../shared/money';
 import { newIdempotencyKey } from '../idempotency';
+import { useConfirm } from '../ui/ConfirmDialog';
 
 // The products have no pictures, so each product card starts with a coloured
 // tile and its first letter. Each category has its own colour, taken from this
@@ -144,6 +145,7 @@ export function PosTerminalView({
 }: PosTerminalViewProps) {
   const t = translations[lang];
   const isAr = lang === 'ar';
+  const confirm = useConfirm();
   const barcodeRef = useRef<HTMLInputElement>(null);
   // R2.5a: the key of the sale being sent. Kept while the same sale is retried
   // (e.g. after a network error, when the server may already have saved it), so
@@ -435,11 +437,7 @@ export function PosTerminalView({
     }
     if (
       cart.length > 0 &&
-      !window.confirm(
-        isAr
-          ? 'السلة الحالية ستُستبدل بالفاتورة المعلقة. هل تريد المتابعة؟'
-          : 'The current cart will be replaced by the held order. Continue?'
-      )
+      !(await confirm({ title: t.replaceCartTitle, message: t.replaceCartMessage, confirmLabel: t.replaceCartConfirm }))
     ) {
       return;
     }
@@ -469,11 +467,7 @@ export function PosTerminalView({
 
   const handleDiscardHeldCart = async (hc: HeldCart) => {
     if (busyHeldCartId !== null) return;
-    if (
-      !window.confirm(
-        isAr ? `حذف "${hc.label}" نهائياً؟` : `Delete "${hc.label}" permanently?`
-      )
-    ) {
+    if (!(await confirm({ title: t.deleteHeldCartTitle(hc.label), confirmLabel: t.confirmDelete, tone: 'danger' }))) {
       return;
     }
     setBusyHeldCartId(hc.id);

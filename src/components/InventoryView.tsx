@@ -8,6 +8,7 @@ import { CategoriesPanel, type CategoryHandlers } from './CategoriesPanel';
 import { ProductImport, downloadImportTemplate } from './ProductImport';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { roundMoney } from '../../shared/money';
+import { Modal } from '../ui/Modal';
 
 const NO_CATEGORIES: Category[] = [];
 
@@ -584,7 +585,7 @@ export function InventoryView({
 
       {/* Add / Edit Product Modal */}
       {showProductForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <Modal onClose={() => setShowProductForm(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleSaveProduct}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl p-6 space-y-4"
@@ -793,12 +794,12 @@ export function InventoryView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {/* Restock / Adjust Modal */}
       {movementTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <Modal onClose={() => setMovementTarget(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleMovementSubmit}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4"
@@ -883,7 +884,7 @@ export function InventoryView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   );

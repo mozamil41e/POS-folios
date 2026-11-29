@@ -26,6 +26,7 @@ import { ALL_PERMISSION_KEYS, PERMISSION_GROUPS } from '../../shared/permissions
 import { formatDateTime } from '../i18n';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../shared/validation';
 import { TablePagination, useTablePagination } from './TablePagination';
+import { Modal } from '../ui/Modal';
 
 interface UsersPermissionsViewProps {
   lang: Language;
@@ -979,7 +980,7 @@ export function UsersPermissionsView({
 
       {/* Add / Edit User Modal */}
       {showUserModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal onClose={() => setShowUserModal(false)} className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
           {/* This form creates someone else's account: the browser must not offer the
               admin's own saved login (it used to put the email into the phone field). */}
           <form
@@ -1185,12 +1186,12 @@ export function UsersPermissionsView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {/* New Role Modal */}
       {showNewRoleModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal onClose={() => setShowNewRoleModal(false)} className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateNewRole}
             className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -1354,12 +1355,12 @@ export function UsersPermissionsView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {/* Confirm Delete Modal */}
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal onClose={() => setConfirmDelete(null)} className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               {confirmDelete.kind === 'user'
@@ -1393,7 +1394,7 @@ export function UsersPermissionsView({
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

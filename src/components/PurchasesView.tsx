@@ -21,6 +21,7 @@ import { formatDateTime, formatMoney, translations } from '../i18n';
 import { hasPermission } from '../../shared/permissions';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { roundMoney } from '../../shared/money';
+import { Modal } from '../ui/Modal';
 
 interface PurchasesViewProps {
   lang: Language;
@@ -568,7 +569,7 @@ export function PurchasesView({
 
       {/* New Purchase Invoice Modal */}
       {showNewPurchase && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+        <Modal onClose={() => setShowNewPurchase(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitPurchase}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl p-6 space-y-5 max-h-[92vh] overflow-y-auto"
@@ -809,12 +810,12 @@ export function PurchasesView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {/* Purchase Invoice Details & Payment Settlement Modal */}
       {selectedPurchase && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <Modal onClose={() => setSelectedPurchase(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <div>
@@ -907,12 +908,12 @@ export function PurchasesView({
               </form>
             )}
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* New Supplier Modal */}
       {showNewSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <Modal onClose={() => setShowNewSupplier(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleSaveSupplier}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4"
@@ -1036,7 +1037,7 @@ export function PurchasesView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   );

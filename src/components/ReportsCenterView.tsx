@@ -35,6 +35,7 @@ import { formatDateTime, formatMoney } from '../i18n';
 import { hasPermission } from '../../shared/permissions';
 import { riyadhDate, riyadhDayOf, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
+import { Modal } from '../ui/Modal';
 
 export type ReportCategoryId =
   | 'financial'
@@ -2999,7 +3000,7 @@ export function ReportsCenterView({
 
       {/* Create Receipt / Payment Voucher Modal */}
       {showVoucherModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal onClose={() => setShowVoucherModal(false)} className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -3153,11 +3154,11 @@ export function ReportsCenterView({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
       {/* Record Product Wastage Modal */}
       {showWastageModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal onClose={() => setShowWastageModal(false)} className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -3246,7 +3247,7 @@ export function ReportsCenterView({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

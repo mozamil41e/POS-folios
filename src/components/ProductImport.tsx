@@ -8,6 +8,7 @@ import {
   type ImportReport,
 } from '../../shared/schemas/product-import';
 import { reasonText } from '../api-errors';
+import { Modal } from '../ui/Modal';
 
 /**
  * Product import from CSV (R2.4a): choose a file, see a preview with every
@@ -101,7 +102,7 @@ export function ProductImport({ lang, onPreview, onImport, onClose }: ProductImp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+    <Modal onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
       <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 text-xs">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -211,6 +212,6 @@ export function ProductImport({ lang, onPreview, onImport, onClose }: ProductImp
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

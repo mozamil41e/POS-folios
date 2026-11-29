@@ -33,6 +33,8 @@ import { readStoredDarkMode, storeDarkMode } from './theme';
 import { ApiError, createApiClient, errorMessage, jsonRequest } from './api/client';
 import { allowedRoutes, pathForSection, pathForTab, routeFor } from './routes';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ConfirmProvider } from './ui/ConfirmDialog';
+import { Toast, type ToastMessage } from './ui/controls';
 import { LanguageContext } from './i18n-context';
 
 /**
@@ -49,11 +51,6 @@ const InvoicesSettingsView = lazy(() =>
 
 type ActiveSection = NavSection;
 
-interface ToastMessage {
-  id: number;
-  text: string;
-  tone: 'success' | 'error';
-}
 
 /**
  * Server data lives in TanStack Query's cache (R4.1). The till does not
@@ -158,6 +155,7 @@ function AppShell() {
 
   return (
     <LanguageContext.Provider value={lang}>
+    <ConfirmProvider lang={lang}>
     <PosWorkspace
       lang={lang}
       darkMode={darkMode}
@@ -173,6 +171,7 @@ function AppShell() {
         queryClient.clear();
       }}
     />
+    </ConfirmProvider>
     </LanguageContext.Provider>
   );
 }
@@ -1221,21 +1220,7 @@ function PosWorkspace({
         />
       )}
 
-      {/* Toast Notification */}
-      {toast && (
-        // Taps pass through: on the till this corner is the checkout button.
-        <div className="fixed bottom-5 end-5 z-50 max-w-sm pointer-events-none">
-          <div
-            className={`px-4 py-3 rounded-xl border text-xs font-medium shadow-md ${
-              toast.tone === 'error'
-                ? 'bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
-                : 'bg-slate-900 dark:bg-white border-slate-800 dark:border-slate-200 text-white dark:text-slate-900'
-            }`}
-          >
-            {toast.text}
-          </div>
-        </div>
-      )}
+      <Toast toast={toast} />
     </div>
   );
 }

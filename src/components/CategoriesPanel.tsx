@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Edit3, Plus, Trash2, X } from 'lucide-react';
 import type { Category, Language } from '../../shared/types';
+import { Modal } from '../ui/Modal';
+import { useConfirm } from '../ui/ConfirmDialog';
+import { translations } from '../i18n';
 
 /**
  * Inventory > Categories (R1.11c, option a): add, rename, reorder (POS tab
@@ -36,6 +39,8 @@ export function CategoriesPanel({
   const [form, setForm] = useState({ name_ar: '', name_en: '' });
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
+  const t = translations[lang];
 
   const openNew = () => {
     setEditing(null);
@@ -65,13 +70,12 @@ export function CategoriesPanel({
 
   const handleDelete = async (c: Category) => {
     if (busy) return;
-    if (
-      !window.confirm(
-        isAr ? `حذف التصنيف "${c.name_ar}"؟` : `Delete the category "${c.name_en}"?`
-      )
-    ) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: t.deleteCategoryTitle(isAr ? c.name_ar : c.name_en),
+      confirmLabel: t.confirmDelete,
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setBusy(true);
     try {
       await onDeleteCategory?.(c.id);
@@ -194,7 +198,7 @@ export function CategoriesPanel({
       </div>
 
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <Modal onClose={() => setShowForm(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleSave}
             className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 text-xs"
@@ -259,7 +263,7 @@ export function CategoriesPanel({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   );

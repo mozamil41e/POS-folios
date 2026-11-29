@@ -43,6 +43,18 @@ export const translations = {
     mainNavigation: 'القائمة الرئيسية',
     account: 'الحساب',
     usersAndPermissions: 'المستخدمون والصلاحيات',
+    // Confirmations (R4.4): the app's own dialog, src/ui/ConfirmDialog.tsx.
+    // A Latin code or a typed label inside Arabic is isolated (FSI/PDI) so it is not reordered.
+    confirmCancel: 'إلغاء',
+    confirmDelete: 'حذف',
+    deleteCategoryTitle: (name: string) => `حذف التصنيف "${name}"؟`,
+    creditNoteTitle: (invoiceNumber: string) => `إصدار إشعار دائن (مرتجع) كامل للفاتورة \u2068${invoiceNumber}\u2069؟`,
+    creditNoteMessage: (amount: string) => `بقيمة ${amount}. الأصناف لا تعود إلى المخزون. لا يمكن التراجع عن هذه العملية.`,
+    creditNoteConfirm: 'إصدار الإشعار الدائن',
+    replaceCartTitle: 'استبدال السلة الحالية؟',
+    replaceCartMessage: 'السلة الحالية ستُستبدل بالفاتورة المعلقة.',
+    replaceCartConfirm: 'استبدال السلة',
+    deleteHeldCartTitle: (label: string) => `حذف "\u2068${label}\u2069" نهائياً؟`,
 
     // POS
     barcodePlaceholder: 'امسح الباركود أو اكتب رقم SKU ثم اضغط Enter...',
@@ -187,6 +199,17 @@ export const translations = {
     mainNavigation: 'Main navigation',
     account: 'Account',
     usersAndPermissions: 'Users & Permissions',
+    // Confirmations (R4.4): the app's own dialog, src/ui/ConfirmDialog.tsx
+    confirmCancel: 'Cancel',
+    confirmDelete: 'Delete',
+    deleteCategoryTitle: (name: string) => `Delete the category "${name}"?`,
+    creditNoteTitle: (invoiceNumber: string) => `Issue a full credit note for ${invoiceNumber}?`,
+    creditNoteMessage: (amount: string) => `Amount ${amount}. Items are not returned to stock. This cannot be undone.`,
+    creditNoteConfirm: 'Issue credit note',
+    replaceCartTitle: 'Replace the current cart?',
+    replaceCartMessage: 'The current cart will be replaced by the held order.',
+    replaceCartConfirm: 'Replace cart',
+    deleteHeldCartTitle: (label: string) => `Delete "${label}" permanently?`,
 
     // POS
     barcodePlaceholder: 'Scan barcode or enter SKU then press Enter...',

@@ -33,6 +33,8 @@ import { isValidVatNumber } from '../../shared/validation';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { roundMoney } from '../../shared/money';
 import { newIdempotencyKey } from '../idempotency';
+import { Modal } from '../ui/Modal';
+import { useConfirm } from '../ui/ConfirmDialog';
 
 interface SalesViewProps {
   lang: Language;
@@ -109,6 +111,7 @@ export function SalesView({
 }: SalesViewProps) {
   const t = translations[lang];
   const isAr = lang === 'ar';
+  const confirm = useConfirm();
   // Same keys the server checks on each route; hidden buttons avoid dead ends.
   const canSell = hasPermission(currentUser, 'pos.access');
   const canDiscount = hasPermission(currentUser, 'pos.discount');
@@ -597,11 +600,12 @@ export function SalesView({
   const handleIssueReturn = async (inv: Invoice) => {
     if (issuingCreditId !== null) return;
     // A credit note is a permanent financial document: ask first.
-    const confirmed = window.confirm(
-      isAr
-        ? `إصدار إشعار دائن (مرتجع) كامل للفاتورة ${inv.invoice_number} بقيمة ${formatMoney(inv.grand_total, lang)}؟ الأصناف لا تعود إلى المخزون. لا يمكن التراجع عن هذه العملية.`
-        : `Issue a full credit note for ${inv.invoice_number} (${formatMoney(inv.grand_total, lang)})? Items are not returned to stock. This cannot be undone.`
-    );
+    const confirmed = await confirm({
+      title: t.creditNoteTitle(inv.invoice_number),
+      message: t.creditNoteMessage(formatMoney(inv.grand_total, lang)),
+      confirmLabel: t.creditNoteConfirm,
+      tone: 'danger',
+    });
     if (!confirmed) return;
     setIssuingCreditId(inv.id);
     try {
@@ -1298,7 +1302,7 @@ export function SalesView({
 
       {/* Modal 1: New Sales Invoice (Back-office Builder) */}
       {showNewSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+        <Modal onClose={() => setShowNewSale(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitSale}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl p-6 space-y-5 max-h-[92vh] overflow-y-auto"
@@ -1556,12 +1560,12 @@ export function SalesView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {/* Modal 2: Invoice Details Drawer/Modal */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <Modal onClose={() => setSelectedInvoice(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-3">
               <div>
@@ -1670,12 +1674,12 @@ export function SalesView({
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal 3: Add / Edit Customer */}
       {showCustomerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <Modal onClose={() => setShowCustomerModal(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleSaveCustomer}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4"
@@ -1792,7 +1796,7 @@ export function SalesView({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   );
