@@ -29,8 +29,9 @@ export type ReportsSettingsSubTab = 'reports' | 'settings' | 'users' | 'audit';
 interface InvoicesSettingsViewProps {
   lang: Language;
   currentUser: AuthUser;
-  requestedTab?: ReportsSettingsSubTab;
-  onRequestedTabHandled?: () => void;
+  /** The open tab: the link decides it (R4.2: /reports, /settings, /users, /audit). */
+  tab: ReportsSettingsSubTab;
+  onTabChange: (tab: ReportsSettingsSubTab) => void;
   settings: OrganizationSettings;
   invoices: Invoice[];
   products: Product[];
@@ -107,8 +108,8 @@ interface InvoicesSettingsViewProps {
 export function InvoicesSettingsView({
   lang,
   currentUser,
-  requestedTab,
-  onRequestedTabHandled,
+  tab,
+  onTabChange,
   settings,
   invoices,
   products,
@@ -141,41 +142,9 @@ export function InvoicesSettingsView({
   const canUsers = hasPermission(currentUser, 'users.manage');
   const canAudit = hasPermission(currentUser, 'audit.view');
 
-  const defaultAllowedTab: ReportsSettingsSubTab = canReports
-    ? 'reports'
-    : canSettings
-    ? 'settings'
-    : canUsers
-    ? 'users'
-    : 'audit';
-
-  const [tab, setTab] = useState<ReportsSettingsSubTab>(defaultAllowedTab);
+  // Which tab may open is the router's decision (src/routes.ts); a tab the
+  // user may not open is never routed here.
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (requestedTab) {
-      if (
-        (requestedTab === 'reports' && canReports) ||
-        (requestedTab === 'settings' && canSettings) ||
-        (requestedTab === 'users' && canUsers) ||
-        (requestedTab === 'audit' && canAudit)
-      ) {
-        setTab(requestedTab);
-      }
-      onRequestedTabHandled?.();
-    }
-  }, [requestedTab, canReports, canSettings, canUsers, canAudit, onRequestedTabHandled]);
-
-  useEffect(() => {
-    if (
-      (tab === 'reports' && !canReports) ||
-      (tab === 'settings' && !canSettings) ||
-      (tab === 'users' && !canUsers) ||
-      (tab === 'audit' && !canAudit)
-    ) {
-      setTab(defaultAllowedTab);
-    }
-  }, [tab, canReports, canSettings, canUsers, canAudit, defaultAllowedTab]);
 
   const [form, setForm] = useState({
     name_ar: settings.name_ar,
@@ -259,7 +228,7 @@ export function InvoicesSettingsView({
           {canReports && (
             <button
               type="button"
-              onClick={() => setTab('reports')}
+              onClick={() => onTabChange('reports')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 tab === 'reports'
                   ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
@@ -273,7 +242,7 @@ export function InvoicesSettingsView({
           {canSettings && (
             <button
               type="button"
-              onClick={() => setTab('settings')}
+              onClick={() => onTabChange('settings')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 tab === 'settings'
                   ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
@@ -287,7 +256,7 @@ export function InvoicesSettingsView({
           {canUsers && (
             <button
               type="button"
-              onClick={() => setTab('users')}
+              onClick={() => onTabChange('users')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 tab === 'users'
                   ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
@@ -301,7 +270,7 @@ export function InvoicesSettingsView({
           {canAudit && (
             <button
               type="button"
-              onClick={() => setTab('audit')}
+              onClick={() => onTabChange('audit')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 tab === 'audit'
                   ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'

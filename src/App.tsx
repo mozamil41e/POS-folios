@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BrowserRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AuthUser,
@@ -25,17 +26,24 @@ import { AppNavRail, type NavSection } from './components/AppNavRail';
 import type { AuditLogPage, AuditLogQuery } from './components/AuditLogView';
 import { AuthView } from './components/AuthView';
 import { PosTerminalView } from './components/PosTerminalView';
-import { SalesView } from './components/SalesView';
-import { InventoryView } from './components/InventoryView';
-import { PurchasesView } from './components/PurchasesView';
-import {
-  InvoicesSettingsView,
-  type ReportsSettingsSubTab,
-} from './components/InvoicesSettingsView';
+import type { ReportsSettingsSubTab } from './components/InvoicesSettingsView';
 import { InvoiceReceiptModal } from './components/InvoiceReceiptModal';
 import { PublicInvoicePage } from './components/PublicInvoicePage';
 import { readStoredDarkMode, storeDarkMode } from './theme';
 import { ApiError, createApiClient, errorMessage, jsonRequest } from './api/client';
+import { allowedRoutes, pathForSection, pathForTab, routeFor } from './routes';
+
+/**
+ * Screens loaded when first opened (R4.2, owner's option): the till starts
+ * without the code of the reports (over 3,000 lines), sales, stock and
+ * purchases screens, which matters on the SUNMI's older Chrome.
+ */
+const SalesView = lazy(() => import('./components/SalesView').then((m) => ({ default: m.SalesView })));
+const InventoryView = lazy(() => import('./components/InventoryView').then((m) => ({ default: m.InventoryView })));
+const PurchasesView = lazy(() => import('./components/PurchasesView').then((m) => ({ default: m.PurchasesView })));
+const InvoicesSettingsView = lazy(() =>
+  import('./components/InvoicesSettingsView').then((m) => ({ default: m.InvoicesSettingsView }))
+);
 
 type ActiveSection = NavSection;
 
@@ -60,9 +68,20 @@ export default function App() {
   const [queryClient] = useState(createQueryClient);
   return (
     <QueryClientProvider client={queryClient}>
-      <AppShell />
+      <BrowserRouter>
+        <Routes>
+          {/* The receipt QR's page: no session, the same link as always. */}
+          <Route path="/i/:uuid" element={<PublicInvoiceRoute />} />
+          <Route path="*" element={<AppShell />} />
+        </Routes>
+      </BrowserRouter>
     </QueryClientProvider>
   );
+}
+
+function PublicInvoiceRoute() {
+  const { uuid = '' } = useParams();
+  return <PublicInvoicePage uuid={uuid} />;
 }
 
 function AppShell() {
@@ -70,13 +89,8 @@ function AppShell() {
   const [lang, setLang] = useState<Language>('ar');
   const [darkMode, setDarkMode] = useState(readStoredDarkMode);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const publicMatch =
-    typeof window !== 'undefined'
-      ? window.location.pathname.match(/^\/i\/([a-zA-Z0-9-]+)\/?$/)
-      : null;
-  const isPublicPage = publicMatch !== null;
   // Asking the server who is signed in, before showing the sign-in screen.
-  const [checkingSession, setCheckingSession] = useState(!isPublicPage);
+  const [checkingSession, setCheckingSession] = useState(true);
 
   /**
    * The session is the httpOnly cookie (R4.3): a reload, or Chrome closed and
@@ -84,7 +98,6 @@ function AppShell() {
    * last use, 7 days at most). No session: the sign-in screen.
    */
   useEffect(() => {
-    if (isPublicPage) return;
     let active = true;
     createApiClient({ onUnauthorized: () => undefined })
       .request<{ user?: AuthUser }>('/api/auth/me')
@@ -100,7 +113,7 @@ function AppShell() {
     return () => {
       active = false;
     };
-  }, [isPublicPage]);
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -115,10 +128,6 @@ function AppShell() {
     }
     storeDarkMode(darkMode);
   }, [darkMode]);
-
-  if (publicMatch) {
-    return <PublicInvoicePage uuid={publicMatch[1]} />;
-  }
 
   if (checkingSession) {
     return (
@@ -181,10 +190,28 @@ function PosWorkspace({
   onAuthUserUpdated,
   onSessionExpired,
 }: PosWorkspaceProps) {
-  const [section, setSection] = useState<ActiveSection>('pos');
-  const [requestedSubTab, setRequestedSubTab] = useState<ReportsSettingsSubTab | undefined>(
-    undefined
+  /**
+   * The link decides the screen (R4.2): /pos, /sales, ... (src/routes.ts).
+   * A link this user may not open, or none of ours, shows their first screen
+   * and is replaced by its link, as the side navigation used to fall back.
+   */
+  const location = useLocation();
+  const navigate = useNavigate();
+  const route = routeFor(location.pathname);
+  const permitted = useMemo(() => allowedRoutes(authUser), [authUser]);
+  const current = route && route.allowed(authUser) ? route : permitted[0];
+  const section: ActiveSection = current?.section ?? 'pos';
+  const settingsTab: ReportsSettingsSubTab = current?.tab ?? 'reports';
+  const setSection = useCallback(
+    (key: ActiveSection) => {
+      const path = pathForSection(authUser, key);
+      if (path) navigate(path);
+    },
+    [authUser, navigate]
   );
+  useEffect(() => {
+    if (current && current.path !== route?.path) navigate(current.path, { replace: true });
+  }, [current, route, navigate]);
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [autoPrintModal, setAutoPrintModal] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -213,13 +240,6 @@ function PosWorkspace({
     }
     return items;
   }, [authUser, t]);
-
-  useEffect(() => {
-    if (allowedNavItems.length === 0) return;
-    if (!allowedNavItems.some(([key]) => key === section)) {
-      setSection(allowedNavItems[0][0]);
-    }
-  }, [allowedNavItems, section]);
 
   const isSellOnlyFullscreen = section === 'pos' && posFullscreen;
   const tillFillsScreen = section === 'pos';
@@ -998,8 +1018,7 @@ function PosWorkspace({
           usersLabel={t.usersAndPermissions}
           onUserClick={() => {
             if (hasPermission(authUser, 'users.manage')) {
-              setRequestedSubTab('users');
-              setSection('invoices');
+              navigate(pathForTab('users'));
             }
           }}
           darkMode={darkMode}
@@ -1051,7 +1070,13 @@ function PosWorkspace({
             </button>
           </div>
         ) : (
-          <>
+          <Suspense
+            fallback={
+              <div role="status" className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
+                {isAr ? 'جاري التحميل...' : 'Loading...'}
+              </div>
+            }
+          >
             {section === 'pos' && (
               <PosTerminalView
                 lang={lang}
@@ -1131,8 +1156,8 @@ function PosWorkspace({
               <InvoicesSettingsView
                 lang={lang}
                 currentUser={authUser}
-                requestedTab={requestedSubTab}
-                onRequestedTabHandled={() => setRequestedSubTab(undefined)}
+                tab={settingsTab}
+                onTabChange={(tab) => navigate(pathForTab(tab))}
                 settings={data.settings}
                 invoices={data.invoices ?? []}
                 products={data.products ?? []}
@@ -1159,7 +1184,7 @@ function PosWorkspace({
                 onNotify={notify}
               />
             )}
-          </>
+          </Suspense>
         )}
       </main>
 

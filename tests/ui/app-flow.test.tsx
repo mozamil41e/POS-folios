@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/App.tsx';
 import type { BootstrapPayload, Invoice, OrganizationSettings, Product } from '../../shared/types.ts';
-import { admin, CATEGORIES, INVOICE, PRODUCT, SETTINGS } from './fixtures.ts';
+import { admin, cashier, CATEGORIES, INVOICE, PRODUCT, SETTINGS } from './fixtures.ts';
 
 // R4.1 safety net: the whole app against a fake server, written against the
 // app as it was before the data layer moved to the API client and TanStack
@@ -26,6 +26,8 @@ function json(status: number, body: unknown): Response {
 }
 
 beforeEach(() => {
+  // Each test opens the app at the site root (R4.2: the link decides the screen).
+  window.history.replaceState(null, '', '/');
   calls.length = 0;
   const workspace: BootstrapPayload = {
     settings: SETTINGS,
@@ -185,5 +187,60 @@ describe('the app end to end (R4.1 safety net)', () => {
     fireEvent.change(screen.getByLabelText('كلمة المرور'), { target: { value: 'admin-pass-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
     expect(await screen.findByRole('button', { name: /صنف آخر/ })).toBeTruthy();
+  });
+});
+
+describe('one link per screen (R4.2)', () => {
+  const signedInAs = (user = admin()) => {
+    routes['GET /api/auth/me'] = () => ({ status: 200, body: { user } });
+  };
+
+  it('opens the till at /pos from the site root', async () => {
+    signedInAs();
+    render(<App />);
+    await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
+    await waitFor(() => expect(window.location.pathname).toBe('/pos'));
+  });
+
+  it('gives each screen its link, and the back button returns to the previous one', async () => {
+    signedInAs();
+    render(<App />);
+    await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
+    fireEvent.click(screen.getByRole('button', { name: 'المبيعات' }));
+    expect(await screen.findByText('إدارة المبيعات والعملاء')).toBeTruthy();
+    expect(window.location.pathname).toBe('/sales');
+
+    window.history.back();
+    expect(await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/pos'));
+  });
+
+  it('opens a screen straight from its link, a reload included', async () => {
+    signedInAs();
+    window.history.replaceState(null, '', '/settings');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'حفظ الإعدادات' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/settings');
+  });
+
+  it("sends a cashier who opens a screen they may not see to their first one, and an unknown link too", async () => {
+    signedInAs(cashier());
+    window.history.replaceState(null, '', '/settings');
+    render(<App />);
+    await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
+    await waitFor(() => expect(window.location.pathname).toBe('/pos'));
+    expect(screen.queryByRole('button', { name: 'حفظ الإعدادات' })).toBeNull();
+  });
+
+  it('follows the links of the tabs, and the account menu opens /users', async () => {
+    signedInAs();
+    routes['GET /api/v1/audit-logs'] = () => ({ status: 200, body: { data: [], meta: { page: 1, pageSize: 10, total: 0 } } });
+    window.history.replaceState(null, '', '/reports');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /سجل التدقيق/ }));
+    await waitFor(() => expect(window.location.pathname).toBe('/audit'));
+    fireEvent.click(screen.getByRole('button', { name: admin().full_name }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'الحساب' })).getByRole('button', { name: 'المستخدمون والصلاحيات' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/users'));
   });
 });
