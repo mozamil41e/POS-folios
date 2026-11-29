@@ -59,9 +59,15 @@
     touch-action: manipulation;
   }
 
+  /* `align-items: normal` undoes the `flex-start` that older Chrome's own
+     button style sets (newer Chrome dropped it): on the SUNMI till a column
+     button's children shrank to their content, so the product card's colour
+     tile was a narrow strip in its corner. Utilities such as `items-center`
+     still win over this. */
   button {
     -webkit-tap-highlight-color: transparent;
     user-select: none;
+    align-items: normal;
   }
 }
 
