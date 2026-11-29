@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 import {
   clearSessionCookies,
   CSRF_HEADER,
@@ -6,6 +6,7 @@ import {
   sessionTokenFromCookie,
   setSessionCookies,
 } from '../modules/auth/cookies.ts';
+import type { Actor } from '../modules/audit/service.ts';
 import { extendSession, findSession } from '../modules/auth/service.ts';
 import { sendError } from '../shared/respond.ts';
 import { canViewData, type VisibleDataKey } from '../../../shared/permissions.ts';
@@ -50,6 +51,18 @@ export function requireAuth(): RequestHandler {
     res.locals.authToken = token;
     next();
   };
+}
+
+/**
+ * Who makes this request (R3.4): the signed-in user, for created_by and the
+ * audit log, and the request id that ties the log row to the server log line.
+ * Only on routes behind requireAuth().
+ */
+export function actorOf(res: Response): Actor {
+  const user = res.locals.authUser as AuthUser | undefined;
+  if (!user) throw new Error('actorOf() needs requireAuth() before the route');
+  const requestId = res.locals.requestId;
+  return { user, requestId: typeof requestId === 'string' ? requestId : '' };
 }
 
 /**

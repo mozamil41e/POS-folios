@@ -1,7 +1,6 @@
 import { Router, type Response } from 'express';
-import type { AuthUser } from '../../../../shared/types.ts';
 import type { Logger } from '../../logger.ts';
-import { requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
+import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { idempotencyKeyFrom } from '../../shared/idempotency.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
 import { AppError, NotFoundError } from '../../shared/errors.ts';
@@ -61,14 +60,14 @@ export function createSalesRouter({ logger }: SalesRouterContext): Router {
   // The same key again answers with the first invoice, marked Idempotent-Replayed.
   router.post('/api/invoices', auth, requirePermission('pos.access'), async (req, res) => {
     const key = idempotencyKeyFrom(req.get('Idempotency-Key'));
-    const saved = await service.checkout(req.body as Body, res.locals.authUser as AuthUser, key);
+    const saved = await service.checkout(req.body as Body, actorOf(res), key);
     if (saved.replayed) res.setHeader('Idempotent-Replayed', 'true');
     await confirmSaved(res, saved);
   });
 
   // ---------------------------------------------------------- credit note
   router.post('/api/invoices/:id/credit-note', auth, requirePermission('sales.return'), async (req, res) => {
-    const saved = await service.creditNote(Number(req.params.id));
+    const saved = await service.creditNote(Number(req.params.id), actorOf(res));
     await confirmSaved(res, saved);
   });
 
@@ -113,11 +112,11 @@ export function createSalesRouter({ logger }: SalesRouterContext): Router {
         field: 'Idempotency-Key',
       });
     }
-    await confirmSavedV1(res, await service.checkout(req.body as Body, res.locals.authUser as AuthUser, key));
+    await confirmSavedV1(res, await service.checkout(req.body as Body, actorOf(res), key));
   });
 
   router.post('/api/v1/invoices/:id/credit-note', auth, requirePermission('sales.return'), async (req, res) => {
-    await confirmSavedV1(res, await service.creditNote(Number(req.params.id)));
+    await confirmSavedV1(res, await service.creditNote(Number(req.params.id), actorOf(res)));
   });
 
   router.post('/api/v1/held-carts', auth, requirePermission('pos.hold'), async (req, res) => {

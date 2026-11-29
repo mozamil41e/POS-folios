@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { roundMoney } from '../../../../shared/money.ts';
 import { categories } from '../../modules/inventory/repository.ts';
+import { settings } from '../../modules/settings/repository.ts';
 import type { Executor } from '../kysely.ts';
 import { nextDocumentNumber } from '../sequences.ts';
 
@@ -294,6 +295,8 @@ async function seedInitialInvoices(trx: Executor, products: SeededProduct[], cus
         related_invoice_number: null,
         created_at: createdAtDate.toISOString(),
         business_date: riyadhDate(createdAtDate),
+        // No user made the demo data: created_by stays NULL (R3.4).
+        ...(await settings.seller(trx)),
       })
       .executeTakeFirstOrThrow();
     const invoiceId = Number(result.insertId);

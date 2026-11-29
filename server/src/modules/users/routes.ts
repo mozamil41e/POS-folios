@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import type { AuthUser } from '../../../../shared/types.ts';
-import { requireAuth, requirePermission } from '../../middleware/auth.ts';
+import { actorOf, requireAuth, requirePermission } from '../../middleware/auth.ts';
 import { resolveAuthUserById } from '../auth/service.ts';
 import { sendAll, sendData } from '../../shared/respond.ts';
 import * as service from './service.ts';
@@ -16,7 +15,6 @@ export function createUsersRouter(): Router {
   const router = Router();
   const manage = [requireAuth(), requirePermission('users.manage')];
   const { lists } = service;
-  const actorOf = (locals: Record<string, unknown>) => locals.authUser as AuthUser;
 
   // ---------------------------------------------------------------- users
   router.get('/api/users', ...manage, async (_req, res) => {
@@ -24,17 +22,17 @@ export function createUsersRouter(): Router {
   });
 
   router.post('/api/users', ...manage, async (req, res) => {
-    const userId = await service.createUser(req.body as Body);
+    const userId = await service.createUser(req.body as Body, actorOf(res));
     res.status(201).json({ userId, users: await lists.users(), roles: await lists.roles() });
   });
 
   router.put('/api/users/:id', ...manage, async (req, res) => {
-    const currentUser = await service.updateUser(Number(req.params.id), req.body as Body, actorOf(res.locals));
+    const currentUser = await service.updateUser(Number(req.params.id), req.body as Body, actorOf(res));
     res.json({ users: await lists.users(), roles: await lists.roles(), currentUser });
   });
 
   router.delete('/api/users/:id', ...manage, async (req, res) => {
-    await service.deleteUser(Number(req.params.id), actorOf(res.locals));
+    await service.deleteUser(Number(req.params.id), actorOf(res));
     res.json({ users: await lists.users(), roles: await lists.roles() });
   });
 
@@ -44,24 +42,24 @@ export function createUsersRouter(): Router {
   });
 
   router.post('/api/roles', ...manage, async (req, res) => {
-    const id = await service.createRole(req.body as Body);
+    const id = await service.createRole(req.body as Body, actorOf(res));
     res.status(201).json({ role: await lists.role(id), roles: await lists.roles() });
   });
 
   router.put('/api/roles/:id', ...manage, async (req, res) => {
     const id = Number(req.params.id);
-    await service.updateRole(id, req.body as Body);
+    await service.updateRole(id, req.body as Body, actorOf(res));
     res.json({
       role: await lists.role(id),
       roles: await lists.roles(),
       users: await lists.users(),
       // The editor's own permissions may have changed with the role.
-      currentUser: await resolveAuthUserById(actorOf(res.locals).id),
+      currentUser: await resolveAuthUserById(actorOf(res).user.id),
     });
   });
 
   router.delete('/api/roles/:id', ...manage, async (req, res) => {
-    await service.deleteRole(Number(req.params.id));
+    await service.deleteRole(Number(req.params.id), actorOf(res));
     res.json({ roles: await lists.roles() });
   });
 
@@ -77,7 +75,7 @@ export function createUsersRouter(): Router {
   // ----------------------------------------------- API v1 writes (R2.5c)
   // Each answers with the affected account or role only.
   router.post('/api/v1/users', ...manage, async (req, res) => {
-    const id = await service.createUser(req.body as Body);
+    const id = await service.createUser(req.body as Body, actorOf(res));
     sendData(res, await lists.user(id), 201);
   });
 
@@ -87,28 +85,28 @@ export function createUsersRouter(): Router {
     const id = Number(req.params.id);
     const current = await lists.user(id);
     const body = { full_name: current?.full_name, phone: current?.phone, ...(req.body as Body) };
-    await service.updateUser(id, body, actorOf(res.locals));
+    await service.updateUser(id, body, actorOf(res));
     sendData(res, await lists.user(id));
   });
 
   router.delete('/api/v1/users/:id', ...manage, async (req, res) => {
-    await service.deleteUser(Number(req.params.id), actorOf(res.locals));
+    await service.deleteUser(Number(req.params.id), actorOf(res));
     res.status(204).end();
   });
 
   router.post('/api/v1/roles', ...manage, async (req, res) => {
-    const id = await service.createRole(req.body as Body);
+    const id = await service.createRole(req.body as Body, actorOf(res));
     sendData(res, await lists.role(id), 201);
   });
 
   router.patch('/api/v1/roles/:id', ...manage, async (req, res) => {
     const id = Number(req.params.id);
-    await service.updateRole(id, req.body as Body);
+    await service.updateRole(id, req.body as Body, actorOf(res));
     sendData(res, await lists.role(id));
   });
 
   router.delete('/api/v1/roles/:id', ...manage, async (req, res) => {
-    await service.deleteRole(Number(req.params.id));
+    await service.deleteRole(Number(req.params.id), actorOf(res));
     res.status(204).end();
   });
 

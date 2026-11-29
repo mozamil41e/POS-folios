@@ -116,6 +116,17 @@ export const INVOICE: Invoice = {
   grand_total: 34.5,
   related_invoice_number: null,
   created_at: new Date().toISOString(),
+  // The restaurant as it was when the invoice was issued (R3.4): deliberately
+  // not SETTINGS, so a test can tell which one the receipt printed.
+  seller_name_ar: 'مطعم الاختبار القديم',
+  seller_name_en: 'Old Test Restaurant',
+  seller_vat_number: '300000000000003',
+  seller_cr_number: '1010000001',
+  seller_street_ar: 'شارع قديم',
+  seller_building_no: '2',
+  seller_city_ar: 'جدة',
+  seller_postal_code: '54321',
+  seller_country_code: 'SA',
   items: [
     {
       product_id: PRODUCT.id,

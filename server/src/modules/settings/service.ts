@@ -1,9 +1,11 @@
+import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import { parseSettings } from '../../../../shared/schemas/settings.ts';
-import type { OrganizationSettings } from '../../../../shared/types.ts';
-import { kysely } from '../../db/kysely.ts';
+import type { InvoiceSeller, OrganizationSettings } from '../../../../shared/types.ts';
+import { kysely, type Executor } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { changesBetween, recordAudit, type Actor } from '../audit/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -19,9 +21,40 @@ export async function getSettings(): Promise<OrganizationSettings> {
   return current;
 }
 
+/**
+ * The restaurant as it is now, copied onto every invoice and credit note when
+ * it is issued (R3.4): a later change of name, VAT number or address leaves
+ * the documents already issued as they were. Pass the document's transaction.
+ */
+export const currentSeller = (q: Executor): Promise<InvoiceSeller> => repo.settings.seller(q);
+
 /** Fields not sent keep their value. Returns the saved settings. */
-export async function updateSettings(raw: Raw): Promise<OrganizationSettings> {
-  const input = valueOrThrow(parseSettings(raw, await getSettings()));
-  await withTransaction((trx) => repo.settings.update(trx, input));
+export async function updateSettings(raw: Raw, actor: Actor): Promise<OrganizationSettings> {
+  const before = await getSettings();
+  const input = valueOrThrow(parseSettings(raw, before));
+  await withTransaction(async (trx) => {
+    await repo.settings.update(trx, input);
+    const changes = changesBetween(before, input, SETTINGS_FIELDS);
+    if (Object.keys(changes).length > 0) {
+      await recordAudit(trx, actor, { action: AUDIT_ACTIONS.SETTINGS_UPDATE, entityId: null, details: { changes } });
+    }
+  });
   return getSettings();
 }
+
+const SETTINGS_FIELDS = [
+  'name_ar',
+  'name_en',
+  'vat_number',
+  'cr_number',
+  'street_ar',
+  'building_no',
+  'city_ar',
+  'postal_code',
+  'country_code',
+  'public_base_url',
+  'thermal_width_mm',
+  'auto_print_receipt',
+  'font_size',
+  'table_page_size',
+] as const;

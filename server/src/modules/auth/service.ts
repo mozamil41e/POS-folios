@@ -5,6 +5,7 @@ import {
   parseSetupInput,
 } from '../../../../shared/schemas/auth.ts';
 import type { Parsed, Raw } from '../../../../shared/schemas/common.ts';
+import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
 import type { AuthUser } from '../../../../shared/types.ts';
 import { kysely, type Executor } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
@@ -15,6 +16,7 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../../shared/errors.ts';
+import { recordAudit } from '../audit/service.ts';
 import * as lockout from './lockout.ts';
 import { dummyPasswordHash, hashPassword, verifyPassword } from './passwords.ts';
 import * as repo from './repository.ts';
@@ -65,7 +67,7 @@ export async function status(setupToken: string | undefined) {
  * are no accounts. Afterwards accounts are created by an admin via /api/users.
  * Checked in this order: closed, then setup token, then input.
  */
-export async function setupFirstAdmin(raw: Raw, setupToken: string | undefined): Promise<SignedIn> {
+export async function setupFirstAdmin(raw: Raw, setupToken: string | undefined, requestId = ''): Promise<SignedIn> {
   if (await repo.users.any(kysely)) throw registrationClosed();
   if (!setupTokenMatches(raw.setup_token, setupToken)) {
     throw new ForbiddenError('INVALID_SETUP_TOKEN', 'Invalid setup token.');
@@ -89,7 +91,17 @@ export async function setupFirstAdmin(raw: Raw, setupToken: string | undefined):
       now: new Date().toISOString(),
     });
     const session = await repo.sessions.create(trx, userId);
-    return { token: session.token, user: await repo.users.authUserById(trx, userId) };
+    const user = await repo.users.authUserById(trx, userId);
+    // The first row of the audit log (R3.4): the administrator created themself.
+    if (user) {
+      await recordAudit(trx, { user, requestId }, {
+        action: AUDIT_ACTIONS.SETUP,
+        entityId: userId,
+        entityRef: input.full_name,
+        details: { full_name: input.full_name, email: input.email },
+      });
+    }
+    return { token: session.token, user };
   });
 }
 

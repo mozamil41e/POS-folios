@@ -1,13 +1,14 @@
+import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
 import { riyadhToday } from '../../../../shared/dates.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import { parseVoidReason, parseVoucher, VOID_REASON_ERROR } from '../../../../shared/schemas/vouchers.ts';
-import type { AuthUser } from '../../../../shared/types.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
 import { kysely } from '../../db/kysely.ts';
 import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { recordAudit, type Actor } from '../audit/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -20,17 +21,41 @@ export const lists = {
   vouchers: () => repo.vouchers.list(kysely),
 };
 
-export async function createVoucher(raw: Raw): Promise<number> {
+export async function createVoucher(raw: Raw, actor: Actor): Promise<number> {
   const input = valueOrThrow(parseVoucher(raw, riyadhToday()));
   // Number and row in one transaction (R1.8): no duplicates, no gaps on failure.
   return withTransaction(async (trx) => {
     const voucherNumber = await nextDocumentNumber(trx, input.voucher_type === 'receipt' ? 'RCV' : 'PAY');
-    return repo.vouchers.insert(trx, { ...input, voucher_number: voucherNumber, created_at: new Date().toISOString() });
+    const createdAt = new Date().toISOString();
+    const id = await repo.vouchers.insert(trx, {
+      ...input,
+      voucher_number: voucherNumber,
+      created_at: createdAt,
+      created_by: actor.user.id,
+    });
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.VOUCHER,
+        entityId: id,
+        entityRef: voucherNumber,
+        details: {
+          voucher_type: input.voucher_type,
+          payment_channel: input.payment_channel,
+          amount: input.amount,
+          party_name: input.party_name,
+          voucher_date: input.voucher_date,
+        },
+      },
+      createdAt
+    );
+    return id;
   });
 }
 
 /** Checked in the legacy order: id, reason, exists, not already void. */
-export async function voidVoucher(id: number, raw: Raw, actor: AuthUser): Promise<void> {
+export async function voidVoucher(id: number, raw: Raw, actor: Actor): Promise<void> {
   if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'INVALID_ID', 'Invalid voucher ID.');
   const reason = parseVoidReason(raw);
   if (!reason.ok) throw new AppError(400, 'VOID_REASON_REQUIRED', VOID_REASON_ERROR, { field: 'reason' });
@@ -40,7 +65,19 @@ export async function voidVoucher(id: number, raw: Raw, actor: AuthUser): Promis
     const voucher = await repo.vouchers.findById(trx, id, { forUpdate: true });
     if (!voucher) throw new NotFoundError('NOT_FOUND', 'Voucher not found.');
     if (voucher.status === 'void') throw new ConflictError('ALREADY_VOID', 'This voucher is already void.');
-    await repo.vouchers.void(trx, id, reason.value, new Date().toISOString(), actor.id);
+    const at = new Date().toISOString();
+    await repo.vouchers.void(trx, id, reason.value, at, actor.user.id);
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.VOUCHER_VOID,
+        entityId: id,
+        entityRef: voucher.voucher_number,
+        details: { reason: reason.value, amount: voucher.amount, voucher_type: voucher.voucher_type },
+      },
+      at
+    );
   });
 }
 

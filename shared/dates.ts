@@ -22,6 +22,19 @@ export function riyadhYear(date: Date = new Date()): number {
   return Number(riyadhDate(date).slice(0, 4));
 }
 
+/**
+ * The UTC moment a Riyadh calendar day starts: 2026-11-29 → 2026-11-28T21:00:00.000Z.
+ * For filtering stored UTC time stamps by Riyadh dates (R3.4).
+ */
+export function riyadhDayStartUtc(isoDate: string): string {
+  return new Date(Date.parse(`${isoDate}T00:00:00.000Z`) - RIYADH_UTC_OFFSET_MS).toISOString();
+}
+
+/** The UTC moment the Riyadh day after `isoDate` starts: the end (excluded) of that day. */
+export function riyadhDayEndUtc(isoDate: string): string {
+  return new Date(Date.parse(riyadhDayStartUtc(isoDate)) + 24 * 60 * 60 * 1000).toISOString();
+}
+
 /** YYYY-MM-DD and a real calendar day (2026-02-30 and 2026-13-01 are not). */
 export function isValidIsoDate(value: string): boolean {
   const match = ISO_DATE.exec(value);

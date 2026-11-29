@@ -119,6 +119,8 @@ export interface NewMovement {
   reference_no: string;
   notes: string;
   created_at: string;
+  /** Who recorded it (R3.4): the cashier of a sale, the buyer of a purchase, the one who adjusted. */
+  created_by: number;
 }
 
 export const movements = {

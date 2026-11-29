@@ -1,6 +1,8 @@
 import type { Migration } from 'kysely/migration';
 import * as m001 from './001-schema-v1.ts';
 import * as m002 from './002-default-data.ts';
+import * as m003 from './003-audit-trail.ts';
+import * as m004 from './004-seller-snapshot.ts';
 
 /**
  * A migration of this project (R3.5): Kysely's up/down, plus `destructive`
@@ -22,4 +24,6 @@ export interface MizanMigration extends Migration {
 export const MIGRATIONS: Record<string, MizanMigration> = {
   '001-schema-v1': m001,
   '002-default-data': m002,
+  '003-audit-trail': m003,
+  '004-seller-snapshot': m004,
 };

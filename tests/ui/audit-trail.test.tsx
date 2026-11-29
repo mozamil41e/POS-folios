@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { AuditLogEntry } from '../../shared/types.ts';
+import { AuditLogView, describeDetails, type AuditLogPage, type AuditLogQuery } from '../../src/components/AuditLogView.tsx';
+import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
+import { admin, callback, INVOICE, resolves, SETTINGS } from './fixtures.ts';
+
+// R3.4 in the UI: the receipt prints the restaurant as it was on the invoice,
+// and the audit log is readable by whoever holds audit.view.
+
+describe('the receipt (R3.4)', () => {
+  it('prints the seller saved on the invoice, not the settings of today', () => {
+    render(
+      <InvoiceReceiptModal
+        invoice={INVOICE}
+        settings={SETTINGS}
+        lang="en"
+        currentUser={admin()}
+        onClose={callback()}
+        onCreditNote={resolves(true)}
+      />
+    );
+    expect(screen.getByText(INVOICE.seller_name_ar)).toBeTruthy();
+    expect(screen.getByText(new RegExp(INVOICE.seller_vat_number))).toBeTruthy();
+    expect(screen.queryByText(SETTINGS.name_ar)).toBeNull();
+  });
+});
+
+/** The lines without the direction marks that keep each value apart. */
+const plain = (text: string) => text.replace(/[\u2068\u2069]/g, '');
+
+const ROW: AuditLogEntry = {
+  id: 7,
+  created_at: '2026-11-29T10:00:00.000Z',
+  user_id: 1,
+  user_name: 'Owner Admin',
+  action: 'product.update',
+  entity_type: 'product',
+  entity_id: 3,
+  entity_ref: 'TEA-1 · شاي',
+  details: { changes: { sell_price: { from: 10, to: 12 } } },
+  request_id: 'req-1',
+};
+
+describe('the audit log screen (R3.4)', () => {
+  const load = (page: AuditLogPage = { rows: [ROW], total: 1 }) =>
+    vi.fn<(query: AuditLogQuery) => Promise<AuditLogPage | null>>(async () => page);
+
+  it('shows who did what, to which document, and what changed', async () => {
+    render(<AuditLogView lang="ar" users={[]} pageSize={10} onLoad={load()} />);
+    expect(await screen.findByText('تعديل صنف')).toBeTruthy();
+    expect(screen.getByText('Owner Admin')).toBeTruthy();
+    expect(screen.getByText('TEA-1 · شاي')).toBeTruthy();
+    expect(screen.getByText('sell_price: 10 → 12', { normalizer: plain })).toBeTruthy();
+  });
+
+  it('asks for the chosen action from the first page', async () => {
+    const onLoad = load();
+    render(<AuditLogView lang="ar" users={[]} pageSize={10} onLoad={onLoad} />);
+    await screen.findByText('تعديل صنف');
+    fireEvent.change(screen.getByLabelText('العملية'), { target: { value: 'invoice.create' } });
+    await waitFor(() => expect(onLoad).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, action: 'invoice.create' }));
+  });
+
+  it('says so when nothing matches', async () => {
+    render(<AuditLogView lang="ar" users={[]} pageSize={10} onLoad={load({ rows: [], total: 0 })} />);
+    expect(await screen.findByText('لا توجد عمليات مطابقة')).toBeTruthy();
+  });
+
+  it('turns the details into readable lines, and a password change into words', () => {
+    expect(describeDetails({ changes: { phone: { from: '', to: '050' } }, password_changed: true }, 'ar').map(plain)).toEqual([
+      'phone: — → 050',
+      'تغيّرت كلمة المرور',
+    ]);
+    expect(describeDetails({ permissions_added: ['reports.view'], permissions_removed: [] }, 'en').map(plain)).toEqual([
+      'permissions_added: reports.view',
+    ]);
+  });
+});

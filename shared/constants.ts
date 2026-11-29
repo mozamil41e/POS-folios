@@ -34,5 +34,45 @@ export const VOUCHER_TYPES = {
   PAYMENT: 'payment',
 } as const satisfies Record<string, VoucherType>;
 
+/**
+ * What the audit log records (R3.4): `<entity>.<what happened>`. The entity
+ * (the part before the dot) is what the row's entity_id points at. Every
+ * financial or administrative change has one; held carts and sign-ins do not
+ * (not documents; sign-ins have their own records).
+ */
+export const AUDIT_ACTIONS = {
+  SALE: 'invoice.create',
+  CREDIT_NOTE: 'credit_note.create',
+  PURCHASE: 'purchase.create',
+  PURCHASE_PAYMENT: 'purchase.pay',
+  VOUCHER: 'voucher.create',
+  VOUCHER_VOID: 'voucher.void',
+  STOCK_MOVEMENT: 'stock_movement.create',
+  PRODUCT_CREATE: 'product.create',
+  PRODUCT_UPDATE: 'product.update',
+  PRODUCT_DELETE: 'product.delete',
+  PRODUCT_IMPORT: 'product.import',
+  CATEGORY_CREATE: 'category.create',
+  CATEGORY_UPDATE: 'category.update',
+  CATEGORY_DELETE: 'category.delete',
+  CATEGORY_REORDER: 'category.reorder',
+  CUSTOMER_CREATE: 'customer.create',
+  CUSTOMER_UPDATE: 'customer.update',
+  SUPPLIER_CREATE: 'supplier.create',
+  SUPPLIER_UPDATE: 'supplier.update',
+  SETTINGS_UPDATE: 'settings.update',
+  USER_CREATE: 'user.create',
+  USER_UPDATE: 'user.update',
+  USER_DELETE: 'user.delete',
+  ROLE_CREATE: 'role.create',
+  ROLE_UPDATE: 'role.update',
+  ROLE_DELETE: 'role.delete',
+  SETUP: 'system.setup',
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
+
+export const AUDIT_ACTION_LIST: readonly AuditAction[] = Object.values(AUDIT_ACTIONS);
+
 /** Standard KSA VAT rate in percent; 0 for zero-rated (Z) or exempt (E) items. */
 export const STANDARD_VAT_RATE = 15;

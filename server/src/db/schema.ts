@@ -9,7 +9,27 @@
  * is optional on insert. DECIMAL comes back as a number, DATETIME as an ISO
  * string and DATE as YYYY-MM-DD (server/src/db/mysql.ts).
  */
-import type { Generated } from 'kysely';
+import type { ColumnType, Generated } from 'kysely';
+
+/**
+ * Who created the row (R3.4): NULL on rows from before the audit trail
+ * (owner's option 3a) and on the demo data, which no user made. The
+ * repositories require it, so every document the app saves names its creator.
+ */
+type CreatedBy = ColumnType<number | null, number | null, never>;
+
+export interface AuditLogsTable {
+  id: Generated<number>;
+  created_at: string;
+  user_id: number;
+  action: string;
+  entity_type: string;
+  entity_id: number | null;
+  entity_ref: Generated<string>;
+  /** JSON text (checked by JSON_VALID); parsed by the audit module. */
+  details: string;
+  request_id: Generated<string>;
+}
 
 export interface CategoriesTable {
   id: Generated<number>;
@@ -97,6 +117,17 @@ export interface InvoicesTable {
   created_at: string;
   /** The Riyadh date of the sale or credit note (R3.3), for daily reports. */
   business_date: string;
+  created_by: CreatedBy;
+  /** The restaurant as it was when the document was issued (R3.4). */
+  seller_name_ar: string;
+  seller_name_en: string;
+  seller_vat_number: string;
+  seller_cr_number: string;
+  seller_street_ar: string;
+  seller_building_no: string;
+  seller_city_ar: string;
+  seller_postal_code: string;
+  seller_country_code: string;
 }
 
 export interface LoginAttemptsTable {
@@ -178,6 +209,7 @@ export interface PurchasesTable {
   created_at: string;
   /** The Riyadh date the purchase was received (R3.3). */
   business_date: string;
+  created_by: CreatedBy;
 }
 
 export interface RolesTable {
@@ -201,6 +233,7 @@ export interface StockMovementsTable {
   reference_no: string;
   notes: Generated<string>;
   created_at: string;
+  created_by: CreatedBy;
 }
 
 export interface SuppliersTable {
@@ -251,9 +284,11 @@ export interface VouchersTable {
   void_reason: Generated<string>;
   voided_at: string | null;
   voided_by: number | null;
+  created_by: CreatedBy;
 }
 
 export interface Database {
+  audit_logs: AuditLogsTable;
   categories: CategoriesTable;
   customers: CustomersTable;
   document_sequences: DocumentSequencesTable;
@@ -276,22 +311,23 @@ export interface Database {
 
 /** Column names per table, in schema order (checked against the database by a test). */
 export const TABLE_COLUMNS = {
+  audit_logs: ['id', 'created_at', 'user_id', 'action', 'entity_type', 'entity_id', 'entity_ref', 'details', 'request_id'],
   categories: ['id', 'name_ar', 'name_en', 'name_key', 'sort_order', 'created_at', 'updated_at'],
   customers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'address_ar', 'phone', 'created_at'],
   document_sequences: ['doc_type', 'period_year', 'last_value'],
   held_carts: ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'created_at'],
   idempotency_keys: ['user_id', 'idem_key', 'endpoint', 'request_hash', 'resource_id', 'created_at'],
   invoice_items: ['id', 'invoice_id', 'product_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'qty', 'unit_price', 'discount', 'tax_rate', 'tax_category', 'line_subtotal', 'line_vat', 'line_total', 'unit_cost'],
-  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date'],
+  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date', 'created_by', 'seller_name_ar', 'seller_name_en', 'seller_vat_number', 'seller_cr_number', 'seller_street_ar', 'seller_building_no', 'seller_city_ar', 'seller_postal_code', 'seller_country_code'],
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
   organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size'],
   products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id'],
   purchase_items: ['id', 'purchase_id', 'product_id', 'sku', 'name_ar', 'name_en', 'qty', 'unit_cost', 'tax_rate', 'line_subtotal', 'line_vat', 'line_total'],
-  purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at', 'business_date'],
+  purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at', 'business_date', 'created_by'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],
-  stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at'],
+  stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at', 'created_by'],
   suppliers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'phone', 'email', 'address_ar', 'created_at'],
   user_sessions: ['id', 'user_id', 'token_hash', 'expires_at', 'created_at'],
   users: ['id', 'full_name', 'email', 'phone', 'password_hash', 'role', 'role_id', 'is_active', 'last_login_at', 'created_at'],
-  vouchers: ['id', 'voucher_number', 'voucher_type', 'payment_channel', 'party_name', 'category', 'amount', 'notes', 'voucher_date', 'created_at', 'status', 'void_reason', 'voided_at', 'voided_by'],
+  vouchers: ['id', 'voucher_number', 'voucher_type', 'payment_channel', 'party_name', 'category', 'amount', 'notes', 'voucher_date', 'created_at', 'status', 'void_reason', 'voided_at', 'voided_by', 'created_by'],
 } as const satisfies Record<keyof Database, readonly string[]>;

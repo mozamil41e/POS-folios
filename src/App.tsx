@@ -12,6 +12,7 @@ import type {
   Purchase,
   PurchasePaymentStatus,
   RoleRecord,
+  AuditLogEntry,
   Voucher,
   VoucherChannel,
   VoucherType,
@@ -21,6 +22,7 @@ import { describeApiError, type ApiErrorBody } from './api-errors';
 import type { ImportReport } from '../shared/schemas/product-import';
 import { canViewCost, hasAnyPermission, hasPermission } from '../shared/permissions';
 import { AppNavRail, type NavSection } from './components/AppNavRail';
+import type { AuditLogPage, AuditLogQuery } from './components/AuditLogView';
 import { AuthView } from './components/AuthView';
 import { PosTerminalView } from './components/PosTerminalView';
 import { SalesView } from './components/SalesView';
@@ -156,7 +158,7 @@ function PosWorkspace({
     if (hasAnyPermission(authUser, ['purchases.view', 'purchases.manage'])) {
       items.push(['purchases', t.navPurchases]);
     }
-    if (hasAnyPermission(authUser, ['reports.view', 'settings.manage', 'users.manage'])) {
+    if (hasAnyPermission(authUser, ['reports.view', 'settings.manage', 'users.manage', 'audit.view'])) {
       items.push(['invoices', t.navInvoices]);
     }
     return items;
@@ -242,6 +244,36 @@ function PosWorkspace({
       return res;
     },
     [authToken, onSessionExpired]
+  );
+
+  /** One page of the audit log (R3.4, GET /api/v1/audit-logs); null after a failure, already reported. */
+  const handleLoadAuditLogs = useCallback(
+    async (query: AuditLogQuery): Promise<AuditLogPage | null> => {
+      const params = new URLSearchParams({ page: String(query.page), pageSize: String(query.pageSize) });
+      if (query.from) params.set('from', query.from);
+      if (query.to) params.set('to', query.to);
+      if (query.userId) params.set('user_id', String(query.userId));
+      if (query.action) params.set('action', query.action);
+      const failed = isAr ? 'تعذّر تحميل سجل التدقيق' : 'Could not load the audit log';
+      try {
+        const res = await apiFetch(`/api/v1/audit-logs?${params.toString()}`);
+        const body = (await res.json().catch(() => ({}))) as {
+          data?: AuditLogEntry[];
+          meta?: { total?: number };
+          error?: { code?: string; message?: string; details?: Record<string, unknown> };
+        };
+        if (!res.ok || !body.data) {
+          const reason: ApiErrorBody = { error: body.error?.message, code: body.error?.code, ...body.error?.details };
+          notify(describeApiError(reason, lang) ?? failed, 'error');
+          return null;
+        }
+        return { rows: body.data, total: body.meta?.total ?? body.data.length };
+      } catch {
+        notify(failed, 'error');
+        return null;
+      }
+    },
+    [apiFetch, notify, lang, isAr]
   );
 
   const handleLogout = async () => {
@@ -1067,6 +1099,7 @@ function PosWorkspace({
                 onCreateRole={handleCreateRole}
                 onUpdateRole={handleUpdateRole}
                 onDeleteRole={handleDeleteRole}
+                onLoadAuditLogs={handleLoadAuditLogs}
                 onNotify={notify}
               />
             )}

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requirePermission } from '../../middleware/auth.ts';
+import { actorOf, requireAuth, requirePermission } from '../../middleware/auth.ts';
 import { scopedFor, sendData, sendScoped } from '../../shared/respond.ts';
 import * as service from './service.ts';
 
@@ -12,7 +12,7 @@ export function createSettingsRouter(): Router {
   const router = Router();
 
   router.put('/api/settings', requireAuth(), requirePermission('settings.manage'), async (req, res) => {
-    const settings = await service.updateSettings(req.body as Record<string, unknown>);
+    const settings = await service.updateSettings(req.body as Record<string, unknown>, actorOf(res));
     sendScoped(res, { settings });
   });
 
@@ -25,7 +25,7 @@ export function createSettingsRouter(): Router {
   // ----------------------------------------------- API v1 writes (R2.5c)
   // PATCH: fields not sent keep their value (as the current PUT already does).
   router.patch('/api/v1/settings', requireAuth(), requirePermission('settings.manage'), async (req, res) => {
-    const settings = await service.updateSettings(req.body as Record<string, unknown>);
+    const settings = await service.updateSettings(req.body as Record<string, unknown>, actorOf(res));
     sendData(res, scopedFor(res, 'settings', settings));
   });
 

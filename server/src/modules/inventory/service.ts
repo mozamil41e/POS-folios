@@ -1,4 +1,4 @@
-import { MOVEMENT_TYPES } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, MOVEMENT_TYPES } from '../../../../shared/constants.ts';
 import type { Category, Product } from '../../../../shared/types.ts';
 import {
   parseCategory,
@@ -15,6 +15,7 @@ import { kysely } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { changesBetween, recordAudit, type Actor } from '../audit/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -38,24 +39,45 @@ const timestamp = () => new Date().toISOString();
  * The category a product is saved under: the one chosen by id, one found or
  * created by Arabic name, the product's current one, or "عام / General".
  */
-async function resolveCategory(q: repo.Executor, ref: CategoryRef, existing?: Product): Promise<Category> {
+async function resolveCategory(
+  q: repo.Executor,
+  ref: CategoryRef,
+  existing?: Product
+): Promise<{ category: Category; created: boolean }> {
   if (ref && 'id' in ref) {
     const category = await repo.categories.findById(q, ref.id);
     if (!category) throw new ValidationError('category_id', 'NOT_FOUND', 'Category not found.');
-    return category;
+    return { category, created: false };
   }
-  if (ref) return (await repo.categories.findOrCreate(q, ref.name_ar, ref.name_en)).category;
+  if (ref) return repo.categories.findOrCreate(q, ref.name_ar, ref.name_en);
   if (existing?.category_id) {
     const current = await repo.categories.findById(q, existing.category_id);
-    if (current) return current;
+    if (current) return { category: current, created: false };
   }
-  if (existing?.category_ar) return (await repo.categories.findOrCreate(q, existing.category_ar, existing.category_en)).category;
-  return (await repo.categories.findOrCreate(q, 'عام', 'General')).category;
+  if (existing?.category_ar) return repo.categories.findOrCreate(q, existing.category_ar, existing.category_en);
+  return repo.categories.findOrCreate(q, 'عام', 'General');
 }
+
+/** The product fields an update can change, for its audit row (R3.4). */
+const PRODUCT_FIELDS = [
+  'sku',
+  'name_ar',
+  'name_en',
+  'category_id',
+  'category_ar',
+  'unit_ar',
+  'unit_en',
+  'cost_price',
+  'sell_price',
+  'tax_rate',
+  'tax_category',
+  'min_stock_alert',
+  'expiry_date',
+] as const;
 
 // ------------------------------------------------------------------ products
 
-export async function createProduct(raw: Raw): Promise<number> {
+export async function createProduct(raw: Raw, actor: Actor): Promise<number> {
   const input = valueOrThrow(parseProduct(raw));
   const stockQty = valueOrThrow(parseOpeningStock(raw));
   const ref = valueOrThrow(parseCategoryRef(raw));
@@ -65,7 +87,7 @@ export async function createProduct(raw: Raw): Promise<number> {
   try {
     return await withTransaction(async (trx) => {
       // A category created by name is rolled back together with a failed product.
-      const category = await resolveCategory(trx, ref);
+      const { category, created } = await resolveCategory(trx, ref);
       const id = await repo.products.insert(trx, {
         ...input,
         category_id: category.id,
@@ -85,8 +107,29 @@ export async function createProduct(raw: Raw): Promise<number> {
           reference_no: 'NEW-SKU',
           notes: 'إضافة صنف جديد للمخزون',
           created_at: stamp,
+          created_by: actor.user.id,
         });
       }
+      await recordAudit(
+        trx,
+        actor,
+        {
+          action: AUDIT_ACTIONS.PRODUCT_CREATE,
+          entityId: id,
+          entityRef: `${input.sku} · ${input.name_ar}`,
+          details: {
+            sku: input.sku,
+            name_ar: input.name_ar,
+            category_ar: category.name_ar,
+            ...(created ? { category_created: true } : {}),
+            sell_price: input.sell_price,
+            cost_price: input.cost_price,
+            tax_rate: input.tax_rate,
+            opening_stock: stockQty,
+          },
+        },
+        stamp
+      );
       return id;
     });
   } catch (err) {
@@ -97,7 +140,7 @@ export async function createProduct(raw: Raw): Promise<number> {
 }
 
 /** Fields not sent keep their value; stock changes only through movements. */
-export async function updateProduct(id: number, raw: Raw): Promise<void> {
+export async function updateProduct(id: number, raw: Raw, actor: Actor): Promise<void> {
   const existing = await repo.products.findById(kysely, id);
   if (!existing) throw productNotFound();
   const input = valueOrThrow(parseProduct(raw, existing));
@@ -106,14 +149,24 @@ export async function updateProduct(id: number, raw: Raw): Promise<void> {
 
   try {
     await withTransaction(async (trx) => {
-      const category = await resolveCategory(trx, ref, existing);
-      await repo.products.update(trx, id, {
+      const { category } = await resolveCategory(trx, ref, existing);
+      const values = {
         ...input,
         category_id: category.id,
         category_ar: category.name_ar,
         category_en: category.name_en,
         updated_at: timestamp(),
-      });
+      };
+      await repo.products.update(trx, id, values);
+      const changes = changesBetween(existing, values, PRODUCT_FIELDS);
+      if (Object.keys(changes).length > 0) {
+        await recordAudit(trx, actor, {
+          action: AUDIT_ACTIONS.PRODUCT_UPDATE,
+          entityId: id,
+          entityRef: `${input.sku} · ${input.name_ar}`,
+          details: { changes },
+        });
+      }
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw skuExists();
@@ -122,8 +175,18 @@ export async function updateProduct(id: number, raw: Raw): Promise<void> {
 }
 
 /** Soft delete (unknown ids are ignored, as before). */
-export async function deleteProduct(id: number): Promise<void> {
-  await repo.products.deactivate(kysely, id);
+export async function deleteProduct(id: number, actor: Actor): Promise<void> {
+  await withTransaction(async (trx) => {
+    const product = await repo.products.findActiveById(trx, id, { forUpdate: true });
+    if (!product) return;
+    await repo.products.deactivate(trx, id);
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.PRODUCT_DELETE,
+      entityId: id,
+      entityRef: `${product.sku} · ${product.name_ar}`,
+      details: { stock_qty: product.stock_qty },
+    });
+  });
 }
 
 // --------------------------------------------------------- stock movements
@@ -132,7 +195,7 @@ export async function deleteProduct(id: number): Promise<void> {
  * DB-11, owner's option (a): stock never goes below zero, so the ledger
  * equals the balance. Returns the new movement's id (v1, R2.5c).
  */
-export async function recordMovement(raw: Raw): Promise<number> {
+export async function recordMovement(raw: Raw, actor: Actor): Promise<number> {
   const movement = valueOrThrow(parseMovement(raw));
   if (!Number.isInteger(movement.product_id)) throw productNotFound();
 
@@ -148,15 +211,37 @@ export async function recordMovement(raw: Raw): Promise<number> {
       });
     }
     await repo.products.setStock(trx, product.id, balance);
-    return repo.movements.insert(trx, {
+    const at = timestamp();
+    const movementId = await repo.movements.insert(trx, {
       product_id: product.id,
       type: movement.type,
       qty_delta: delta,
       balance_after: balance,
       reference_no: movement.reference_no,
       notes: movement.notes,
-      created_at: timestamp(),
+      created_at: at,
+      created_by: actor.user.id,
     });
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.STOCK_MOVEMENT,
+        entityId: movementId,
+        entityRef: `${product.sku} · ${product.name_ar}`,
+        details: {
+          product_id: product.id,
+          type: movement.type,
+          qty_delta: delta,
+          balance_before: product.stock_qty,
+          balance_after: balance,
+          reference_no: movement.reference_no,
+          notes: movement.notes,
+        },
+      },
+      at
+    );
+    return movementId;
   });
 }
 
@@ -191,7 +276,8 @@ export async function receiveStock(
   lines: readonly ReceivedLine[],
   referenceNo: string,
   notes: string,
-  at: string
+  at: string,
+  createdBy: number
 ): Promise<void> {
   // Locked in id order first (R3.3), so two purchases never deadlock.
   await repo.products.lock(
@@ -211,6 +297,7 @@ export async function receiveStock(
       reference_no: referenceNo,
       notes,
       created_at: at,
+      created_by: createdBy,
     });
   }
 }
@@ -226,7 +313,8 @@ export async function issueStock(
   line: { product_id: number; qty: number },
   referenceNo: string,
   notes: string,
-  at: string
+  at: string,
+  createdBy: number
 ): Promise<number> {
   const product = await repo.products.findById(trx, line.product_id, { forUpdate: true });
   if (!product) throw productNotFound();
@@ -246,6 +334,7 @@ export async function issueStock(
     reference_no: referenceNo,
     notes,
     created_at: at,
+    created_by: createdBy,
   });
   return balance;
 }
@@ -255,32 +344,57 @@ export async function issueStock(
 const categoryExists = () =>
   new ConflictError('CATEGORY_EXISTS', 'A category with this name already exists.', { field: 'name_ar' });
 
-export async function createCategory(raw: Raw): Promise<Category> {
+export async function createCategory(raw: Raw, actor: Actor): Promise<Category> {
   const input = valueOrThrow(parseCategory(raw));
   if (await repo.categories.nameTaken(kysely, input.name_ar)) throw categoryExists();
-  return withTransaction(async (trx) => (await repo.categories.findOrCreate(trx, input.name_ar, input.name_en)).category);
+  return withTransaction(async (trx) => {
+    const { category, created } = await repo.categories.findOrCreate(trx, input.name_ar, input.name_en);
+    if (created) {
+      await recordAudit(trx, actor, {
+        action: AUDIT_ACTIONS.CATEGORY_CREATE,
+        entityId: category.id,
+        entityRef: category.name_ar,
+        details: { name_ar: category.name_ar, name_en: category.name_en },
+      });
+    }
+    return category;
+  });
 }
 
 /** A rename reaches every product of the category. */
-export async function updateCategory(id: number, raw: Raw): Promise<void> {
+export async function updateCategory(id: number, raw: Raw, actor: Actor): Promise<void> {
   const existing = await repo.categories.findById(kysely, id);
   if (!existing) throw categoryNotFound();
   const input = valueOrThrow(parseCategory(raw, existing));
   if (await repo.categories.nameTaken(kysely, input.name_ar, id)) throw categoryExists();
-  await withTransaction((trx) => repo.categories.rename(trx, id, input.name_ar, input.name_en));
+  await withTransaction(async (trx) => {
+    await repo.categories.rename(trx, id, input.name_ar, input.name_en);
+    const changes = changesBetween(existing, input, ['name_ar', 'name_en']);
+    if (Object.keys(changes).length > 0) {
+      await recordAudit(trx, actor, {
+        action: AUDIT_ACTIONS.CATEGORY_UPDATE,
+        entityId: id,
+        entityRef: input.name_ar,
+        details: { changes, products: existing.product_count },
+      });
+    }
+  });
 }
 
-export async function reorderCategories(raw: Raw): Promise<void> {
+export async function reorderCategories(raw: Raw, actor: Actor): Promise<void> {
   const ids = valueOrThrow(parseCategoryOrder(raw));
   const known = new Set((await repo.categories.list(kysely)).map((c) => c.id));
   if (ids.length !== known.size || !ids.every((id) => known.has(id))) {
     throw new ValidationError('ids', 'INVALID_CHOICE', 'ids must list every category exactly once.');
   }
-  await withTransaction((trx) => repo.categories.reorder(trx, ids));
+  await withTransaction(async (trx) => {
+    await repo.categories.reorder(trx, ids);
+    await recordAudit(trx, actor, { action: AUDIT_ACTIONS.CATEGORY_REORDER, entityId: null, details: { order: ids } });
+  });
 }
 
 /** Option (a): a category with active products cannot be deleted. */
-export async function deleteCategory(id: number): Promise<void> {
+export async function deleteCategory(id: number, actor: Actor): Promise<void> {
   const existing = await repo.categories.findById(kysely, id);
   if (!existing) throw categoryNotFound();
   if (existing.product_count > 0) {
@@ -290,7 +404,15 @@ export async function deleteCategory(id: number): Promise<void> {
       { count: existing.product_count }
     );
   }
-  await withTransaction((trx) => repo.categories.delete(trx, id));
+  await withTransaction(async (trx) => {
+    await repo.categories.delete(trx, id);
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.CATEGORY_DELETE,
+      entityId: id,
+      entityRef: existing.name_ar,
+      details: { name_ar: existing.name_ar, name_en: existing.name_en },
+    });
+  });
 }
 
 // ---------------------------------------------------------- response lists

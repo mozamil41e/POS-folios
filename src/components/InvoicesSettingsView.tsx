@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Settings2, Users } from 'lucide-react';
+import { BarChart3, ScrollText, Settings2, Users } from 'lucide-react';
 import type {
   AuthUser,
   Customer,
@@ -19,10 +19,11 @@ import type {
   VoucherType,
 } from '../../shared/types';
 import { hasPermission } from '../../shared/permissions';
+import { AuditLogView, type AuditLogPage, type AuditLogQuery } from './AuditLogView';
 import { ReportsCenterView } from './ReportsCenterView';
 import { UsersPermissionsView } from './UsersPermissionsView';
 
-export type ReportsSettingsSubTab = 'reports' | 'settings' | 'users';
+export type ReportsSettingsSubTab = 'reports' | 'settings' | 'users' | 'audit';
 
 interface InvoicesSettingsViewProps {
   lang: Language;
@@ -95,6 +96,8 @@ interface InvoicesSettingsViewProps {
     }
   ) => Promise<boolean>;
   onDeleteRole: (id: number) => Promise<boolean>;
+  /** One page of the audit log (R3.4); null when the request failed. */
+  onLoadAuditLogs: (query: AuditLogQuery) => Promise<AuditLogPage | null>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -123,6 +126,7 @@ export function InvoicesSettingsView({
   onCreateRole,
   onUpdateRole,
   onDeleteRole,
+  onLoadAuditLogs,
   onNotify,
 }: InvoicesSettingsViewProps) {
   const isAr = lang === 'ar';
@@ -130,12 +134,15 @@ export function InvoicesSettingsView({
   const canReports = hasPermission(currentUser, 'reports.view');
   const canSettings = hasPermission(currentUser, 'settings.manage');
   const canUsers = hasPermission(currentUser, 'users.manage');
+  const canAudit = hasPermission(currentUser, 'audit.view');
 
   const defaultAllowedTab: ReportsSettingsSubTab = canReports
     ? 'reports'
     : canSettings
     ? 'settings'
-    : 'users';
+    : canUsers
+    ? 'users'
+    : 'audit';
 
   const [tab, setTab] = useState<ReportsSettingsSubTab>(defaultAllowedTab);
   const [saving, setSaving] = useState(false);
@@ -145,23 +152,25 @@ export function InvoicesSettingsView({
       if (
         (requestedTab === 'reports' && canReports) ||
         (requestedTab === 'settings' && canSettings) ||
-        (requestedTab === 'users' && canUsers)
+        (requestedTab === 'users' && canUsers) ||
+        (requestedTab === 'audit' && canAudit)
       ) {
         setTab(requestedTab);
       }
       onRequestedTabHandled?.();
     }
-  }, [requestedTab, canReports, canSettings, canUsers, onRequestedTabHandled]);
+  }, [requestedTab, canReports, canSettings, canUsers, canAudit, onRequestedTabHandled]);
 
   useEffect(() => {
     if (
       (tab === 'reports' && !canReports) ||
       (tab === 'settings' && !canSettings) ||
-      (tab === 'users' && !canUsers)
+      (tab === 'users' && !canUsers) ||
+      (tab === 'audit' && !canAudit)
     ) {
       setTab(defaultAllowedTab);
     }
-  }, [tab, canReports, canSettings, canUsers, defaultAllowedTab]);
+  }, [tab, canReports, canSettings, canUsers, canAudit, defaultAllowedTab]);
 
   const [form, setForm] = useState({
     name_ar: settings.name_ar,
@@ -284,6 +293,20 @@ export function InvoicesSettingsView({
               {isAr ? 'المستخدمون والصلاحيات' : 'Users & Permissions'}
             </button>
           )}
+          {canAudit && (
+            <button
+              type="button"
+              onClick={() => setTab('audit')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                tab === 'audit'
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <ScrollText className="w-3.5 h-3.5" />
+              {isAr ? 'سجل التدقيق' : 'Audit Log'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -304,6 +327,8 @@ export function InvoicesSettingsView({
           onStockMovement={onStockMovement}
           onNotify={onNotify}
         />
+      ) : tab === 'audit' && canAudit ? (
+        <AuditLogView lang={lang} users={users} pageSize={settings.table_page_size || 10} onLoad={onLoadAuditLogs} />
       ) : tab === 'users' && canUsers ? (
         <UsersPermissionsView
           lang={lang}

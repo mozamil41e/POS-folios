@@ -161,6 +161,13 @@ export const PERMISSION_GROUPS: PermissionGroupDefinition[] = [
         desc_ar: 'إضافة المستخدمين، تفعيل/تعطيل الحسابات، وتخصيص صلاحيات الأدوار',
         desc_en: 'Create users, toggle account status, and customize role permissions',
       },
+      {
+        key: 'audit.view',
+        label_ar: 'عرض سجل التدقيق',
+        label_en: 'View Audit Log',
+        desc_ar: 'معرفة من أنشأ أو عدّل أو ألغى كل مستند، ومن غيّر الإعدادات والمستخدمين والصلاحيات',
+        desc_en: 'See who created, changed or voided each document, and who changed settings, users and roles',
+      },
     ],
   },
 ];

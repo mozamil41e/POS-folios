@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
+import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
 import { NotFoundError } from '../../shared/errors.ts';
 import { pageFrom, sendData, sendList, sendScoped } from '../../shared/respond.ts';
@@ -18,7 +18,7 @@ export function createPurchasesRouter(): Router {
   const manage = [requireAuth(), requirePermission('purchases.manage')];
 
   router.post('/api/purchases', ...manage, async (req, res) => {
-    const id = await service.createPurchase(req.body as Body);
+    const id = await service.createPurchase(req.body as Body, actorOf(res));
     const purchases = await service.lists.purchases();
     sendScoped(res.status(201), {
       purchase: purchases.find((p) => p.id === id),
@@ -29,7 +29,7 @@ export function createPurchasesRouter(): Router {
   });
 
   router.post('/api/purchases/:id/pay', ...manage, async (req, res) => {
-    await service.payPurchase(Number(req.params.id), req.body as Body);
+    await service.payPurchase(Number(req.params.id), req.body as Body, actorOf(res));
     sendScoped(res, { purchases: await service.lists.purchases() });
   });
 
@@ -50,13 +50,13 @@ export function createPurchasesRouter(): Router {
   // ----------------------------------------------- API v1 writes (R2.5c)
   // Each answers with the affected purchase (and its lines) only.
   router.post('/api/v1/purchases', ...manage, async (req, res) => {
-    const id = await service.createPurchase(req.body as Body);
+    const id = await service.createPurchase(req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id), 201);
   });
 
   router.post('/api/v1/purchases/:id/payments', ...manage, async (req, res) => {
     const id = Number(req.params.id);
-    await service.payPurchase(id, req.body as Body);
+    await service.payPurchase(id, req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id));
   });
 

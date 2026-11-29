@@ -18,6 +18,8 @@ import { createTestDatabase, testServer, type TestDatabase } from '../helpers/my
 
 const server = testServer();
 const appMigrations = Object.keys(MIGRATIONS);
+/** The number a test-only migration takes: after the app's own, as Kysely runs them in name order. */
+const NEXT = String(appMigrations.length + 1).padStart(3, '0');
 const tableCount = async (db: Kysely<Database>, name: string) =>
   Number((await sql<{ n: number }>`SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ${name}`.execute(db)).rows[0]?.n);
 
@@ -71,10 +73,10 @@ describe.skipIf(!server)('migrations at start-up (R3.5)', () => {
   it('stops at a failing migration and does not record it', async () => {
     const broken: Record<string, MizanMigration> = {
       ...MIGRATIONS,
-      '003-broken': { up: async (db) => void (await sql`ALTER TABLE no_such_table ADD COLUMN x INT`.execute(db)) },
+      [`${NEXT}-broken`]: { up: async (db) => void (await sql`ALTER TABLE no_such_table ADD COLUMN x INT`.execute(db)) },
     };
-    await expect(prepareDatabase(t.kysely, { migrations: broken })).rejects.toThrow(/Migration 003-broken failed/);
-    expect(await pendingMigrations(t.kysely, { migrations: broken })).toEqual(['003-broken']);
+    await expect(prepareDatabase(t.kysely, { migrations: broken })).rejects.toThrow(new RegExp(`Migration ${NEXT}-broken failed`));
+    expect(await pendingMigrations(t.kysely, { migrations: broken })).toEqual([`${NEXT}-broken`]);
   });
 
   it('refuses to migrate when another process holds this database lock past the wait', async () => {
@@ -84,7 +86,7 @@ describe.skipIf(!server)('migrations at start-up (R3.5)', () => {
       await holder.query('SELECT GET_LOCK(?, 0)', [migrationLockName(t.name)]);
       const pending: Record<string, MizanMigration> = {
         ...MIGRATIONS,
-        '003-would-wait': { up: async (db) => void (await sql`CREATE TABLE should_not_exist (n INT)`.execute(db)) },
+        [`${NEXT}-would-wait`]: { up: async (db) => void (await sql`CREATE TABLE should_not_exist (n INT)`.execute(db)) },
       };
       await expect(migrateToLatest(impatient, { migrations: pending })).rejects.toThrow(/Another process has been migrating/);
       expect(await tableCount(t.kysely, 'should_not_exist')).toBe(0);
@@ -102,17 +104,17 @@ describe.skipIf(!server)('migrations at start-up (R3.5)', () => {
     const backups: string[] = [];
     const destructive: Record<string, MizanMigration> = {
       ...MIGRATIONS,
-      '003-drop-voucher-notes': {
+      [`${NEXT}-drop-voucher-notes`]: {
         destructive: { tables: ['vouchers'] },
         up: async (db) => void (await sql`ALTER TABLE vouchers DROP COLUMN notes`.execute(db)),
         down: async (db) => void (await sql`ALTER TABLE vouchers ADD COLUMN notes VARCHAR(300) NOT NULL DEFAULT ''`.execute(db)),
       },
     };
     expect(await migrateToLatest(t.kysely, { migrations: destructive, onBackup: (b) => backups.push(`${b.copy}:${b.created}`) })).toEqual([
-      '003-drop-voucher-notes',
+      `${NEXT}-drop-voucher-notes`,
     ]);
-    expect(backups).toEqual(['backup_003_vouchers:true']);
-    const copied = await sql<{ notes: string }>`SELECT notes FROM backup_003_vouchers WHERE voucher_number = 'RCV-BACKUP-1'`.execute(t.kysely);
+    expect(backups).toEqual([`backup_${NEXT}_vouchers:true`]);
+    const copied = await sql<{ notes: string }>`SELECT notes FROM ${sql.table(`backup_${NEXT}_vouchers`)} WHERE voucher_number = 'RCV-BACKUP-1'`.execute(t.kysely);
     expect(copied.rows).toEqual([{ notes: 'ملاحظة قديمة' }]);
     const columns = await sql<{ name: string }>`
       SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vouchers'
@@ -126,14 +128,14 @@ describe.skipIf(!server)('migrations at start-up (R3.5)', () => {
     try {
       const copyFails: Record<string, MizanMigration> = {
         ...MIGRATIONS,
-        '003-copy-fails': {
+        [`${NEXT}-copy-fails`]: {
           destructive: { tables: ['no_such_table'] },
           up: async (db) => void (await sql`CREATE TABLE ran_without_copy (n INT)`.execute(db)),
         },
       };
-      await expect(migrateToLatest(fresh.kysely, { migrations: copyFails })).rejects.toThrow(/Migration 003-copy-fails failed/);
+      await expect(migrateToLatest(fresh.kysely, { migrations: copyFails })).rejects.toThrow(new RegExp(`Migration ${NEXT}-copy-fails failed`));
       expect(await tableCount(fresh.kysely, 'ran_without_copy')).toBe(0);
-      expect(await pendingMigrations(fresh.kysely, { migrations: copyFails })).toEqual(['003-copy-fails']);
+      expect(await pendingMigrations(fresh.kysely, { migrations: copyFails })).toEqual([`${NEXT}-copy-fails`]);
     } finally {
       await fresh.drop();
     }

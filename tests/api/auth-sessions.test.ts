@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
 import {
   ADMIN,
   bearer,
@@ -212,7 +213,7 @@ describe('users routes still revoke sessions through the auth module (R2.4b)', (
       .send({ name_ar: 'مدير النظام' });
     expect(res.status).toBe(200);
     expect(res.body.currentUser).toMatchObject({ email: ADMIN.email, role: 'admin' });
-    expect(res.body.currentUser.permissions).toHaveLength(15);
+    expect(res.body.currentUser.permissions).toHaveLength(ALL_PERMISSION_KEYS.length);
   });
 });
 

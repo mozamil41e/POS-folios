@@ -65,7 +65,7 @@ export const vouchers = {
     return row ? typed(row) : undefined;
   },
 
-  async insert(q: Executor, values: VoucherInput & { voucher_number: string; created_at: string }): Promise<number> {
+  async insert(q: Executor, values: VoucherInput & { voucher_number: string; created_at: string; created_by: number }): Promise<number> {
     const result = await q.insertInto('vouchers').values(values).executeTakeFirstOrThrow();
     return Number(result.insertId);
   },

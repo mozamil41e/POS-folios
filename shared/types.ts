@@ -123,7 +123,48 @@ export interface Invoice {
   grand_total: number;
   related_invoice_number: string | null;
   created_at: string;
+  /** The restaurant as it was when this document was issued (R3.4); the receipt prints these. */
+  seller_name_ar: string;
+  seller_name_en: string;
+  seller_vat_number: string;
+  seller_cr_number: string;
+  seller_street_ar: string;
+  seller_building_no: string;
+  seller_city_ar: string;
+  seller_postal_code: string;
+  seller_country_code: string;
   items?: InvoiceItem[];
+}
+
+/** The seller fields of an invoice (R3.4): a copy of the settings when it was issued. */
+export type InvoiceSeller = Pick<
+  Invoice,
+  | 'seller_name_ar'
+  | 'seller_name_en'
+  | 'seller_vat_number'
+  | 'seller_cr_number'
+  | 'seller_street_ar'
+  | 'seller_building_no'
+  | 'seller_city_ar'
+  | 'seller_postal_code'
+  | 'seller_country_code'
+>;
+
+/** One row of the audit log (R3.4), as GET /api/v1/audit-logs returns it. */
+export interface AuditLogEntry {
+  id: number;
+  created_at: string;
+  user_id: number;
+  user_name: string;
+  /** One of AUDIT_ACTIONS (shared/constants.ts). */
+  action: string;
+  entity_type: string;
+  entity_id: number | null;
+  /** A document number or a name, to read the row without looking anything up. */
+  entity_ref: string;
+  /** What changed: key facts of a new document, or { changes: { field: { from, to } } }. */
+  details: Record<string, unknown>;
+  request_id: string;
 }
 
 export interface HeldCart {
@@ -200,7 +241,8 @@ export type PermissionKey =
   | 'reports.view'
   | 'vouchers.manage'
   | 'settings.manage'
-  | 'users.manage';
+  | 'users.manage'
+  | 'audit.view';
 
 export interface RoleRecord {
   id: number;

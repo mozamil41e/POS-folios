@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
+import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
 import { NotFoundError } from '../../shared/errors.ts';
 import { pageFrom, sendData, sendList, sendScoped } from '../../shared/respond.ts';
@@ -17,12 +17,12 @@ export function createCustomersRouter(): Router {
   const manage = [requireAuth(), requirePermission('customers.manage')];
 
   router.post('/api/customers', ...manage, async (req, res) => {
-    const customerId = await service.createCustomer(req.body as Body);
+    const customerId = await service.createCustomer(req.body as Body, actorOf(res));
     sendScoped(res.status(201), { customerId, customers: await service.lists.customers() });
   });
 
   router.put('/api/customers/:id', ...manage, async (req, res) => {
-    await service.updateCustomer(Number(req.params.id), req.body as Body);
+    await service.updateCustomer(Number(req.params.id), req.body as Body, actorOf(res));
     sendScoped(res, { customers: await service.lists.customers() });
   });
 
@@ -43,13 +43,13 @@ export function createCustomersRouter(): Router {
   // ----------------------------------------------- API v1 writes (R2.5c)
   // Each answers with the affected customer only; PATCH keeps fields not sent.
   router.post('/api/v1/customers', ...manage, async (req, res) => {
-    const id = await service.createCustomer(req.body as Body);
+    const id = await service.createCustomer(req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id), 201);
   });
 
   router.patch('/api/v1/customers/:id', ...manage, async (req, res) => {
     const id = Number(req.params.id);
-    await service.updateCustomer(id, req.body as Body);
+    await service.updateCustomer(id, req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id));
   });
 

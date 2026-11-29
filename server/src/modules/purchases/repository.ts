@@ -60,6 +60,8 @@ export interface NewPurchase {
   created_at: string;
   /** The Riyadh date it was received (R3.3). */
   business_date: string;
+  /** Who recorded it (R3.4). */
+  created_by: number;
 }
 
 /** `{ forUpdate: true }` inside a transaction when the row decides a write (R3.3). */

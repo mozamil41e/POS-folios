@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
+import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
 import { NotFoundError } from '../../shared/errors.ts';
 import { pageFrom, sendData, sendList, sendScoped } from '../../shared/respond.ts';
@@ -17,12 +17,12 @@ export function createSuppliersRouter(): Router {
   const manage = [requireAuth(), requirePermission('purchases.manage')];
 
   router.post('/api/suppliers', ...manage, async (req, res) => {
-    const supplierId = await service.createSupplier(req.body as Body);
+    const supplierId = await service.createSupplier(req.body as Body, actorOf(res));
     sendScoped(res.status(201), { supplierId, suppliers: await service.lists.suppliers() });
   });
 
   router.put('/api/suppliers/:id', ...manage, async (req, res) => {
-    await service.updateSupplier(Number(req.params.id), req.body as Body);
+    await service.updateSupplier(Number(req.params.id), req.body as Body, actorOf(res));
     sendScoped(res, { suppliers: await service.lists.suppliers() });
   });
 
@@ -43,13 +43,13 @@ export function createSuppliersRouter(): Router {
   // ----------------------------------------------- API v1 writes (R2.5c)
   // Each answers with the affected supplier only; PATCH keeps fields not sent.
   router.post('/api/v1/suppliers', ...manage, async (req, res) => {
-    const id = await service.createSupplier(req.body as Body);
+    const id = await service.createSupplier(req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id), 201);
   });
 
   router.patch('/api/v1/suppliers/:id', ...manage, async (req, res) => {
     const id = Number(req.params.id);
-    await service.updateSupplier(id, req.body as Body);
+    await service.updateSupplier(id, req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id));
   });
 

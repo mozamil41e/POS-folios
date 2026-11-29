@@ -246,11 +246,11 @@ export function InvoiceReceiptModal({
 <body>
   <div class="sheet">
     <div class="center">
-      <div class="header-title">${escapeHtml(settings.name_ar)}</div>
-      <div class="muted">${escapeHtml(settings.name_en)}</div>
-      <div class="muted">${escapeHtml(settings.street_ar)} - ${escapeHtml(settings.city_ar)}</div>
-      ${settings.vat_number ? `<div class="mono muted">${isAr ? 'الرقم الضريبي:' : 'VAT:'} ${escapeHtml(settings.vat_number)}</div>` : ''}
-      ${settings.cr_number ? `<div class="mono muted">${isAr ? 'السجل التجاري:' : 'CR:'} ${escapeHtml(settings.cr_number)}</div>` : ''}
+      <div class="header-title">${escapeHtml(invoice.seller_name_ar)}</div>
+      <div class="muted">${escapeHtml(invoice.seller_name_en)}</div>
+      <div class="muted">${escapeHtml(invoice.seller_street_ar)} - ${escapeHtml(invoice.seller_city_ar)}</div>
+      ${invoice.seller_vat_number ? `<div class="mono muted">${isAr ? 'الرقم الضريبي:' : 'VAT:'} ${escapeHtml(invoice.seller_vat_number)}</div>` : ''}
+      ${invoice.seller_cr_number ? `<div class="mono muted">${isAr ? 'السجل التجاري:' : 'CR:'} ${escapeHtml(invoice.seller_cr_number)}</div>` : ''}
       <div class="doc-title">${escapeHtml(titleText)}</div>
     </div>
 
@@ -534,19 +534,19 @@ export function InvoiceReceiptModal({
           >
             {/* Header */}
             <div className="text-center border-b border-dashed border-slate-300 pb-3.5 space-y-1">
-              <div className="text-base font-bold text-slate-950">{settings.name_ar}</div>
-              <div className="text-xs text-slate-600">{settings.name_en}</div>
+              <div className="text-base font-bold text-slate-950">{invoice.seller_name_ar}</div>
+              <div className="text-xs text-slate-600">{invoice.seller_name_en}</div>
               <div className="text-xs text-slate-600">
-                {settings.street_ar} · {settings.city_ar}
+                {invoice.seller_street_ar} · {invoice.seller_city_ar}
               </div>
-              {settings.vat_number && (
+              {invoice.seller_vat_number && (
                 <div className="font-mono text-xs text-slate-700 tabular-nums">
-                  {isAr ? 'الرقم الضريبي:' : 'VAT ID:'} {settings.vat_number}
+                  {isAr ? 'الرقم الضريبي:' : 'VAT ID:'} {invoice.seller_vat_number}
                 </div>
               )}
-              {settings.cr_number && (
+              {invoice.seller_cr_number && (
                 <div className="font-mono text-xs text-slate-500 tabular-nums">
-                  {isAr ? 'السجل التجاري:' : 'CR:'} {settings.cr_number}
+                  {isAr ? 'السجل التجاري:' : 'CR:'} {invoice.seller_cr_number}
                 </div>
               )}
               <div className="pt-2 font-bold text-slate-950 border-t border-slate-200 mt-2">

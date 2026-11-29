@@ -40,10 +40,22 @@ const PUBLIC_ITEM_COLUMNS = [
 
 export type PublicInvoiceItem = Pick<InvoiceItem, (typeof PUBLIC_ITEM_COLUMNS)[number]>;
 
+/** The seller copied onto the invoice when it was issued (R3.4); shown as the page's store. */
+const SELLER_COLUMNS = [
+  'seller_name_ar',
+  'seller_name_en',
+  'seller_vat_number',
+  'seller_cr_number',
+  'seller_street_ar',
+  'seller_building_no',
+  'seller_city_ar',
+  'seller_postal_code',
+] as const;
+
 export async function findByUuid(q: Executor, uuid: string) {
   const row = await q
     .selectFrom('invoices')
-    .select(['id', ...PUBLIC_INVOICE_COLUMNS])
+    .select(['id', ...PUBLIC_INVOICE_COLUMNS, ...SELLER_COLUMNS])
     .where('uuid', '=', uuid)
     .executeTakeFirst();
   if (!row) return undefined;
@@ -55,6 +67,27 @@ export async function findByUuid(q: Executor, uuid: string) {
     .orderBy('id', 'asc')
     .execute();
   // The internal id was only needed for the lines; it is not part of the public view.
-  const { id: _internalId, ...invoice } = row;
-  return { ...invoice, items };
+  const {
+    id: _internalId,
+    seller_name_ar,
+    seller_name_en,
+    seller_vat_number,
+    seller_cr_number,
+    seller_street_ar,
+    seller_building_no,
+    seller_city_ar,
+    seller_postal_code,
+    ...invoice
+  } = row;
+  const seller = {
+    name_ar: seller_name_ar,
+    name_en: seller_name_en,
+    vat_number: seller_vat_number,
+    cr_number: seller_cr_number,
+    street_ar: seller_street_ar,
+    building_no: seller_building_no,
+    city_ar: seller_city_ar,
+    postal_code: seller_postal_code,
+  };
+  return { invoice: { ...invoice, items }, seller };
 }

@@ -40,6 +40,12 @@
 | `PATCH` | `/api/v1/roles/:id` | `users.manage` | تعديل دور |
 | `DELETE` | `/api/v1/roles/:id` | `users.manage` | حذف دور بلا مستخدمين |
 
+## Audit
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `GET` | `/api/v1/audit-logs` | `audit.view` | سجل التدقيق، الأحدث أولاً؛ فلترة بالتاريخ والمستخدم ونوع العملية والمستند |
+
 ## Users
 
 | الطريقة | المسار | الصلاحية | الوصف |
@@ -47,7 +53,7 @@
 | `GET` | `/api/v1/users` | `users.manage` | كل حسابات المستخدمين |
 | `POST` | `/api/v1/users` | `users.manage` | إنشاء حساب مستخدم |
 | `PATCH` | `/api/v1/users/:id` | `users.manage` | تعديل حساب مستخدم |
-| `DELETE` | `/api/v1/users/:id` | `users.manage` | حذف حساب مستخدم |
+| `DELETE` | `/api/v1/users/:id` | `users.manage` | حذف حساب مستخدم لا سجلات له (وإلا يُعطَّل) |
 
 ## Customers
 

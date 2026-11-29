@@ -32,6 +32,9 @@
       "name": "Roles"
     },
     {
+      "name": "Audit"
+    },
+    {
       "name": "Users"
     },
     {
@@ -711,7 +714,8 @@
                         "reports.view",
                         "vouchers.manage",
                         "settings.manage",
-                        "users.manage"
+                        "users.manage",
+                        "audit.view"
                       ]
                     },
                     "description": "Unknown keys are dropped."
@@ -852,7 +856,8 @@
                         "reports.view",
                         "vouchers.manage",
                         "settings.manage",
-                        "users.manage"
+                        "users.manage",
+                        "audit.view"
                       ]
                     },
                     "description": "Replaces the permissions; not sent: unchanged. The admin role always has all."
@@ -922,6 +927,98 @@
           },
           "4XX": {
             "description": "Error codes: ROLE_NOT_FOUND, SYSTEM_ROLE, ROLE_IN_USE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audit-logs": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "The audit log, newest first; filters: from, to (Riyadh dates), user_id, action, entity_type, entity_id",
+        "description": "Permission audit.view.",
+        "operationId": "getApiV1AuditLogs",
+        "x-permission": "audit.view",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "AuditLogEntry (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1236,7 +1333,7 @@
         "tags": [
           "Users"
         ],
-        "summary": "Delete a user account (and its sessions)",
+        "summary": "Delete a user account that has no records (and its sessions); otherwise deactivate it",
         "description": "Permission users.manage.",
         "operationId": "deleteApiV1UsersId",
         "x-permission": "users.manage",
@@ -1284,7 +1381,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: USER_NOT_FOUND, CANNOT_DELETE_SELF.",
+            "description": "Error codes: USER_NOT_FOUND, CANNOT_DELETE_SELF, USER_HAS_RECORDS.",
             "content": {
               "application/json": {
                 "schema": {

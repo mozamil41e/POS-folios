@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import type { AuthUser } from '../../../../shared/types.ts';
-import { requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
+import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
 import { NotFoundError } from '../../shared/errors.ts';
 import { pageFrom, sendData, sendError, sendList, sendScoped } from '../../shared/respond.ts';
@@ -17,7 +16,7 @@ export function createVouchersRouter(): Router {
   const manage = [requireAuth(), requirePermission('vouchers.manage')];
 
   router.post('/api/vouchers', ...manage, async (req, res) => {
-    const id = await service.createVoucher(req.body as Body);
+    const id = await service.createVoucher(req.body as Body, actorOf(res));
     const vouchers = await service.lists.vouchers();
     sendScoped(res.status(201), { voucher: vouchers.find((v) => v.id === id), vouchers });
   });
@@ -32,7 +31,7 @@ export function createVouchersRouter(): Router {
 
   router.post('/api/vouchers/:id/void', ...manage, async (req, res) => {
     const id = Number(req.params.id);
-    await service.voidVoucher(id, req.body as Body, res.locals.authUser as AuthUser);
+    await service.voidVoucher(id, req.body as Body, actorOf(res));
     const vouchers = await service.lists.vouchers();
     sendScoped(res, { voucher: vouchers.find((v) => v.id === id), vouchers });
   });
@@ -53,7 +52,7 @@ export function createVouchersRouter(): Router {
 
   // ----------------------------------------------- API v1 writes (R2.5c)
   router.post('/api/v1/vouchers', ...manage, async (req, res) => {
-    const id = await service.createVoucher(req.body as Body);
+    const id = await service.createVoucher(req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id), 201);
   });
 
@@ -64,7 +63,7 @@ export function createVouchersRouter(): Router {
 
   router.post('/api/v1/vouchers/:id/void', ...manage, async (req, res) => {
     const id = Number(req.params.id);
-    await service.voidVoucher(id, req.body as Body, res.locals.authUser as AuthUser);
+    await service.voidVoucher(id, req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id));
   });
 

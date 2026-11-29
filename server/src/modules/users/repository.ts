@@ -157,7 +157,7 @@ export const users = {
   async findById(q: Executor, id: number) {
     return q
       .selectFrom('users')
-      .select(['id', 'email', 'role', 'role_id', 'is_active'])
+      .select(['id', 'full_name', 'email', 'phone', 'role', 'role_id', 'is_active'])
       .where('id', '=', id)
       .executeTakeFirst();
   },

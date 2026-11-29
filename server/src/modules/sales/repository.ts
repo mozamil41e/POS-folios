@@ -26,6 +26,15 @@ const INVOICE_COLUMNS = [
   'grand_total',
   'related_invoice_number',
   'created_at',
+  'seller_name_ar',
+  'seller_name_en',
+  'seller_vat_number',
+  'seller_cr_number',
+  'seller_street_ar',
+  'seller_building_no',
+  'seller_city_ar',
+  'seller_postal_code',
+  'seller_country_code',
 ] as const;
 
 const ITEM_COLUMNS = [
@@ -70,12 +79,12 @@ function typedItem<T extends { tax_category: string }>(row: T): Omit<T, 'tax_cat
 }
 
 /**
- * What is stored besides what the API returns (R3.3): the Riyadh business
- * date of the document, and the cost of each line at the moment of sale.
- * The cost never goes into a response (it would show cost prices to users
- * without that permission); only the credit note copies it.
+ * What is stored besides what the API returns: the Riyadh business date of
+ * the document and the cost of each line at the moment of sale (R3.3), and
+ * who issued it (R3.4). The cost never goes into a response (it would show
+ * cost prices to users without that permission); only the credit note copies it.
  */
-export type NewInvoice = Omit<Invoice, 'id' | 'items'> & { business_date: string };
+export type NewInvoice = Omit<Invoice, 'id' | 'items'> & { business_date: string; created_by: number };
 export type NewInvoiceItem = Omit<InvoiceItem, 'id'> & { invoice_id: number; unit_cost: number };
 export type CostedInvoiceItem = InvoiceItem & { unit_cost: number };
 

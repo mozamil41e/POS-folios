@@ -1,3 +1,4 @@
+import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { lineAmounts, roundMoney, sumMoney } from '../../../../shared/money.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
@@ -17,6 +18,7 @@ import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { amountTooLarge, AppError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { recordAudit, type Actor } from '../audit/service.ts';
 import { lockProducts, receiveStock } from '../inventory/service.ts';
 import { suppliers } from '../suppliers/repository.ts';
 import * as repo from './repository.ts';
@@ -45,7 +47,7 @@ export const lists = {
   purchases: () => repo.purchases.list(kysely),
 };
 
-export async function createPurchase(raw: Raw): Promise<number> {
+export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
   const header = valueOrThrow(parsePurchaseHeader(raw));
   const received = new Date();
   const now = received.toISOString();
@@ -99,6 +101,7 @@ export async function createPurchase(raw: Raw): Promise<number> {
       received_at: now,
       created_at: now,
       business_date: riyadhDate(received),
+      created_by: actor.user.id,
     });
 
     for (const line of lines) {
@@ -116,13 +119,31 @@ export async function createPurchase(raw: Raw): Promise<number> {
         line_total: line.amounts.total,
       });
     }
-    await receiveStock(trx, lines, purchaseNumber, `فاتورة مشتريات من ${supplier.name_ar}`, now);
+    await receiveStock(trx, lines, purchaseNumber, `فاتورة مشتريات من ${supplier.name_ar}`, now, actor.user.id);
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.PURCHASE,
+        entityId: purchaseId,
+        entityRef: purchaseNumber,
+        details: {
+          supplier_id: supplier.id,
+          supplier_name: supplier.name_ar,
+          grand_total: grandTotal,
+          payment_status: payment.payment_status,
+          paid_amount: payment.paid_amount,
+          lines: lines.length,
+        },
+      },
+      now
+    );
     return purchaseId;
   });
 }
 
 /** A payment to the supplier; more than is owed is capped (as before). */
-export async function payPurchase(id: number, raw: Raw): Promise<void> {
+export async function payPurchase(id: number, raw: Raw, actor: Actor): Promise<void> {
   await withTransaction(async (trx) => {
     // Locked (R3.3): two payments at the same moment are added up, not lost.
     const purchase = await repo.purchases.findById(trx, id, { forUpdate: true });
@@ -132,6 +153,21 @@ export async function payPurchase(id: number, raw: Raw): Promise<void> {
     // After a positive payment the status is paid or partial, never credit.
     const status = paymentStatusFor(paid, purchase.grand_total) === 'paid' ? 'paid' : 'partial';
     await repo.purchases.setPayment(trx, id, paid, status);
+    // The only record of a payment to the supplier: who paid, when, how much (R3.4).
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.PURCHASE_PAYMENT,
+      entityId: id,
+      entityRef: purchase.purchase_number,
+      details: {
+        amount,
+        applied: roundMoney(paid - purchase.paid_amount),
+        paid_before: purchase.paid_amount,
+        paid_after: paid,
+        status_before: purchase.payment_status,
+        status_after: status,
+        grand_total: purchase.grand_total,
+      },
+    });
   });
 }
 

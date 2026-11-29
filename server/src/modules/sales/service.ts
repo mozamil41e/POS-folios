@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { DOCUMENT_TYPES, INVOICE_KINDS } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_KINDS } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import { discountedTotals, lineAmounts } from '../../../../shared/money.ts';
@@ -12,7 +12,6 @@ import {
   parseSaleLine,
   paymentAmounts,
 } from '../../../../shared/schemas/sales.ts';
-import type { AuthUser, InvoiceItem } from '../../../../shared/types.ts';
 import { isValidVatNumber } from '../../../../shared/validation.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
 import { kysely, type Executor } from '../../db/kysely.ts';
@@ -29,8 +28,10 @@ import {
   type IdempotencyScope,
 } from '../../shared/idempotency.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { recordAudit, type Actor } from '../audit/service.ts';
 import { customers } from '../customers/repository.ts';
 import { issueStock, lockProducts } from '../inventory/service.ts';
+import { currentSeller } from '../settings/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -71,9 +72,9 @@ export const lists = {
  * customer, B2B, lines. With an Idempotency-Key (R2.5a), a request already
  * saved under that key returns the first invoice and saves nothing.
  */
-export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string | null = null): Promise<Saved> {
+export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | null = null): Promise<Saved> {
   const scope: IdempotencyScope | null = idempotencyKey
-    ? { userId: actor.id, key: idempotencyKey, endpoint: CHECKOUT_ENDPOINT, hash: requestHash(raw) }
+    ? { userId: actor.user.id, key: idempotencyKey, endpoint: CHECKOUT_ENDPOINT, hash: requestHash(raw) }
     : null;
   if (scope) {
     await purgeExpiredKeys(kysely);
@@ -86,7 +87,7 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
     throw new AppError(400, 'INVALID_DOCUMENT_TYPE', 'Only sales invoices can be issued here.');
   }
   const header = valueOrThrow(parseCheckoutHeader(raw));
-  if (header.discount_total > 0 && !actor.permissions.includes('pos.discount')) {
+  if (header.discount_total > 0 && !actor.user.permissions.includes('pos.discount')) {
     throw new ForbiddenError('DISCOUNT_NOT_ALLOWED', 'You do not have permission to apply discounts.');
   }
   if (header.items.length === 0) throw new ValidationError('items', 'REQUIRED', CART_EMPTY_ERROR);
@@ -155,7 +156,7 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
           available: product.stock_qty,
         });
       }
-      await issueStock(trx, { product_id: product.id, qty }, invoiceNumber, 'بيع عبر نقطة البيع', createdAt);
+      await issueStock(trx, { product_id: product.id, qty }, invoiceNumber, 'بيع عبر نقطة البيع', createdAt, actor.user.id);
 
       const amounts = lineAmounts(product.sell_price, qty, product.tax_rate);
       if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line, field: 'qty' });
@@ -206,9 +207,29 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
       related_invoice_number: null,
       created_at: createdAt,
       business_date: riyadhDate(now),
+      created_by: actor.user.id,
+      ...(await currentSeller(trx)),
     });
     for (const line of lines) await repo.invoices.insertItem(trx, { ...line, invoice_id: id });
     if (scope) await settleKey(trx, scope, id);
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.SALE,
+        entityId: id,
+        entityRef: invoiceNumber,
+        details: {
+          grand_total: totals.total,
+          discount_total: totals.discount,
+          payment_method: header.payment_method,
+          invoice_subtype: header.invoice_subtype,
+          customer_id: header.customer_id,
+          lines: lines.length,
+        },
+      },
+      createdAt
+    );
     return { id, invoiceNumber };
   });
 
@@ -231,7 +252,7 @@ export async function checkout(raw: Raw, actor: AuthUser, idempotencyKey: string
  * ingredients again. A sealed item that really goes back on the shelf is
  * recorded by hand as a 'return' stock movement (inventory.adjust).
  */
-export async function creditNote(sourceId: number): Promise<Saved> {
+export async function creditNote(sourceId: number, actor: Actor): Promise<Saved> {
   return withTransaction(async (trx) => {
     // Locked (R3.3): two credit notes for the same invoice wait for each other.
     const source = await repo.invoices.findById(trx, sourceId, { forUpdate: true });
@@ -253,19 +274,34 @@ export async function creditNote(sourceId: number): Promise<Saved> {
     const invoiceNumber = await nextDocumentNumber(trx, 'CN');
     const { id: _sourceId, ...copy } = source;
     const now = new Date();
+    const createdAt = now.toISOString();
     const id = await repo.invoices.insert(trx, {
       ...copy,
       uuid: crypto.randomUUID(),
       invoice_number: invoiceNumber,
       invoice_type_code: DOCUMENT_TYPES.CREDIT_NOTE,
       related_invoice_number: source.invoice_number,
-      created_at: now.toISOString(),
+      created_at: createdAt,
       // Owner's option (a): a return counts on the day it is issued.
       business_date: riyadhDate(now),
+      created_by: actor.user.id,
+      // A new document, issued now: the restaurant as it is today (R3.4).
+      ...(await currentSeller(trx)),
     });
     for (const { id: _itemId, invoice_id: _invoiceId, ...item } of items) {
       await repo.invoices.insertItem(trx, { ...item, invoice_id: id });
     }
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.CREDIT_NOTE,
+        entityId: id,
+        entityRef: invoiceNumber,
+        details: { related_invoice_number: source.invoice_number, grand_total: source.grand_total },
+      },
+      createdAt
+    );
     return { id, invoiceNumber };
   });
 }

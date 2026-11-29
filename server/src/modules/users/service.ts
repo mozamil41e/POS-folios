@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
 import { ALL_PERMISSION_KEYS } from '../../../../shared/permissions.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import {
@@ -10,9 +11,11 @@ import {
 } from '../../../../shared/schemas/users.ts';
 import type { AuthUser, RoleRecord } from '../../../../shared/types.ts';
 import { kysely, type Executor } from '../../db/kysely.ts';
+import { isRowReferenced } from '../../db/errors.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { changesBetween, recordAudit, userHasRecords, type Actor } from '../audit/service.ts';
 import {
   accountInputOrThrow,
   clearLoginFailures,
@@ -52,7 +55,7 @@ export const lists = {
 
 // ---------------------------------------------------------------- users
 
-export async function createUser(raw: Raw): Promise<number> {
+export async function createUser(raw: Raw, actor: Actor): Promise<number> {
   const input = accountInputOrThrow(parseNewUser(raw));
   const role = await roleOrThrow(kysely, input.role_id);
   const emailExists = () =>
@@ -76,6 +79,12 @@ export async function createUser(raw: Raw): Promise<number> {
     });
     // Failures recorded before the account existed must not carry over.
     await clearLoginFailures([input.email], trx);
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.USER_CREATE,
+      entityId: userId,
+      entityRef: input.full_name,
+      details: { full_name: input.full_name, email: input.email, phone: input.phone, role: role.slug, is_active: input.is_active },
+    });
     return userId;
   });
 }
@@ -110,12 +119,12 @@ async function assertUserChangeAllowed(
 }
 
 /** Returns the actor's refreshed profile when they edited their own account. */
-export async function updateUser(id: number, raw: Raw, actor: AuthUser): Promise<AuthUser | null | undefined> {
+export async function updateUser(id: number, raw: Raw, actor: Actor): Promise<AuthUser | null | undefined> {
   const existing = await repo.users.findById(kysely, id);
   if (!existing) throw userNotFound();
   const input = accountInputOrThrow(parseUserUpdate(raw, existing));
   const target = await roleOrThrow(kysely, input.role_id);
-  await assertUserChangeAllowed(kysely, existing, input, target, actor);
+  await assertUserChangeAllowed(kysely, existing, input, target, actor.user);
 
   // Hashed before any write, so a failure cannot leave a half-updated user.
   const passwordHash = input.password ? await hashPassword(input.password) : null;
@@ -128,16 +137,27 @@ export async function updateUser(id: number, raw: Raw, actor: AuthUser): Promise
     const current = await repo.users.findById(trx, id);
     if (!current) throw userNotFound();
     const role = await roleOrThrow(trx, input.role_id);
-    await assertUserChangeAllowed(trx, current, input, role, actor);
+    await assertUserChangeAllowed(trx, current, input, role, actor.user);
 
-    await repo.users.update(trx, id, {
+    const values = {
       full_name: input.full_name,
       email: input.email,
       phone: input.phone,
       role: role.slug,
       role_id: role.id,
       is_active: input.is_active,
-    });
+    };
+    await repo.users.update(trx, id, values);
+    const changes = changesBetween(current, values, ['full_name', 'email', 'phone', 'role', 'is_active']);
+    if (Object.keys(changes).length > 0 || passwordHash) {
+      await recordAudit(trx, actor, {
+        action: AUDIT_ACTIONS.USER_UPDATE,
+        entityId: id,
+        entityRef: input.full_name,
+        // That the password changed, never the password or its hash.
+        details: { changes, ...(passwordHash ? { password_changed: true } : {}) },
+      });
+    }
     if (passwordHash) {
       await repo.users.setPassword(trx, id, passwordHash);
       // An administrator setting a new password also lifts a lockout (R1.9).
@@ -148,18 +168,43 @@ export async function updateUser(id: number, raw: Raw, actor: AuthUser): Promise
     }
   });
 
-  return id === actor.id ? resolveAuthUserById(actor.id) : undefined;
+  return id === actor.user.id ? resolveAuthUserById(actor.user.id) : undefined;
 }
 
-/** Hard delete, as before (owner's decision 2026-11-25); its sessions go with it. */
-export async function deleteUser(id: number, actor: AuthUser): Promise<void> {
-  if (id === actor.id) throw new AppError(400, 'CANNOT_DELETE_SELF', 'You cannot delete your own account.');
-  await withTransaction(async (trx) => {
-    await repo.users.lockAll(trx);
-    if (!(await repo.users.findById(trx, id))) throw userNotFound();
-    await revokeAllSessionsForUser(id, trx);
-    await repo.users.delete(trx, id);
-  });
+const userHasRecordsError = () =>
+  new ConflictError(
+    'USER_HAS_RECORDS',
+    'This user has documents or changes on record; deactivate the account instead of deleting it.'
+  );
+
+/**
+ * Hard delete only for an account that never did anything on record (owner's
+ * option 1a, R3.4; was always allowed, 2026-11-25). Anyone who created,
+ * voided or changed something is deactivated instead, so the documents keep
+ * saying who did it. Its sessions go with it.
+ */
+export async function deleteUser(id: number, actor: Actor): Promise<void> {
+  if (id === actor.user.id) throw new AppError(400, 'CANNOT_DELETE_SELF', 'You cannot delete your own account.');
+  try {
+    await withTransaction(async (trx) => {
+      await repo.users.lockAll(trx);
+      const user = await repo.users.findById(trx, id);
+      if (!user) throw userNotFound();
+      if (await userHasRecords(trx, id)) throw userHasRecordsError();
+      await revokeAllSessionsForUser(id, trx);
+      await repo.users.delete(trx, id);
+      await recordAudit(trx, actor, {
+        action: AUDIT_ACTIONS.USER_DELETE,
+        entityId: id,
+        entityRef: user.full_name,
+        details: { full_name: user.full_name, email: user.email, role: user.role },
+      });
+    });
+  } catch (err) {
+    // A document saved by this user a moment ago: the foreign keys refuse the delete.
+    if (isRowReferenced(err)) throw userHasRecordsError();
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------- roles
@@ -174,39 +219,59 @@ function roleSlug(nameEn: string): string {
   return `${base}_${crypto.randomBytes(2).toString('hex')}`;
 }
 
-export async function createRole(raw: Raw): Promise<number> {
+export async function createRole(raw: Raw, actor: Actor): Promise<number> {
   const input = valueOrThrow(parseNewRole(raw));
-  return withTransaction((trx) =>
-    repo.roles.insert(trx, {
+  return withTransaction(async (trx) => {
+    const permissions = input.permissions ?? [];
+    const id = await repo.roles.insert(trx, {
       slug: roleSlug(input.name_en),
       name_ar: input.name_ar,
       name_en: input.name_en,
       description_ar: input.description_ar,
       description_en: input.description_en,
-      permissions: input.permissions ?? [],
+      permissions,
       created_at: timestamp(),
-    })
-  );
+    });
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.ROLE_CREATE,
+      entityId: id,
+      entityRef: input.name_ar,
+      details: { name_ar: input.name_ar, name_en: input.name_en, permissions },
+    });
+    return id;
+  });
 }
 
-export async function updateRole(id: number, raw: Raw): Promise<void> {
+export async function updateRole(id: number, raw: Raw, actor: Actor): Promise<void> {
   const role = await repo.roles.findById(kysely, id);
   if (!role) throw roleNotFound();
   const input = valueOrThrow(parseRoleUpdate(raw, role));
   // The administrator role always keeps every permission.
   const permissions = role.slug === 'admin' ? [...ALL_PERMISSION_KEYS] : (input.permissions ?? role.permissions);
-  await withTransaction((trx) =>
-    repo.roles.update(trx, id, {
-      name_ar: input.name_ar,
-      name_en: input.name_en,
-      description_ar: input.description_ar,
-      description_en: input.description_en,
-      permissions,
-    })
-  );
+  const values = {
+    name_ar: input.name_ar,
+    name_en: input.name_en,
+    description_ar: input.description_ar,
+    description_en: input.description_en,
+    permissions,
+  };
+  await withTransaction(async (trx) => {
+    await repo.roles.update(trx, id, values);
+    const changes = changesBetween(role, values, ['name_ar', 'name_en', 'description_ar', 'description_en']);
+    const added = permissions.filter((p) => !role.permissions.includes(p));
+    const removed = role.permissions.filter((p) => !permissions.includes(p));
+    if (Object.keys(changes).length > 0 || added.length > 0 || removed.length > 0) {
+      await recordAudit(trx, actor, {
+        action: AUDIT_ACTIONS.ROLE_UPDATE,
+        entityId: id,
+        entityRef: input.name_ar,
+        details: { changes, permissions_added: added, permissions_removed: removed },
+      });
+    }
+  });
 }
 
-export async function deleteRole(id: number): Promise<void> {
+export async function deleteRole(id: number, actor: Actor): Promise<void> {
   await withTransaction(async (trx) => {
     // No account can move to this role while its users are counted (R3.3).
     await repo.users.lockAll(trx);
@@ -221,5 +286,11 @@ export async function deleteRole(id: number): Promise<void> {
       });
     }
     await repo.roles.delete(trx, id);
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.ROLE_DELETE,
+      entityId: id,
+      entityRef: role.name_ar,
+      details: { name_ar: role.name_ar, name_en: role.name_en, permissions: role.permissions },
+    });
   });
 }

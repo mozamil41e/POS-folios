@@ -1,3 +1,4 @@
+import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
 import { isBlankRow, parseCsv } from '../../../../shared/csv.ts';
 import type { Category } from '../../../../shared/types.ts';
 import { parseCategoryRef, parseOpeningStock, parseProduct, type ProductInput } from '../../../../shared/schemas/inventory.ts';
@@ -11,6 +12,7 @@ import {
 } from '../../../../shared/schemas/product-import.ts';
 import { kysely } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
+import { recordAudit, type Actor } from '../audit/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -30,7 +32,10 @@ interface ValidRow {
 
 const DEFAULT_CATEGORY = { ar: 'عام', en: 'General' };
 
-export async function importProducts(body: Record<string, unknown>): Promise<ImportReport> {
+/** How many of the imported SKUs the audit row lists (R3.4). */
+const IMPORT_SKUS_IN_LOG = 50;
+
+export async function importProducts(body: Record<string, unknown>, actor: Actor): Promise<ImportReport> {
   const csv = typeof body.csv === 'string' ? body.csv : '';
   const dryRun = body.dryRun !== false;
   const report: ImportReport = {
@@ -181,9 +186,26 @@ export async function importProducts(body: Record<string, unknown>): Promise<Imp
           reference_no: 'CSV-IMPORT',
           notes: 'رصيد افتتاحي (استيراد من ملف)',
           created_at: stamp,
+          created_by: actor.user.id,
         });
       }
     }
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.PRODUCT_IMPORT,
+        entityId: null,
+        entityRef: `${valid.length}`,
+        details: {
+          imported: valid.length,
+          new_categories: report.newCategories.length,
+          // The first SKUs only: a file may hold thousands.
+          skus: valid.slice(0, IMPORT_SKUS_IN_LOG).map((v) => v.product.sku),
+        },
+      },
+      stamp
+    );
   });
   report.imported = valid.length;
   return report;

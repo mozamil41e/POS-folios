@@ -154,20 +154,44 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
 
   it('links every relationship with a foreign key', async () => {
     expect(await foreignKeysOf(t.kysely)).toEqual([
+      { name: 'fk_audit_logs_user', table: 'audit_logs', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_held_carts_customer', table: 'held_carts', references: 'customers', onDelete: 'SET NULL' },
       { name: 'fk_idempotency_keys_user', table: 'idempotency_keys', references: 'users', onDelete: 'CASCADE' },
       { name: 'fk_invoice_items_invoice', table: 'invoice_items', references: 'invoices', onDelete: 'RESTRICT' },
       { name: 'fk_invoice_items_product', table: 'invoice_items', references: 'products', onDelete: 'RESTRICT' },
+      { name: 'fk_invoices_created_by', table: 'invoices', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_invoices_customer', table: 'invoices', references: 'customers', onDelete: 'RESTRICT' },
       { name: 'fk_products_category', table: 'products', references: 'categories', onDelete: 'SET NULL' },
       { name: 'fk_purchase_items_product', table: 'purchase_items', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_purchase_items_purchase', table: 'purchase_items', references: 'purchases', onDelete: 'RESTRICT' },
+      { name: 'fk_purchases_created_by', table: 'purchases', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_purchases_supplier', table: 'purchases', references: 'suppliers', onDelete: 'RESTRICT' },
+      { name: 'fk_stock_movements_created_by', table: 'stock_movements', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_stock_movements_product', table: 'stock_movements', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_user_sessions_user', table: 'user_sessions', references: 'users', onDelete: 'CASCADE' },
       { name: 'fk_users_role', table: 'users', references: 'roles', onDelete: 'RESTRICT' },
-      { name: 'fk_vouchers_voided_by', table: 'vouchers', references: 'users', onDelete: 'SET NULL' },
+      // R3.4: who created or voided a document can no longer be deleted (was SET NULL).
+      { name: 'fk_vouchers_created_by', table: 'vouchers', references: 'users', onDelete: 'RESTRICT' },
+      { name: 'fk_vouchers_voided_by', table: 'vouchers', references: 'users', onDelete: 'RESTRICT' },
     ]);
+  });
+
+  it('gives documents a creator that may be empty only on rows from before R3.4, and every invoice a seller (R3.4)', async () => {
+    const columns = await columnsOf(t.kysely);
+    const column = (table: string, name: string) => columns.find((c) => c.table === table && c.column === name);
+    for (const table of ['invoices', 'purchases', 'vouchers', 'stock_movements']) {
+      // MariaDB still shows the display width (bigint(20)); MySQL 8 does not.
+      expect({ table, type: column(table, 'created_by')?.type?.replace('(20)', ''), nullable: column(table, 'created_by')?.nullable }).toEqual({
+        table,
+        type: 'bigint unsigned',
+        nullable: 'YES',
+      });
+    }
+    // No default: an invoice saved without its seller is refused, never stored blank.
+    for (const name of ['seller_name_ar', 'seller_vat_number', 'seller_country_code']) {
+      expect({ name, nullable: column('invoices', name)?.nullable, dflt: column('invoices', name)?.dflt }).toEqual({ name, nullable: 'NO', dflt: null });
+    }
+    expect(column('invoices', 'seller_country_code')?.collation).toBe('utf8mb4_bin');
   });
 
   // R3.2 checked these rows against the SQLite schema of the time; with SQLite
@@ -185,8 +209,10 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     expect(readable(roles)).toEqual(
       DEFAULT_ROLES.map(({ permissions, ...role }) => ({ ...role, permissions }))
     );
-    // The administrator's list is today's full list (start-up keeps it so, startup.ts).
-    expect([...DEFAULT_ROLES[0].permissions].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
+    // The administrator's list in 002 plus the keys added since is today's full
+    // list; start-up gives the role the new ones (startup.ts).
+    const addedSince002 = ['audit.view'];
+    expect([...DEFAULT_ROLES[0].permissions, ...addedSince002].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
     expect(settings).toEqual([DEFAULT_SETTINGS]);
   });
 
@@ -199,8 +225,11 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       `.execute(t.kysely);
     const invoice = (number: string, values: { method?: string; total?: number } = {}) =>
       sql`
-        INSERT INTO invoices (uuid, invoice_number, payment_method, subtotal, vat_total, grand_total, created_at, business_date)
-        VALUES (UUID(), ${number}, ${values.method ?? 'cash'}, 0, 0, ${values.total ?? 0}, UTC_TIMESTAMP(3), '2026-11-28')
+        INSERT INTO invoices (uuid, invoice_number, payment_method, subtotal, vat_total, grand_total, created_at, business_date,
+                              seller_name_ar, seller_name_en, seller_vat_number, seller_cr_number, seller_street_ar,
+                              seller_building_no, seller_city_ar, seller_postal_code, seller_country_code)
+        VALUES (UUID(), ${number}, ${values.method ?? 'cash'}, 0, 0, ${values.total ?? 0}, UTC_TIMESTAMP(3), '2026-11-28',
+                'مطعم', 'Restaurant', '', '', '', '', '', '', 'SA')
       `.execute(t.kysely);
     const idOf = async (table: 'products' | 'invoices', column: 'sku' | 'invoice_number', value: string) =>
       (await sql<{ id: number }>`SELECT id FROM ${sql.table(table)} WHERE ${sql.ref(column)} = ${value}`.execute(t.kysely)).rows[0].id;
@@ -255,26 +284,49 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       await expect(sql`DELETE FROM products WHERE id = ${productId}`.execute(t.kysely)).rejects.toThrow(/fk_stock_movements_product/);
     });
 
-    it('deleting a user removes its sessions and clears "voided by" on its vouchers', async () => {
+    const tempUser = async (email: string) => {
       await sql`
         INSERT INTO users (full_name, email, password_hash, role, role_id, created_at)
-        SELECT 'Temp', 'temp@schema.test', 'x', 'cashier', id, UTC_TIMESTAMP(3) FROM roles WHERE slug = 'cashier'
+        SELECT 'Temp', ${email}, 'x', 'cashier', id, UTC_TIMESTAMP(3) FROM roles WHERE slug = 'cashier'
       `.execute(t.kysely);
-      const { rows } = await sql<{ id: number }>`SELECT id FROM users WHERE email = 'temp@schema.test'`.execute(t.kysely);
-      const userId = rows[0].id;
+      return (await sql<{ id: number }>`SELECT id FROM users WHERE email = ${email}`.execute(t.kysely)).rows[0].id;
+    };
+
+    it('deleting a user with no records removes its sessions', async () => {
+      const userId = await tempUser('temp@schema.test');
       await sql`
         INSERT INTO user_sessions (user_id, token_hash, expires_at, created_at)
         VALUES (${userId}, REPEAT('a', 64), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
       `.execute(t.kysely);
-      await sql`
-        INSERT INTO vouchers (voucher_number, voucher_type, party_name, amount, voucher_date, created_at, status, void_reason, voided_at, voided_by)
-        VALUES ('RCV-TEST-1', 'receipt', 'x', 10, '2026-11-28', UTC_TIMESTAMP(3), 'void', 'test', UTC_TIMESTAMP(3), ${userId})
-      `.execute(t.kysely);
-
       await sql`DELETE FROM users WHERE id = ${userId}`.execute(t.kysely);
       const sessions = (await sql<{ n: number }>`SELECT COUNT(*) AS n FROM user_sessions WHERE user_id = ${userId}`.execute(t.kysely)).rows[0].n;
-      const voucher = (await sql<{ by: number | null; status: string }>`SELECT voided_by AS \`by\`, status FROM vouchers WHERE voucher_number = 'RCV-TEST-1'`.execute(t.kysely)).rows[0];
-      expect({ sessions: Number(sessions), voucher }).toEqual({ sessions: 0, voucher: { by: null, status: 'void' } });
+      expect(Number(sessions)).toBe(0);
+    });
+
+    it('never deletes a user who voided a document or has a row in the audit log (R3.4)', async () => {
+      const voider = await tempUser('voider@schema.test');
+      await sql`
+        INSERT INTO vouchers (voucher_number, voucher_type, party_name, amount, voucher_date, created_at, status, void_reason, voided_at, voided_by)
+        VALUES ('RCV-TEST-1', 'receipt', 'x', 10, '2026-11-28', UTC_TIMESTAMP(3), 'void', 'test', UTC_TIMESTAMP(3), ${voider})
+      `.execute(t.kysely);
+      await expect(sql`DELETE FROM users WHERE id = ${voider}`.execute(t.kysely)).rejects.toThrow(/fk_vouchers_voided_by/);
+
+      const logged = await tempUser('logged@schema.test');
+      await sql`
+        INSERT INTO audit_logs (created_at, user_id, action, entity_type, details)
+        VALUES (UTC_TIMESTAMP(3), ${logged}, 'settings.update', 'settings', '{}')
+      `.execute(t.kysely);
+      await expect(sql`DELETE FROM users WHERE id = ${logged}`.execute(t.kysely)).rejects.toThrow(/fk_audit_logs_user/);
+    });
+
+    it('keeps only JSON in the audit details', async () => {
+      const userId = await tempUser('json@schema.test');
+      await expect(
+        sql`
+          INSERT INTO audit_logs (created_at, user_id, action, entity_type, details)
+          VALUES (UTC_TIMESTAMP(3), ${userId}, 'settings.update', 'settings', 'not json')
+        `.execute(t.kysely)
+      ).rejects.toThrow(/chk_audit_logs_details/);
     });
   });
 });
@@ -301,5 +353,50 @@ describe.skipIf(!server)('schema migrations undo and redo (R3.2)', () => {
 
     expect(await migrateToLatest(t.kysely)).toEqual(Object.keys(MIGRATIONS));
     expect(await snapshot(t.kysely)).toEqual(first);
+  });
+});
+
+describe.skipIf(!server)('R3.4 migrations on a database that already has data (as production does)', () => {
+  let t: TestDatabase<Record<string, never>>;
+  const BEFORE_R34 = Object.fromEntries(Object.entries(MIGRATIONS).filter(([name]) => name < '003'));
+
+  beforeAll(async () => {
+    if (!server) throw new Error('no database server');
+    t = await createTestDatabase(server);
+  });
+  afterAll(async () => {
+    await t?.drop();
+  });
+
+  it('gives existing invoices the restaurant of today, leaves their creator empty, and can run again', async () => {
+    expect(await migrateToLatest(t.kysely, { migrations: BEFORE_R34 })).toEqual(['001-schema-v1', '002-default-data']);
+    await sql`UPDATE organization_settings SET name_ar = 'مطعم قبل الترحيل', vat_number = '300000000000003' WHERE id = 1`.execute(t.kysely);
+    await sql`
+      INSERT INTO invoices (uuid, invoice_number, payment_method, subtotal, vat_total, grand_total, created_at, business_date)
+      VALUES (UUID(), 'INV-OLD-1', 'cash', 10, 1.5, 11.5, UTC_TIMESTAMP(3), '2026-11-28')
+    `.execute(t.kysely);
+    await sql`
+      INSERT INTO vouchers (voucher_number, voucher_type, party_name, amount, voucher_date, created_at)
+      VALUES ('PAY-OLD-1', 'payment', 'x', 5, '2026-11-28', UTC_TIMESTAMP(3))
+    `.execute(t.kysely);
+
+    expect(await migrateToLatest(t.kysely)).toEqual(['003-audit-trail', '004-seller-snapshot']);
+    const invoice = (
+      await sql<{ seller_name_ar: string; seller_vat_number: string; seller_country_code: string; created_by: number | null }>`
+        SELECT seller_name_ar, seller_vat_number, seller_country_code, created_by FROM invoices WHERE invoice_number = 'INV-OLD-1'
+      `.execute(t.kysely)
+    ).rows[0];
+    expect(invoice).toEqual({ seller_name_ar: 'مطعم قبل الترحيل', seller_vat_number: '300000000000003', seller_country_code: 'SA', created_by: null });
+    const voucher = (await sql<{ created_by: number | null }>`SELECT created_by FROM vouchers WHERE voucher_number = 'PAY-OLD-1'`.execute(t.kysely)).rows[0];
+    expect(voucher.created_by).toBeNull();
+
+    // A start that stopped half-way runs the migrations again from the top: nothing changes.
+    const { up: up003 } = MIGRATIONS['003-audit-trail'];
+    const { up: up004 } = MIGRATIONS['004-seller-snapshot'];
+    await up003(t.kysely);
+    await sql`UPDATE organization_settings SET name_ar = 'اسم أحدث' WHERE id = 1`.execute(t.kysely);
+    await up004(t.kysely);
+    const again = (await sql<{ name: string }>`SELECT seller_name_ar AS name FROM invoices WHERE invoice_number = 'INV-OLD-1'`.execute(t.kysely)).rows[0];
+    expect(again.name).toBe('مطعم قبل الترحيل');
   });
 });

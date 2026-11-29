@@ -17,6 +17,12 @@ export function isDuplicateKey(err: unknown, key?: string): boolean {
   return key === undefined || (typeof e.sqlMessage === 'string' && e.sqlMessage.includes(key));
 }
 
+/** A foreign key refused to delete a row that other rows still point at. */
+export const isRowReferenced = (err: unknown): boolean => {
+  const e = asDriverError(err);
+  return e.code === 'ER_ROW_IS_REFERENCED_2' || e.errno === 1451;
+};
+
 /** InnoDB chose this transaction as a deadlock victim and rolled it back. */
 export const isDeadlock = (err: unknown): boolean => {
   const e = asDriverError(err);

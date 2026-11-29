@@ -22,6 +22,9 @@ export interface AuthRouterContext {
 
 type Body = Record<string, unknown>;
 
+/** The request id for the setup's audit row (R3.4). */
+const requestIdOf = (res: Response): string => (typeof res.locals.requestId === 'string' ? res.locals.requestId : '');
+
 function withCookies(req: Request, res: Response, signedIn: service.SignedIn): service.SignedIn {
   setSessionCookies(req, res, signedIn.token, service.SESSION_IDLE_MS);
   return signedIn;
@@ -35,7 +38,7 @@ export function createAuthRouter({ config, limiters }: AuthRouterContext): Route
   });
 
   router.post('/api/auth/register', limiters.setup, async (req, res) => {
-    res.status(201).json(withCookies(req, res, await service.setupFirstAdmin(req.body as Body, config.setupToken)));
+    res.status(201).json(withCookies(req, res, await service.setupFirstAdmin(req.body as Body, config.setupToken, requestIdOf(res))));
   });
 
   router.post('/api/auth/login', limiters.login, async (req, res) => {
@@ -60,7 +63,7 @@ export function createAuthRouter({ config, limiters }: AuthRouterContext): Route
   });
 
   router.post('/api/v1/auth/setup', limiters.setup, async (req, res) => {
-    sendData(res, withCookies(req, res, await service.setupFirstAdmin(req.body as Body, config.setupToken)), 201);
+    sendData(res, withCookies(req, res, await service.setupFirstAdmin(req.body as Body, config.setupToken, requestIdOf(res))), 201);
   });
 
   router.post('/api/v1/auth/login', limiters.login, async (req, res) => {

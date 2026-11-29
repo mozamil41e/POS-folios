@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
 import {
   ADMIN,
   bearer,
@@ -224,7 +225,7 @@ describe('the last user administrator', () => {
       updateUser(
         id,
         { full_name: 'Demoted', email, phone: '', password: 'demoted-pass-1', role_id: cashierRoleId, is_active: true },
-        actor
+        { user: actor, requestId: 'test-demote' }
       ).then(
         () => 'ok',
         (err: { code?: string }) => err.code
@@ -279,8 +280,8 @@ describe('roles', () => {
   it('keeps the administrator role at every permission', async () => {
     const res = await asAdmin.put(`/api/roles/${adminRoleId}`, { permissions: [] });
     expect(res.status).toBe(200);
-    expect(res.body.role.permissions).toHaveLength(15);
-    expect(res.body.currentUser.permissions).toHaveLength(15);
+    expect(res.body.role.permissions).toHaveLength(ALL_PERMISSION_KEYS.length);
+    expect(res.body.currentUser.permissions).toHaveLength(ALL_PERMISSION_KEYS.length);
   });
 
   it('keeps permissions that are not sent, and replaces them when sent', async () => {
