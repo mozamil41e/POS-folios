@@ -566,7 +566,16 @@ export function PosTerminalView({
                     ? 'تكبير شاشة البيع وإخفاء كافة القوائم'
                     : 'Sell-only fullscreen mode'
                 }
-                className={`inline-flex items-center justify-center gap-2 h-12 px-4 text-sm font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+                aria-label={
+                  isFullscreen
+                    ? isAr
+                      ? 'إظهار القوائم'
+                      : 'Exit Fullscreen'
+                    : isAr
+                    ? 'شاشة البيع فقط'
+                    : 'Sell Fullscreen'
+                }
+                className={`inline-flex items-center justify-center gap-2 h-12 min-w-12 px-3 2xl:px-4 text-sm font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
                   isFullscreen
                     ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white hover:opacity-90'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300 dark:hover:border-emerald-800'
@@ -579,8 +588,12 @@ export function PosTerminalView({
                   </>
                 ) : (
                   <>
-                    <Maximize2 className="w-5 h-5 shrink-0" />
-                    <span>{isAr ? 'شاشة البيع فقط' : 'Sell Fullscreen'}</span>
+                    <Maximize2 className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    {/* Icon only beside the side navigation on the till, so the
+                        barcode field keeps its width (owner, 2026-11-29); the
+                        name stays in the tooltip and for screen readers. The
+                        way back ("إظهار القوائم") always shows its text. */}
+                    <span className="hidden 2xl:inline">{isAr ? 'شاشة البيع فقط' : 'Sell Fullscreen'}</span>
                   </>
                 )}
               </button>
@@ -864,8 +877,10 @@ export function PosTerminalView({
           {/* Cart Line Items */}
           <div className="flex-1 min-h-32 max-h-80 lg:max-h-none overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-800">
             {cart.length === 0 ? (
-              <div className="py-10 text-center space-y-2">
-                <ShoppingBag className="w-10 h-10 mx-auto text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              // Small enough for the lines area's minimum height even with the
+              // large font setting, so the empty cart shows no scrollbar.
+              <div className="min-h-full flex flex-col items-center justify-center gap-1.5 py-3 text-center">
+                <ShoppingBag className="w-8 h-8 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <div className="text-base font-semibold text-slate-600 dark:text-slate-300">
                   {t.emptyCartTitle}
                 </div>

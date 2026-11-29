@@ -904,10 +904,12 @@ function PosWorkspace({
           active={section}
           onSelect={setSection}
           userName={authUser.full_name}
-          userTitle={`${authUser.full_name} · ${
-            isAr ? authUser.role_name_ar : authUser.role_name_en
-          } · ${authUser.permissions.length}`}
+          userDetail={`${isAr ? authUser.role_name_ar : authUser.role_name_en} · ${
+            authUser.permissions.length
+          }`}
+          accountLabel={t.account}
           userOpensSettings={hasPermission(authUser, 'users.manage')}
+          usersLabel={t.usersAndPermissions}
           onUserClick={() => {
             if (hasPermission(authUser, 'users.manage')) {
               setRequestedSubTab('users');

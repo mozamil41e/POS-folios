@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ChartColumn,
+  CircleUser,
   Globe,
   LogOut,
   Moon,
@@ -9,7 +10,7 @@ import {
   ShoppingCart,
   Sun,
   Truck,
-  User,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -31,10 +32,12 @@ export interface AppNavRailProps {
   active: NavSection;
   onSelect: (section: NavSection) => void;
   userName: string;
-  /** Shown on long press / hover: name, role and permission count, as the old toolbar showed them. */
-  userTitle: string;
-  /** Whether tapping the user opens the users screen (needs users.manage). */
+  /** Role and permission count, as the old toolbar showed them. */
+  userDetail: string;
+  accountLabel: string;
+  /** Whether the account menu offers the users screen (needs users.manage). */
   userOpensSettings: boolean;
+  usersLabel: string;
   onUserClick: () => void;
   darkMode: boolean;
   themeLabel: string;
@@ -55,6 +58,11 @@ const ITEM_IDLE =
  * a column of large icon buttons on the start side of the screen, replacing
  * the old top bar, so the till keeps its full height for products and cart.
  * Narrow screens get the same buttons as a row across the top.
+ *
+ * The user, theme, language and sign-out sit in one account menu at the
+ * bottom (owner, 2026-11-29): four separate buttons did not fit the till's
+ * height with the large font setting, and sign-out is now two taps away
+ * from a stray touch.
  */
 export function AppNavRail({
   brand,
@@ -63,8 +71,10 @@ export function AppNavRail({
   active,
   onSelect,
   userName,
-  userTitle,
+  userDetail,
+  accountLabel,
   userOpensSettings,
+  usersLabel,
   onUserClick,
   darkMode,
   themeLabel,
@@ -74,6 +84,34 @@ export function AppNavRail({
   logoutLabel,
   onLogout,
 }: AppNavRailProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  // A tap anywhere else, or Escape, closes the menu.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || !accountRef.current?.contains(e.target)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const choose = (action: () => void) => () => {
+    setMenuOpen(false);
+    action();
+  };
+
   return (
     <aside className="sticky top-0 z-30 flex items-stretch gap-1 overflow-x-auto bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 p-2 md:fixed md:inset-y-0 md:start-0 md:w-22 md:flex-col md:gap-1.5 md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:border-b-0 md:border-e">
       <a
@@ -108,69 +146,94 @@ export function AppNavRail({
         })}
       </nav>
 
-      <div className="flex gap-1 md:mt-auto md:flex-col md:gap-0.5 md:pt-1.5 md:border-t md:border-slate-200 md:dark:border-slate-800">
-        <RailControl
-          title={userTitle}
-          onClick={onUserClick}
-          className={userOpensSettings ? ITEM_IDLE : 'text-slate-600 dark:text-slate-300 cursor-default'}
-          icon={<User className="w-5 h-5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />}
+      <div
+        ref={accountRef}
+        className="flex shrink-0 md:mt-auto md:pt-1.5 md:border-t md:border-slate-200 md:dark:border-slate-800"
+      >
+        <button
+          type="button"
+          aria-expanded={menuOpen}
+          aria-controls={menuId}
+          title={`${userName} · ${userDetail}`}
+          onClick={() => setMenuOpen((open) => !open)}
+          className={`${ITEM_BASE} min-h-15 py-1.5 text-[11px] font-semibold ${
+            menuOpen ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white' : ITEM_IDLE
+          }`}
         >
-          <span className="block max-w-full truncate font-semibold">{userName}</span>
-        </RailControl>
-        <RailControl
-          onClick={onToggleDarkMode}
-          className={ITEM_IDLE}
-          icon={
-            darkMode ? (
-              <Sun className="w-5 h-5 shrink-0" aria-hidden="true" />
-            ) : (
-              <Moon className="w-5 h-5 shrink-0" aria-hidden="true" />
-            )
-          }
-        >
-          {themeLabel}
-        </RailControl>
-        <RailControl
-          onClick={onToggleLang}
-          className={ITEM_IDLE}
-          icon={<Globe className="w-5 h-5 shrink-0" aria-hidden="true" />}
-        >
-          {langLabel}
-        </RailControl>
-        <RailControl
-          onClick={onLogout}
-          className="text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 active:bg-red-100 dark:active:bg-red-950/60"
-          icon={<LogOut className="w-5 h-5 shrink-0" aria-hidden="true" />}
-        >
-          {logoutLabel}
-        </RailControl>
+          <CircleUser className="w-6 h-6 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+          <span className="block w-full min-w-0 truncate">{userName}</span>
+        </button>
+
+        {/* Fixed, so the rail's own scrolling never clips it: beside the rail
+            on wide screens, under the top row on narrow ones. */}
+        {menuOpen && (
+          <div
+            id={menuId}
+            role="group"
+            aria-label={accountLabel}
+            className="fixed z-40 top-20 end-2 w-64 md:top-auto md:end-auto md:bottom-2 md:start-24 p-2 space-y-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-lg"
+          >
+            <div className="px-3 pt-1 pb-2 mb-1 border-b border-slate-200 dark:border-slate-800">
+              <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">{userName}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{userDetail}</div>
+            </div>
+            {userOpensSettings && (
+              <MenuItem icon={<Users className="w-5 h-5 shrink-0" aria-hidden="true" />} onClick={choose(onUserClick)}>
+                {usersLabel}
+              </MenuItem>
+            )}
+            <MenuItem
+              icon={
+                darkMode ? (
+                  <Sun className="w-5 h-5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-5 h-5 shrink-0" aria-hidden="true" />
+                )
+              }
+              onClick={choose(onToggleDarkMode)}
+            >
+              {themeLabel}
+            </MenuItem>
+            <MenuItem icon={<Globe className="w-5 h-5 shrink-0" aria-hidden="true" />} onClick={choose(onToggleLang)}>
+              {langLabel}
+            </MenuItem>
+            <MenuItem
+              danger
+              icon={<LogOut className="w-5 h-5 shrink-0" aria-hidden="true" />}
+              onClick={choose(onLogout)}
+            >
+              {logoutLabel}
+            </MenuItem>
+          </div>
+        )}
       </div>
     </aside>
   );
 }
 
-function RailControl({
-  title,
-  onClick,
-  className,
+function MenuItem({
   icon,
+  onClick,
+  danger = false,
   children,
 }: {
-  title?: string;
-  onClick: () => void;
-  className: string;
   icon: ReactNode;
+  onClick: () => void;
+  danger?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      title={title}
       onClick={onClick}
-      className={`${ITEM_BASE} min-h-12 py-1 text-[11px] font-medium ${className}`}
+      className={`w-full flex items-center gap-3 min-h-12 px-3 rounded-xl text-sm font-medium text-start transition-colors ${
+        danger
+          ? 'text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 active:bg-red-100 dark:active:bg-red-950/60'
+          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700'
+      }`}
     >
       {icon}
-      <span className="block w-full min-w-0">{children}</span>
+      <span className="min-w-0 truncate">{children}</span>
     </button>
   );
 }

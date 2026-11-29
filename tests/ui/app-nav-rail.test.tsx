@@ -19,8 +19,10 @@ function renderRail(overrides: Partial<AppNavRailProps> = {}) {
     active: 'sales',
     onSelect: vi.fn<(section: NavSection) => void>(),
     userName: 'Sara',
-    userTitle: 'Sara · Cashier · 4',
+    userDetail: 'Cashier · 4',
+    accountLabel: 'Account',
     userOpensSettings: false,
+    usersLabel: 'Users & Permissions',
     onUserClick: vi.fn<() => void>(),
     darkMode: false,
     themeLabel: 'Dark Mode',
@@ -34,6 +36,12 @@ function renderRail(overrides: Partial<AppNavRailProps> = {}) {
   render(<AppNavRail {...props} />);
   return props;
 }
+
+const openAccountMenu = () => {
+  const toggle = screen.getByRole('button', { name: 'Sara' });
+  fireEvent.click(toggle);
+  return { toggle, menu: screen.getByRole('group', { name: 'Account' }) };
+};
 
 describe('side navigation', () => {
   it('shows only the sections it is given and marks the open one', () => {
@@ -55,23 +63,76 @@ describe('side navigation', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Mizan POS' }));
     expect(props.onSelect).toHaveBeenLastCalledWith('pos');
   });
+});
 
-  it('keeps the theme, language, sign-out and user controls of the old top bar', () => {
+describe('account menu', () => {
+  it('keeps sign-out, theme and language behind the user button until it is tapped', () => {
+    renderRail();
+    const toggle = screen.getByRole('button', { name: 'Sara' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('title')).toBe('Sara · Cashier · 4');
+    expect(screen.queryByRole('button', { name: 'Logout' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dark Mode' })).toBeNull();
+
+    const { menu } = openAccountMenu();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(within(menu).getByText('Cashier · 4')).toBeTruthy();
+    expect(within(menu).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Dark Mode',
+      'العربية',
+      'Logout',
+    ]);
+  });
+
+  it('runs the chosen action and closes', () => {
     const props = renderRail();
-    fireEvent.click(screen.getByRole('button', { name: 'Dark Mode' }));
+    fireEvent.click(within(openAccountMenu().menu).getByRole('button', { name: 'Dark Mode' }));
     expect(props.onToggleDarkMode).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'العربية' }));
+    expect(screen.queryByRole('group', { name: 'Account' })).toBeNull();
+
+    fireEvent.click(within(openAccountMenu().menu).getByRole('button', { name: 'العربية' }));
     expect(props.onToggleLang).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
+
+    fireEvent.click(within(openAccountMenu().menu).getByRole('button', { name: 'Logout' }));
     expect(props.onLogout).toHaveBeenCalledTimes(1);
-    const user = screen.getByRole('button', { name: /Sara/ });
-    expect(user.getAttribute('title')).toBe('Sara · Cashier · 4');
-    fireEvent.click(user);
+    expect(screen.queryByRole('group', { name: 'Account' })).toBeNull();
+  });
+
+  it('offers the users screen only to someone who may manage users', () => {
+    renderRail();
+    expect(within(openAccountMenu().menu).queryByRole('button', { name: 'Users & Permissions' })).toBeNull();
+  });
+
+  it('opens the users screen for an administrator', () => {
+    const props = renderRail({ userOpensSettings: true });
+    fireEvent.click(within(openAccountMenu().menu).getByRole('button', { name: 'Users & Permissions' }));
     expect(props.onUserClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on a tap outside it, on Escape, and on a second tap of the user button', () => {
+    renderRail();
+    openAccountMenu();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Sales' }));
+    expect(screen.queryByRole('group', { name: 'Account' })).toBeNull();
+
+    openAccountMenu();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Account' })).toBeNull();
+
+    const { toggle } = openAccountMenu();
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('group', { name: 'Account' })).toBeNull();
+  });
+
+  it('stays open while tapping inside it', () => {
+    renderRail();
+    const { menu } = openAccountMenu();
+    fireEvent.pointerDown(within(menu).getByText('Cashier · 4'));
+    expect(screen.getByRole('group', { name: 'Account' })).toBeTruthy();
   });
 
   it('offers the light theme while the dark one is on', () => {
     renderRail({ darkMode: true, themeLabel: 'Light Mode' });
-    expect(screen.getByRole('button', { name: 'Light Mode' })).toBeTruthy();
+    expect(within(openAccountMenu().menu).getByRole('button', { name: 'Light Mode' })).toBeTruthy();
   });
 });
