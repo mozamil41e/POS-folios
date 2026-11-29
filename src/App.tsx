@@ -69,8 +69,38 @@ function AppShell() {
   const queryClient = useQueryClient();
   const [lang, setLang] = useState<Language>('ar');
   const [darkMode, setDarkMode] = useState(readStoredDarkMode);
-  const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const publicMatch =
+    typeof window !== 'undefined'
+      ? window.location.pathname.match(/^\/i\/([a-zA-Z0-9-]+)\/?$/)
+      : null;
+  const isPublicPage = publicMatch !== null;
+  // Asking the server who is signed in, before showing the sign-in screen.
+  const [checkingSession, setCheckingSession] = useState(!isPublicPage);
+
+  /**
+   * The session is the httpOnly cookie (R4.3): a reload, or Chrome closed and
+   * opened again on the till, keeps the cashier signed in (12 hours after the
+   * last use, 7 days at most). No session: the sign-in screen.
+   */
+  useEffect(() => {
+    if (isPublicPage) return;
+    let active = true;
+    createApiClient({ onUnauthorized: () => undefined })
+      .request<{ user?: AuthUser }>('/api/auth/me')
+      .then((body) => {
+        if (active && body?.user) setAuthUser(body.user);
+      })
+      .catch(() => {
+        // No session, or no server: the sign-in screen says what follows.
+      })
+      .finally(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isPublicPage]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -86,24 +116,27 @@ function AppShell() {
     storeDarkMode(darkMode);
   }, [darkMode]);
 
-  const publicMatch =
-    typeof window !== 'undefined'
-      ? window.location.pathname.match(/^\/i\/([a-zA-Z0-9-]+)\/?$/)
-      : null;
-
   if (publicMatch) {
     return <PublicInvoicePage uuid={publicMatch[1]} />;
   }
 
-  if (!authToken || !authUser) {
+  if (checkingSession) {
+    return (
+      <div role="status" className="min-h-full flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
+        {lang === 'ar' ? 'جاري التحميل...' : 'Loading...'}
+      </div>
+    );
+  }
+
+  if (!authUser) {
     return (
       <AuthView
         lang={lang}
         darkMode={darkMode}
         onToggleLang={() => setLang((prev) => (prev === 'ar' ? 'en' : 'ar'))}
         onToggleDarkMode={() => setDarkMode((prev) => !prev)}
-        onAuthSuccess={(token, user) => {
-          setAuthToken(token);
+        // The token in the answer is for API clients; the browser keeps the cookie (R4.3).
+        onAuthSuccess={(_token, user) => {
           setAuthUser(user);
         }}
       />
@@ -114,7 +147,6 @@ function AppShell() {
     <PosWorkspace
       lang={lang}
       darkMode={darkMode}
-      authToken={authToken}
       authUser={authUser}
       onToggleLang={() => setLang((prev) => (prev === 'ar' ? 'en' : 'ar'))}
       onToggleDarkMode={() => setDarkMode((prev) => !prev)}
@@ -122,7 +154,6 @@ function AppShell() {
         setAuthUser(nextUser);
       }}
       onSessionExpired={() => {
-        setAuthToken(null);
         setAuthUser(null);
         // Nothing of this session stays in memory for the next one.
         queryClient.clear();
@@ -134,7 +165,6 @@ function AppShell() {
 interface PosWorkspaceProps {
   lang: Language;
   darkMode: boolean;
-  authToken: string;
   authUser: AuthUser;
   onToggleLang: () => void;
   onToggleDarkMode: () => void;
@@ -145,7 +175,6 @@ interface PosWorkspaceProps {
 function PosWorkspace({
   lang,
   darkMode,
-  authToken,
   authUser,
   onToggleLang,
   onToggleDarkMode,
@@ -255,10 +284,8 @@ function PosWorkspace({
   }, []);
 
   // R4.1: every request goes through one client; a 401 ends the session.
-  const client = useMemo(
-    () => createApiClient({ token: () => authToken, onUnauthorized: onSessionExpired }),
-    [authToken, onSessionExpired]
-  );
+  // R4.3: the session is the cookie; writes carry the CSRF token.
+  const client = useMemo(() => createApiClient({ onUnauthorized: onSessionExpired }), [onSessionExpired]);
   const queryClient = useQueryClient();
 
   /**

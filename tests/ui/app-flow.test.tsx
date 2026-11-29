@@ -7,9 +7,11 @@ import { admin, CATEGORIES, INVOICE, PRODUCT, SETTINGS } from './fixtures.ts';
 
 // R4.1 safety net: the whole app against a fake server, written against the
 // app as it was before the data layer moved to the API client and TanStack
-// Query. It must pass unchanged after the move: sign-in, the workspace load,
+// Query, and passing unchanged after the move: sign-in, the workspace load,
 // a sale that updates stock and lists, a sale that fails and keeps the cart,
 // saving settings, and a session that ends.
+// R4.3: the session is the cookie. The first test now checks that no token
+// is sent; the last three are new (reload, CSRF on writes, sign-out).
 
 type Handler = (body: unknown) => { status: number; body?: unknown };
 
@@ -35,6 +37,8 @@ beforeEach(() => {
     movements: [],
   };
   routes = {
+    // No session cookie yet: the sign-in screen.
+    'GET /api/auth/me': () => ({ status: 401, body: { error: 'Authentication required.' } }),
     'GET /api/auth/status': () => ({ status: 200, body: { hasUsers: true, setupTokenRequired: false } }),
     'POST /api/auth/login': () => ({ status: 200, body: { token: 'token-1', user: admin() } }),
     'GET /api/bootstrap': () => ({ status: 200, body: workspace }),
@@ -53,6 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  document.cookie = 'mizan_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 });
 
 async function signIn() {
@@ -67,11 +72,12 @@ async function signIn() {
 const cartCount = () => within(screen.getByRole('heading', { name: 'فاتورة البيع الحالية' }).parentElement as HTMLElement).getByText(/^\d+$/).textContent;
 
 describe('the app end to end (R4.1 safety net)', () => {
-  it('signs in and loads the workspace with the session token', async () => {
+  it('signs in and loads the workspace on the session cookie, never sending the token (R4.3)', async () => {
     await signIn();
     expect(calls).toContain('GET /api/bootstrap');
     const bootstrap = vi.mocked(window.fetch).mock.calls.find(([input]) => String(input).includes('/api/bootstrap'));
-    expect(new Headers(bootstrap?.[1]?.headers).get('Authorization')).toBe('Bearer token-1');
+    expect(new Headers(bootstrap?.[1]?.headers).has('Authorization')).toBe(false);
+    expect(bootstrap?.[1]?.credentials).toBe('same-origin');
   });
 
   it('sells: the receipt opens, the stock and the lists follow the server, the cart empties', async () => {
@@ -136,6 +142,36 @@ describe('the app end to end (R4.1 safety net)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
     await waitFor(() => expect(calls).toContain('GET /api/bootstrap'));
     expect(await screen.findByRole('button', { name: 'تسجيل الدخول' })).toBeTruthy();
+  });
+
+  it('stays signed in after a reload: the cookie session opens the till directly (R4.3)', async () => {
+    routes['GET /api/auth/me'] = () => ({ status: 200, body: { user: admin() } });
+    render(<App />);
+    expect(await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) })).toBeTruthy();
+    expect(calls).not.toContain('POST /api/auth/login');
+  });
+
+  it('sends the CSRF token from its cookie with a sale (R4.3)', async () => {
+    document.cookie = 'mizan_csrf=csrf-abc';
+    routes['GET /api/auth/me'] = () => ({ status: 200, body: { user: admin() } });
+    routes['POST /api/invoices'] = () => ({ status: 201, body: { invoice: INVOICE, products: [PRODUCT], invoices: [INVOICE], movements: [] } });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) }));
+    fireEvent.click(screen.getByRole('button', { name: 'إتمام الدفع وطباعة الفاتورة' }));
+    await waitFor(() => expect(calls).toContain('POST /api/invoices'));
+    const sale = vi.mocked(window.fetch).mock.calls.find(([input]) => String(input).endsWith('/api/invoices'));
+    expect(new Headers(sale?.[1]?.headers).get('X-CSRF-Token')).toBe('csrf-abc');
+  });
+
+  it('signs out through the server, which clears the cookie, and shows the sign-in screen (R4.3)', async () => {
+    routes['GET /api/auth/me'] = () => ({ status: 200, body: { user: admin() } });
+    routes['POST /api/auth/logout'] = () => ({ status: 200, body: { ok: true } });
+    render(<App />);
+    await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
+    fireEvent.click(screen.getByRole('button', { name: admin().full_name }));
+    fireEvent.click(screen.getByRole('button', { name: 'خروج' }));
+    expect(await screen.findByRole('button', { name: 'تسجيل الدخول' })).toBeTruthy();
+    expect(calls).toContain('POST /api/auth/logout');
   });
 
   it('shows the products the server sends after a reload of the workspace', async () => {

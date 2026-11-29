@@ -1,30 +1,50 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient, errorBodyOf, errorMessage, jsonRequest, NETWORK_ERROR } from '../../src/api/client.ts';
+import { ApiError, createApiClient, csrfToken, errorBodyOf, errorMessage, jsonRequest, NETWORK_ERROR } from '../../src/api/client.ts';
 
 // R4.1: the one client every screen request goes through.
 
 const answer = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-function clientWith(response: Response | Error, token: string | null = 'tok') {
+function clientWith(response: Response | Error) {
   const fetchMock = vi.fn<typeof fetch>(async () => {
     if (response instanceof Error) throw response;
     return response;
   });
   const onUnauthorized = vi.fn<() => void>();
-  const client = createApiClient({ token: () => token, onUnauthorized, fetch: fetchMock });
+  const client = createApiClient({ onUnauthorized, fetch: fetchMock });
   return { client, fetchMock, onUnauthorized };
 }
 
 describe('the API client (R4.1)', () => {
-  it('sends the session as a Bearer token, and none without one', async () => {
-    const signedIn = clientWith(answer(200, { ok: true }));
-    await signedIn.client.request('/api/bootstrap');
-    expect(new Headers(signedIn.fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer tok');
+  it('lets the browser send the session cookie, same origin only, and never a token (R4.3)', async () => {
+    const { client, fetchMock } = clientWith(answer(200, { ok: true }));
+    await client.request('/api/bootstrap');
+    const init = fetchMock.mock.calls[0][1];
+    expect(init?.credentials).toBe('same-origin');
+    expect(new Headers(init?.headers).has('Authorization')).toBe(false);
+    // A read needs no CSRF token.
+    expect(new Headers(init?.headers).has('X-CSRF-Token')).toBe(false);
+  });
 
-    const anonymous = clientWith(answer(200, { ok: true }), null);
-    await anonymous.client.request('/api/auth/status');
-    expect(new Headers(anonymous.fetchMock.mock.calls[0][1]?.headers).has('Authorization')).toBe(false);
+  it('reads the CSRF token from the readable cookie, in production and in development', () => {
+    expect(csrfToken('a=1; __Host-mizan_csrf=prod%2Btoken; b=2')).toBe('prod+token');
+    expect(csrfToken('mizan_csrf=dev-token')).toBe('dev-token');
+    expect(csrfToken('other=1')).toBe('');
+  });
+
+  it('sends the CSRF token with every write', async () => {
+    document.cookie = 'mizan_csrf=csrf-1';
+    try {
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        const { client, fetchMock } = clientWith(answer(200, {}));
+        await client.request('/api/settings', { method });
+        expect({ method, csrf: new Headers(fetchMock.mock.calls[0][1]?.headers).get('X-CSRF-Token') }).toEqual({ method, csrf: 'csrf-1' });
+      }
+    } finally {
+      document.cookie = 'mizan_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    }
   });
 
   it('keeps the headers a request brings, such as the Idempotency-Key', async () => {

@@ -2,13 +2,17 @@ import type { Language } from '../../shared/types';
 import { describeApiError, type ApiErrorBody } from '../api-errors';
 
 /**
- * The one way the screens talk to the server (R4.1). It attaches the session,
- * sends and reads JSON, and turns every failure into an ApiError:
+ * The one way the screens talk to the server (R4.1). It sends and reads JSON
+ * and turns every failure into an ApiError:
  * - the server's refusal, in either shape: the current routes' { error, code,
  *   ...details } or API v1's { error: { code, message, details } };
  * - a network failure (status 0, code NETWORK).
- * A 401 also ends the session (onUnauthorized). Until R4.3 the session is the
- * Bearer token the sign-in returned; R4.3 moves it to the cookie.
+ * A 401 also ends the session (onUnauthorized).
+ *
+ * The session is the httpOnly cookie the sign-in sets (R4.3, server since
+ * R2.6): the browser sends it, page scripts cannot read it, and it outlives a
+ * reload. The UI never holds the token. Every write carries the CSRF token
+ * from the readable cookie, as the server requires for cookie sessions.
  */
 export class ApiError extends Error {
   readonly status: number;
@@ -29,6 +33,22 @@ export class ApiError extends Error {
 
 export const NETWORK_ERROR = 'NETWORK';
 
+/** The readable CSRF cookie: __Host- prefixed in production (Secure), plain in development. */
+const CSRF_COOKIES = ['__Host-mizan_csrf', 'mizan_csrf'];
+export const CSRF_HEADER = 'X-CSRF-Token';
+
+export function csrfToken(cookies: string = typeof document === 'undefined' ? '' : document.cookie): string {
+  for (const name of CSRF_COOKIES) {
+    for (const part of cookies.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq > 0 && part.slice(0, eq).trim() === name) return decodeURIComponent(part.slice(eq + 1).trim());
+    }
+  }
+  return '';
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const textOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
@@ -43,8 +63,6 @@ export function errorBodyOf(body: unknown): ApiErrorBody {
 }
 
 export interface ApiClientOptions {
-  /** The session token, or null when there is none (public calls). */
-  token: () => string | null;
   /** Called on a 401: the session is over. */
   onUnauthorized: () => void;
   fetch?: typeof fetch;
@@ -57,14 +75,16 @@ export interface ApiClient {
   data<T>(path: string, init?: RequestInit): Promise<T>;
 }
 
-export function createApiClient({ token, onUnauthorized, fetch: fetchImpl = (...args) => fetch(...args) }: ApiClientOptions): ApiClient {
+export function createApiClient({ onUnauthorized, fetch: fetchImpl = (...args) => fetch(...args) }: ApiClientOptions): ApiClient {
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
-    const session = token();
-    if (session) headers.set('Authorization', `Bearer ${session}`);
+    const method = (init.method ?? 'GET').toUpperCase();
+    const csrf = SAFE_METHODS.has(method) ? '' : csrfToken();
+    if (csrf) headers.set(CSRF_HEADER, csrf);
     let res: Response;
     try {
-      res = await fetchImpl(path, { ...init, headers });
+      // Same origin only: the session cookie goes with it, to no one else.
+      res = await fetchImpl(path, { ...init, headers, credentials: 'same-origin' });
     } catch {
       throw new ApiError(0, { code: NETWORK_ERROR });
     }
