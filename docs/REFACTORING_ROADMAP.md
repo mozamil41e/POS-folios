@@ -365,7 +365,7 @@ flowchart TD
 
 | المهمة | المحتوى | الحجم |
 |---|---|---|
-| R4.1 | `web/api/client.ts` + TanStack Query + hooks لكل ميزة | M |
+| R4.1 | `web/api/client.ts` + TanStack Query + hooks لكل ميزة — ✅ **منجز** (2026-11-30؛ فرع `r4/api-client`): `src/api/client.ts` طريق واحد لكل طلبات الشاشات (الجلسة، JSON، شكلا الخطأ في `ApiError`، 401 ينهي الجلسة، انقطاع الشبكة)، وبيانات `bootstrap` في ذاكرة TanStack Query لكل مستخدم مع بقاء دوال الحفظ الـ 28 وشكل بياناتها كما هي، وشاشة سجل التدقيق أول شاشة بـ `useQuery`؛ اختبار التطبيق كاملاً على خادم وهمي (`tests/ui/app-flow.test.tsx`) كُتب قبل التغيير ونجح بعده دون تعديل. **قرار المالك:** يبقى المجلد `src/` ولا يُنقل إلى `web/`. الترتيب المعتمد لـ R4: R4.1 ← R4.3 ← R4.2 ← R4.5 ← R4.4 ← R4.6 | M |
 | R4.2 | React Router + حراسة المسارات بالصلاحيات + تحميل كسول + المسار العام `/i/:uuid` | S |
 | R4.3 | الجلسة عبر cookie و`/auth/me` + إلغاء التوكن من الحالة + إيقاف وضع Bearer في الخادم | S |
 | R4.4 | `web/ui`: Modal (a11y)، ConfirmDialog، DataTable، KpiStrip، Tabs، SearchInput، FormField، MoneyInput، Toast | M |

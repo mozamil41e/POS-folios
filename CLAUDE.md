@@ -47,12 +47,12 @@ Never run destructive DB migrations, delete features, rewrite git history, force
 
 ## 3. Technology Stack
 
-Kysely (D3) and TanStack Query (D4) are **proposed** and still awaiting the owner's approval; see the decision list in REFACTORING_ROADMAP §13.
+Kysely (D3) is in use since R2.3; TanStack Query (D4) and React Router were approved by the owner on 2026-11-30 (R4), TanStack Query in use since R4.1. The code stays in `src/` (owner, 2026-11-30: no move to `web/`).
 
 | Layer | Current | Target (see ARCHITECTURE) |
 |---|---|---|
 | Language | TypeScript ^7 with `"strict": true` set explicitly (R1.11); 0 errors | Keep 0 errors |
-| Frontend | React 19, Vite 8, Tailwind 4, lucide-react, qrcode | + React Router, TanStack Query, shared UI kit, typed i18n |
+| Frontend | React 19, Vite 8, Tailwind 4, lucide-react, qrcode, TanStack Query 5 (R4.1) | + React Router, shared UI kit, typed i18n |
 | Backend | Express ^5 (R2.1): `server/src/app.ts` (`createApp`), `main.ts` (entry), every route in a module under `server/src/modules/*` (R2.4, the legacy router is gone) | + API v1 envelope (R2.5), cookie sessions (R2.6) |
 | Validation | Manual `String(b.x ?? '')` checks | zod schemas in `shared/schemas` |
 | Data access | Kysely 0.29 (`server/src/db/kysely.ts`) on a mysql2 pool (R3.3) in each module's `repository.ts`; table types in `server/src/db/schema.ts`; writes through `withTransaction()` (`server/src/db/transaction.ts`, one connection per transaction, deadlock victims retried). Schema by migrations (`server/src/db/migrations/`), start-up checks in `server/src/db/startup.ts` | — |
@@ -114,7 +114,8 @@ Do not assume that the target structure exists yet.
 - After the modules, `createApp()` keeps an `/api` gate (`requireAuth`): an unknown API path answers 401 without a session and 404 with one. The legacy router (`server/src/legacy/routes.ts`) was deleted at the end of R2.4.
 - The database (R3.3): `server/src/db/kysely.ts` opens the pool from the `DB_*` variables (refusing any database not named `mizan_test_*` under `NODE_ENV=test`); `startup.ts` (`prepareDatabase`) refuses to start on a schema with pending migrations and keeps the admin role's permission list complete; `timestamps.ts` keeps time stamps as the ISO strings the API always returned (converted only for the DATETIME columns it lists); `errors.ts` names the MySQL errors the code reacts to (duplicate key → 409 `CONFLICT`, lock timeout or deadlock → 503 `SERVER_BUSY`). Demo data: `server/src/db/seeds/demo.ts`, loaded only by `npm run seed:dev` and the tests (R1.7). `src/server/db.ts`, `sequences.ts` and `demo-data.ts` were deleted in R3.3.
 - ZATCA was removed in R1.4 (`zatca.ts`, the ZATCA screen, routes, permission and DB columns); the MySQL schema never had its columns.
-- `src/App.tsx` (1,221 lines): global `data` state loaded from `/api/bootstrap`, plus 25 copy-pasted fetch handlers, plus manual section switching (there is no router).
+- `src/App.tsx` (about 1,160 lines): the workspace (`/api/bootstrap`) is a TanStack Query query per user (R4.1); the save handlers call the server through `callApi` and put the lists each answer carries into that query (`setData`); manual section switching (there is no router yet).
+- `src/api/client.ts` (R4.1): every request of the screens goes through `createApiClient`: the session (Bearer until R4.3), JSON, both error shapes flattened into `ApiError` (`errorMessage` words it in the user's language), a 401 ends the session, a network failure is code `NETWORK`. Do not call `fetch` from screens. `tests/ui/app-flow.test.tsx` runs the whole app against a fake server (sign-in, load, sale, refused sale, settings, session end): keep it green through R4.
 - `src/components/*View.tsx`: god components. `ReportsCenterView` is 3,206 lines and computes 25 reports in the browser.
 - Shared between client and server (R2.2): `shared/` holds `types.ts`, `permissions.ts`, `validation.ts`, `money.ts` (`roundMoney`, `vatOf`, `lineAmounts`, `sumMoney`, `splitVatInclusive`) and `constants.ts`. Every stored or displayed total is computed with `roundMoney` (half away from zero, float-safe); `Number(x.toFixed(2))` is no longer used for amounts. The UI imports them without the `.ts` extension, the server with it.
 - Data flow:
@@ -356,7 +357,7 @@ These facts come from Hostinger's support pages. Design around them:
 Project lifecycle, in order, each with acceptance criteria and a phase report:
 **Understand → Audit → Stabilize → Refactor → Test → Deploy & Operate**. SaaS Transformation is a later, separate project. Don't skip a phase: no refactoring before stabilization, and no SaaS before the base architecture is sound.
 
-Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). R3.1, R3.2, R3.3 and R3.5 (MySQL / MariaDB, migrations at start-up) are deployed (2026-11-28) on Hostinger's MariaDB 12.3.3; R3.4 (audit trail, seller copy on invoices, delete rule for users) deployed 2026-11-30, so all of R3 is live; phase report: [docs/reports/R3-report.md](docs/reports/R3-report.md). The urgent UI task for the restaurant's SUNMI till is done and deployed (2026-11-28/29; see §8)**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
+Current position: **R0, R1 and R2 are done (every route is in a module; API v1 reads, writes and OpenAPI docs; cookie sessions + CSRF on the server). All of R2 is deployed (2026-11-28); phase report: [docs/reports/R2-report.md](docs/reports/R2-report.md). R3.1, R3.2, R3.3 and R3.5 (MySQL / MariaDB, migrations at start-up) are deployed (2026-11-28) on Hostinger's MariaDB 12.3.3; R3.4 (audit trail, seller copy on invoices, delete rule for users) deployed 2026-11-30, so all of R3 is live; phase report: [docs/reports/R3-report.md](docs/reports/R3-report.md). The urgent UI task for the restaurant's SUNMI till is done and deployed (2026-11-28/29; see §8); the restaurant logo and the cashier on the receipt deployed 2026-11-30. R4 (UI foundation) started: R4.1 (API client + TanStack Query) on branch `r4/api-client`, order R4.1 → R4.3 → R4.2 → R4.5 → R4.4 → R4.6 (owner, 2026-11-30)**. See [REFACTORING_ROADMAP](docs/REFACTORING_ROADMAP.md).
 
 ---
 

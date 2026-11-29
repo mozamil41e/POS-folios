@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AuthUser,
   BootstrapPayload,
@@ -18,7 +19,6 @@ import type {
   VoucherType,
 } from '../shared/types';
 import { translations } from './i18n';
-import { describeApiError, type ApiErrorBody } from './api-errors';
 import type { ImportReport } from '../shared/schemas/product-import';
 import { canViewCost, hasAnyPermission, hasPermission } from '../shared/permissions';
 import { AppNavRail, type NavSection } from './components/AppNavRail';
@@ -35,11 +35,9 @@ import {
 import { InvoiceReceiptModal } from './components/InvoiceReceiptModal';
 import { PublicInvoicePage } from './components/PublicInvoicePage';
 import { readStoredDarkMode, storeDarkMode } from './theme';
+import { ApiError, createApiClient, errorMessage, jsonRequest } from './api/client';
 
 type ActiveSection = NavSection;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const textOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
 interface ToastMessage {
   id: number;
@@ -47,7 +45,28 @@ interface ToastMessage {
   tone: 'success' | 'error';
 }
 
+/**
+ * Server data lives in TanStack Query's cache (R4.1). The till does not
+ * refetch behind the cashier's back: no retries, no refetch on window focus;
+ * the screens refresh by what each save answers, as before.
+ */
+function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 30_000 }, mutations: { retry: false } },
+  });
+}
+
 export default function App() {
+  const [queryClient] = useState(createQueryClient);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AppShell />
+    </QueryClientProvider>
+  );
+}
+
+function AppShell() {
+  const queryClient = useQueryClient();
   const [lang, setLang] = useState<Language>('ar');
   const [darkMode, setDarkMode] = useState(readStoredDarkMode);
   const [authToken, setAuthToken] = useState<string | null>(null);
@@ -105,6 +124,8 @@ export default function App() {
       onSessionExpired={() => {
         setAuthToken(null);
         setAuthUser(null);
+        // Nothing of this session stays in memory for the next one.
+        queryClient.clear();
       }}
     />
   );
@@ -135,9 +156,6 @@ function PosWorkspace({
   const [requestedSubTab, setRequestedSubTab] = useState<ReportsSettingsSubTab | undefined>(
     undefined
   );
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [autoPrintModal, setAutoPrintModal] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -236,17 +254,41 @@ function PosWorkspace({
     }, 3400);
   }, []);
 
-  const apiFetch = useCallback(
-    async (url: string, init: RequestInit = {}) => {
-      const headers = new Headers(init.headers);
-      headers.set('Authorization', `Bearer ${authToken}`);
-      const res = await fetch(url, { ...init, headers });
-      if (res.status === 401) {
-        onSessionExpired();
-      }
-      return res;
-    },
+  // R4.1: every request goes through one client; a 401 ends the session.
+  const client = useMemo(
+    () => createApiClient({ token: () => authToken, onUnauthorized: onSessionExpired }),
     [authToken, onSessionExpired]
+  );
+  const queryClient = useQueryClient();
+
+  /**
+   * The workspace (GET /api/bootstrap) in the query cache, per user (R4.1).
+   * Each save puts the lists the server answered into it with setData, so
+   * the screens see the same data, in the same shape, as before.
+   */
+  const workspaceKey = useMemo(() => ['workspace', authUser.id] as const, [authUser.id]);
+  const workspace = useQuery({
+    queryKey: workspaceKey,
+    queryFn: () => client.request<BootstrapPayload>('/api/bootstrap'),
+  });
+  const data = workspace.data ?? null;
+  const loading = workspace.isPending;
+  const error = workspace.isError ? errorMessage(workspace.error, lang, 'Failed to load workspace data.') : null;
+  const fetchBootstrap = () => void workspace.refetch();
+  const setData = useCallback(
+    (update: (prev: BootstrapPayload | null) => BootstrapPayload | null) => {
+      queryClient.setQueryData<BootstrapPayload>(workspaceKey, (prev) => update(prev ?? null) ?? prev);
+    },
+    [queryClient, workspaceKey]
+  );
+
+  /** A failure the user should hear about: everything but a 401, which already ended the session. */
+  const reportFailure = useCallback(
+    (err: unknown, fallback: string) => {
+      if (err instanceof ApiError && err.status === 401) return;
+      notify(errorMessage(err, lang, fallback), 'error');
+    },
+    [notify, lang]
   );
 
   /** One page of the audit log (R3.4, GET /api/v1/audit-logs); null after a failure, already reported. */
@@ -257,31 +299,22 @@ function PosWorkspace({
       if (query.to) params.set('to', query.to);
       if (query.userId) params.set('user_id', String(query.userId));
       if (query.action) params.set('action', query.action);
-      const failed = isAr ? 'تعذّر تحميل سجل التدقيق' : 'Could not load the audit log';
       try {
-        const res = await apiFetch(`/api/v1/audit-logs?${params.toString()}`);
-        const body = (await res.json().catch(() => ({}))) as {
-          data?: AuditLogEntry[];
-          meta?: { total?: number };
-          error?: { code?: string; message?: string; details?: Record<string, unknown> };
-        };
-        if (!res.ok || !body.data) {
-          const reason: ApiErrorBody = { error: body.error?.message, code: body.error?.code, ...body.error?.details };
-          notify(describeApiError(reason, lang) ?? failed, 'error');
-          return null;
-        }
+        const body = await client.request<{ data: AuditLogEntry[]; meta?: { total?: number } }>(`/api/v1/audit-logs?${params.toString()}`);
         return { rows: body.data, total: body.meta?.total ?? body.data.length };
-      } catch {
-        notify(failed, 'error');
+      } catch (err) {
+        reportFailure(err, isAr ? 'تعذّر تحميل سجل التدقيق' : 'Could not load the audit log');
         return null;
       }
     },
-    [apiFetch, notify, lang, isAr]
+    [client, reportFailure, isAr]
   );
 
   const handleLogout = async () => {
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
+      await client.request('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Signed out here either way.
     } finally {
       onSessionExpired();
     }
@@ -292,25 +325,6 @@ function PosWorkspace({
     document.documentElement.dataset.fontSize =
       level === 'small' || level === 'large' ? level : 'medium';
   }, [data?.settings.font_size]);
-
-  const fetchBootstrap = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await apiFetch('/api/bootstrap');
-      if (!res.ok) throw new Error('Failed to load workspace data.');
-      const payload = (await res.json()) as BootstrapPayload;
-      setData(payload);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to connect to server.');
-    } finally {
-      setLoading(false);
-    }
-  }, [apiFetch]);
-
-  useEffect(() => {
-    fetchBootstrap();
-  }, [fetchBootstrap]);
 
   /**
    * One contract for every mutation (R1.6, H1): a failure (HTTP error, bad JSON
@@ -323,40 +337,18 @@ function PosWorkspace({
     init: RequestInit,
     fallbackError: string
   ): Promise<T | null> => {
-    let res: Response;
     try {
-      res = await apiFetch(url, init);
-    } catch {
-      notify(
-        isAr
-          ? 'تعذر الاتصال بالخادم، تحقق من الشبكة وحاول مرة أخرى'
-          : 'Could not reach the server. Check the connection and try again.',
-        'error'
-      );
+      const body = await client.request<T | null>(url, init);
+      // An answer without a body is a failure for a save (as before R4.1).
+      if (body === null) notify(fallbackError, 'error');
+      return body;
+    } catch (err) {
+      // Known error codes are shown in the user's language (R1.10), in either
+      // error shape (the current routes', API v1's).
+      reportFailure(err, fallbackError);
       return null;
     }
-    const body = (await res.json().catch(() => null)) as (T & ApiErrorBody) | null;
-    if (!res.ok || body === null) {
-      // A 401 already ended the session (apiFetch); nothing more to report.
-      // Known error codes are shown in the user's language (R1.10). API v1
-      // nests them ({ error: { code, message, details } }).
-      if (res.status !== 401) {
-        const nested: unknown = body?.error;
-        const reason: ApiErrorBody | null = isRecord(nested)
-          ? { error: textOf(nested.message), code: textOf(nested.code), ...(isRecord(nested.details) ? nested.details : {}) }
-          : body;
-        notify(describeApiError(reason, lang) || reason?.error || fallbackError, 'error');
-      }
-      return null;
-    }
-    return body;
   };
-
-  const jsonRequest = (method: 'POST' | 'PUT', payload?: unknown, headers: Record<string, string> = {}): RequestInit => ({
-    method,
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
-  });
 
   const handleCheckout = async ({
     idempotency_key: idempotencyKey,

@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as renderPlain, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditLogEntry } from '../../shared/types.ts';
 import { AuditLogView, describeDetails, type AuditLogPage, type AuditLogQuery } from '../../src/components/AuditLogView.tsx';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
 import { LogoSettings } from '../../src/components/LogoSettings.tsx';
 import { admin, callback, INVOICE, resolves, SETTINGS } from './fixtures.ts';
+
+/** Each render with a query client of its own, as App provides one (R4.1). */
+const render = (ui: ReactElement) =>
+  renderPlain(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
 // R3.4 in the UI: the receipt prints the restaurant as it was on the invoice,
 // and the audit log is readable by whoever holds audit.view.
@@ -50,8 +56,9 @@ describe('the audit log screen (R3.4)', () => {
 
   it('shows who did what, to which document, and what changed', async () => {
     render(<AuditLogView lang="ar" users={[]} pageSize={10} onLoad={load()} />);
-    expect(await screen.findByText('تعديل صنف')).toBeTruthy();
-    expect(screen.getByText('Owner Admin')).toBeTruthy();
+    // The row arrives after the query resolves; the action also names a filter option.
+    expect(await screen.findByText('Owner Admin')).toBeTruthy();
+    expect(screen.getAllByText('تعديل صنف').some((el) => el.tagName === 'TD')).toBe(true);
     expect(screen.getByText('TEA-1 · شاي')).toBeTruthy();
     expect(screen.getByText('سعر البيع: 10.00 ر.س ← 12.00 ر.س', { normalizer: plain })).toBeTruthy();
   });
@@ -59,7 +66,7 @@ describe('the audit log screen (R3.4)', () => {
   it('asks for the chosen action from the first page', async () => {
     const onLoad = load();
     render(<AuditLogView lang="ar" users={[]} pageSize={10} onLoad={onLoad} />);
-    await screen.findByText('تعديل صنف');
+    await screen.findByText('Owner Admin');
     fireEvent.change(screen.getByLabelText('العملية'), { target: { value: 'invoice.create' } });
     await waitFor(() => expect(onLoad).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, action: 'invoice.create' }));
   });

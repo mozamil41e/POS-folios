@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ScrollText } from 'lucide-react';
 import { AUDIT_ACTION_LIST, type AuditAction } from '../../shared/constants';
 import type { AuditLogEntry, Language, ManagedUser } from '../../shared/types';
@@ -95,6 +96,8 @@ export function describeDetails(details: Record<string, unknown>, lang: Language
 /**
  * The audit log, read only (R3.4): who did what and when, newest first,
  * filtered by dates (Riyadh days), user and action. Needs audit.view.
+ * Pages come through TanStack Query (R4.1): the page on screen stays while
+ * the next one loads, and a page seen a moment ago shows at once.
  */
 export function AuditLogView({ lang, users, pageSize, onLoad }: AuditLogViewProps) {
   const size = pageSize > 0 ? pageSize : 10;
@@ -103,29 +106,22 @@ export function AuditLogView({ lang, users, pageSize, onLoad }: AuditLogViewProp
   const [userId, setUserId] = useState(0);
   const [action, setAction] = useState('');
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<AuditLogPage | null>(null);
-  const [loadedKey, setLoadedKey] = useState('');
 
-  const key = JSON.stringify({ from, to, userId, action, page, size });
-
-  useEffect(() => {
-    let active = true;
-    void onLoad({
-      page,
-      pageSize: size,
-      ...(from ? { from } : {}),
-      ...(to ? { to } : {}),
-      ...(userId ? { userId } : {}),
-      ...(isAction(action) ? { action } : {}),
-    }).then((loaded) => {
-      if (!active) return;
-      setResult(loaded ?? { rows: [], total: 0 });
-      setLoadedKey(key);
-    });
-    return () => {
-      active = false;
-    };
-  }, [key, onLoad, page, size, from, to, userId, action]);
+  const query: AuditLogQuery = {
+    page,
+    pageSize: size,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(userId ? { userId } : {}),
+    ...(isAction(action) ? { action } : {}),
+  };
+  const pageQuery = useQuery({
+    queryKey: ['audit-logs', query],
+    // A failed load is reported by App and shows as an empty page.
+    queryFn: async () => (await onLoad(query)) ?? { rows: [], total: 0 },
+    placeholderData: keepPreviousData,
+  });
+  const result: AuditLogPage | undefined = pageQuery.data;
 
   // A new filter starts again at page 1.
   const filter = <T,>(set: (value: T) => void) => (value: T) => {
@@ -133,7 +129,7 @@ export function AuditLogView({ lang, users, pageSize, onLoad }: AuditLogViewProp
     setPage(1);
   };
 
-  const loading = loadedKey !== key;
+  const loading = pageQuery.isPending || pageQuery.isPlaceholderData;
   const total = result?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / size));
   const inputClass =
