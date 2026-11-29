@@ -32,6 +32,7 @@ import {
 } from './components/InvoicesSettingsView';
 import { InvoiceReceiptModal } from './components/InvoiceReceiptModal';
 import { PublicInvoicePage } from './components/PublicInvoicePage';
+import { readStoredDarkMode, storeDarkMode } from './theme';
 
 type ActiveSection = 'pos' | 'sales' | 'inventory' | 'purchases' | 'invoices';
 
@@ -43,7 +44,7 @@ interface ToastMessage {
 
 export default function App() {
   const [lang, setLang] = useState<Language>('ar');
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(readStoredDarkMode);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
 
@@ -58,6 +59,7 @@ export default function App() {
     } else {
       document.documentElement.classList.remove('dark');
     }
+    storeDarkMode(darkMode);
   }, [darkMode]);
 
   const publicMatch =

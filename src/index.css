@@ -32,6 +32,23 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  /* The till is a touch screen: no double-tap zoom or tap delay on controls,
+     no blue flash on tap, and no text selection when a button is held. */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  label,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
 }
 
 /* The restaurant's SUNMI T2 runs a Chrome older than 104, which ignores the

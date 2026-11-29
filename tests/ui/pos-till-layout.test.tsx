@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PosTerminalView, tileColourAt } from '../../src/components/PosTerminalView.tsx';
+import { readStoredDarkMode, storeDarkMode, THEME_STORAGE_KEY } from '../../src/theme.ts';
+import { callback, cashier, CUSTOMER, DRINK, PRODUCT, resolves } from './fixtures.ts';
+
+// The SUNMI till screen (2026-11-28): presentation only. What the cashier can
+// do, and what a sale sends, is covered by pos-terminal.test.tsx and the API tests.
+function renderPos() {
+  render(
+    <PosTerminalView
+      lang="en"
+      currentUser={cashier()}
+      products={[PRODUCT, DRINK]}
+      customers={[CUSTOMER]}
+      heldCarts={[]}
+      onCheckout={resolves(true)}
+      onHoldCart={resolves(true)}
+      onDeleteHeldCart={resolves(true)}
+      onCreateCustomer={resolves(0)}
+      onNotify={callback()}
+    />
+  );
+}
+
+describe('POS till screen', () => {
+  it('starts each product card with a decorative tile in its category colour', () => {
+    renderPos();
+    const card = screen.getByRole('button', { name: /Grilled Chicken/ });
+    const tile = card.querySelector('[aria-hidden="true"]');
+    expect(tile?.textContent).toBe('G');
+    // The tile is not read out: the card's name still starts with the product.
+    expect(screen.getByRole('button', { name: /^Grilled Chicken/ })).toBe(card);
+    // Same colour as the dot on the product's category tab.
+    const tabDot = screen.getByRole('button', { name: PRODUCT.category_en }).querySelector('[aria-hidden="true"]');
+    const colour = (el: Element | null | undefined) => el?.className.match(/bg-[a-z]+-[0-9]{3}/)?.[0];
+    expect(colour(tile)).toBeDefined();
+    expect(colour(tile)).toBe(colour(tabDot));
+  });
+
+  it('gives neighbouring category tabs different colours, in tab order', () => {
+    const palette = Array.from({ length: 8 }, (_, i) => tileColourAt(i));
+    expect(new Set(palette).size).toBe(8);
+    expect(tileColourAt(8)).toBe(tileColourAt(0));
+    renderPos();
+    const dot = (name: string) => screen.getByRole('button', { name }).querySelector('[aria-hidden="true"]')?.className;
+    expect(dot(DRINK.category_en)).not.toBe(dot(PRODUCT.category_en));
+  });
+
+  it('counts the items in the cart next to its title', () => {
+    renderPos();
+    const header = screen.getByRole('heading', { name: 'Current Sale Invoice' }).parentElement;
+    if (!header) throw new Error('no cart header');
+    expect(within(header).getByText('0')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Grilled Chicken/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Grilled Chicken/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Fresh Juice/ }));
+    expect(within(header).getByText('3')).toBeTruthy();
+  });
+});
+
+describe('the light/dark choice is kept per device', () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('starts light, then remembers what was chosen', () => {
+    expect(readStoredDarkMode()).toBe(false);
+    storeDarkMode(true);
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(readStoredDarkMode()).toBe(true);
+    storeDarkMode(false);
+    expect(readStoredDarkMode()).toBe(false);
+  });
+
+  it('falls back to light, without an error, when the browser blocks storage', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(readStoredDarkMode()).toBe(false);
+    expect(() => storeDarkMode(true)).not.toThrow();
+  });
+});
