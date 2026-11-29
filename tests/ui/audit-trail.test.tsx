@@ -52,7 +52,7 @@ describe('the audit log screen (R3.4)', () => {
     expect(await screen.findByText('تعديل صنف')).toBeTruthy();
     expect(screen.getByText('Owner Admin')).toBeTruthy();
     expect(screen.getByText('TEA-1 · شاي')).toBeTruthy();
-    expect(screen.getByText('sell_price: 10 → 12', { normalizer: plain })).toBeTruthy();
+    expect(screen.getByText('سعر البيع: 10.00 ر.س ← 12.00 ر.س', { normalizer: plain })).toBeTruthy();
   });
 
   it('asks for the chosen action from the first page', async () => {
@@ -70,11 +70,27 @@ describe('the audit log screen (R3.4)', () => {
 
   it('turns the details into readable lines, and a password change into words', () => {
     expect(describeDetails({ changes: { phone: { from: '', to: '050' } }, password_changed: true }, 'ar').map(plain)).toEqual([
-      'phone: — → 050',
+      'الجوال: — ← 050',
       'تغيّرت كلمة المرور',
     ]);
     expect(describeDetails({ permissions_added: ['reports.view'], permissions_removed: [] }, 'en').map(plain)).toEqual([
-      'permissions_added: reports.view',
+      'Permissions added: View Financial & Operational Reports',
     ]);
+  });
+
+  it('writes a sale in Arabic words, as the owner reads it (2026-11-30)', () => {
+    const sale = { grand_total: 31.63, discount_total: 0, payment_method: 'cash', invoice_subtype: '0200000', customer_id: null, lines: 3 };
+    expect(describeDetails(sale, 'ar').map(plain)).toEqual([
+      'الإجمالي: 31.63 ر.س',
+      'الخصم: 0.00 ر.س',
+      'طريقة الدفع: نقدي',
+      'نوع الفاتورة: مبسطة',
+      'العميل: عميل نقدي',
+      'عدد البنود: 3',
+    ]);
+  });
+
+  it('keeps a field it has no label for under its own name', () => {
+    expect(describeDetails({ something_new: 5 }, 'ar').map(plain)).toEqual(['something_new: 5']);
   });
 });

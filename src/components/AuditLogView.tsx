@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ScrollText } from 'lucide-react';
 import { AUDIT_ACTION_LIST, type AuditAction } from '../../shared/constants';
 import type { AuditLogEntry, Language, ManagedUser } from '../../shared/types';
+import { ACTION_LABELS, fieldLabel, fieldValue } from '../audit-labels';
 import { formatDateTime } from '../i18n';
 import { TablePagination } from './TablePagination';
 
@@ -28,36 +29,6 @@ interface AuditLogViewProps {
   /** Resolves to null when the request failed (App has already shown why). */
   onLoad: (query: AuditLogQuery) => Promise<AuditLogPage | null>;
 }
-
-const ACTION_LABELS: Record<AuditAction, Record<Language, string>> = {
-  'invoice.create': { ar: 'فاتورة بيع', en: 'Sale' },
-  'credit_note.create': { ar: 'إشعار دائن (مرتجع)', en: 'Credit note' },
-  'purchase.create': { ar: 'فاتورة مشتريات', en: 'Purchase' },
-  'purchase.pay': { ar: 'سداد للمورد', en: 'Supplier payment' },
-  'voucher.create': { ar: 'سند جديد', en: 'Voucher' },
-  'voucher.void': { ar: 'إلغاء سند', en: 'Voucher voided' },
-  'stock_movement.create': { ar: 'حركة مخزون يدوية', en: 'Stock movement' },
-  'product.create': { ar: 'إضافة صنف', en: 'Product added' },
-  'product.update': { ar: 'تعديل صنف', en: 'Product changed' },
-  'product.delete': { ar: 'إيقاف صنف', en: 'Product removed' },
-  'product.import': { ar: 'استيراد أصناف', en: 'Products imported' },
-  'category.create': { ar: 'إضافة تصنيف', en: 'Category added' },
-  'category.update': { ar: 'تعديل تصنيف', en: 'Category changed' },
-  'category.delete': { ar: 'حذف تصنيف', en: 'Category deleted' },
-  'category.reorder': { ar: 'ترتيب التصنيفات', en: 'Categories reordered' },
-  'customer.create': { ar: 'إضافة عميل', en: 'Customer added' },
-  'customer.update': { ar: 'تعديل عميل', en: 'Customer changed' },
-  'supplier.create': { ar: 'إضافة مورد', en: 'Supplier added' },
-  'supplier.update': { ar: 'تعديل مورد', en: 'Supplier changed' },
-  'settings.update': { ar: 'تعديل الإعدادات', en: 'Settings changed' },
-  'user.create': { ar: 'إضافة مستخدم', en: 'User added' },
-  'user.update': { ar: 'تعديل مستخدم', en: 'User changed' },
-  'user.delete': { ar: 'حذف مستخدم', en: 'User deleted' },
-  'role.create': { ar: 'إضافة دور', en: 'Role added' },
-  'role.update': { ar: 'تعديل دور', en: 'Role changed' },
-  'role.delete': { ar: 'حذف دور', en: 'Role deleted' },
-  'system.setup': { ar: 'الإعداد الأول للنظام', en: 'First-run setup' },
-};
 
 const TEXT = {
   title: { ar: 'سجل التدقيق', en: 'Audit log' },
@@ -94,8 +65,15 @@ function showValue(value: unknown): string {
  */
 const isolated = (text: string) => `\u2068${text}\u2069`;
 
-/** One line per fact: "field: before → after" for changes, "field: value" otherwise. */
+/**
+ * One line per fact, in the screen's language (owner, 2026-11-30): "field:
+ * before ← after" for changes ("→" in English, read left to right), "field:
+ * value" otherwise. Field names and stored codes become words
+ * (src/audit-labels.ts); a field without a label keeps its own name.
+ */
 export function describeDetails(details: Record<string, unknown>, lang: Language): string[] {
+  const shown = (field: string, value: unknown) => fieldValue(field, value, lang) ?? showValue(value);
+  const arrow = lang === 'ar' ? '←' : '→';
   const lines: string[] = [];
   for (const [key, value] of Object.entries(details)) {
     if (key === 'changes' && value && typeof value === 'object') {
@@ -103,12 +81,12 @@ export function describeDetails(details: Record<string, unknown>, lang: Language
         const known = change !== null && typeof change === 'object';
         const from = known && 'from' in change ? change.from : undefined;
         const to = known && 'to' in change ? change.to : undefined;
-        lines.push(`${field}: ${isolated(showValue(from))} → ${isolated(showValue(to))}`);
+        lines.push(`${fieldLabel(field, lang)}: ${isolated(shown(field, from))} ${arrow} ${isolated(shown(field, to))}`);
       }
     } else if (key === 'password_changed') {
       if (value === true) lines.push(TEXT.passwordChanged[lang]);
     } else if (!(Array.isArray(value) && value.length === 0)) {
-      lines.push(`${key}: ${isolated(showValue(value))}`);
+      lines.push(`${fieldLabel(key, lang)}: ${isolated(shown(key, value))}`);
     }
   }
   return lines;
@@ -233,7 +211,7 @@ export function AuditLogView({ lang, users, pageSize, onLoad }: AuditLogViewProp
                 </td>
                 <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400">
                   {describeDetails(row.details, lang).map((line, i) => (
-                    // Each line takes the direction of its first word (an English field name).
+                    // Each line takes the direction of its first word (the field's name).
                     <div key={i} dir="auto" className="break-words">
                       {line}
                     </div>
