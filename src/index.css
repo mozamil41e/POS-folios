@@ -17,6 +17,20 @@
     font-size: 16px;
   }
 
+  /* Scrollbars and form controls follow the theme (a white scrollbar showed
+     beside the dark till on a PC). */
+  html.dark {
+    color-scheme: dark;
+  }
+
+  /* A height the app shell can fill: on the till the page is exactly the
+     visible screen and only its panels scroll (see App.tsx). */
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
   html[data-font-size='small'] {
     font-size: 14px;
   }

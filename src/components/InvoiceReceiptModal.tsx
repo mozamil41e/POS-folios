@@ -406,17 +406,20 @@ export function InvoiceReceiptModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+      {/* At most the overlay's height, which is the visible screen: a vh
+          height can be taller than what Android Chrome shows, and the print
+          and close buttons would sit out of reach. */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl max-h-full flex flex-col overflow-hidden">
         {/* Top Modal Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80">
           <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
             <button
               type="button"
               onClick={() => setFormat('thermal80')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-11 px-4 text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 format === 'thermal80'
                   ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white active:bg-white/60 dark:active:bg-slate-950/60'
               }`}
             >
               {isAr ? 'حراري 80mm' : '80mm Thermal'}
@@ -424,10 +427,10 @@ export function InvoiceReceiptModal({
             <button
               type="button"
               onClick={() => setFormat('thermal58')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-11 px-4 text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 format === 'thermal58'
                   ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white active:bg-white/60 dark:active:bg-slate-950/60'
               }`}
             >
               {isAr ? 'حراري 58mm' : '58mm Thermal'}
@@ -435,10 +438,10 @@ export function InvoiceReceiptModal({
             <button
               type="button"
               onClick={() => setFormat('a4')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-11 px-4 text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 format === 'a4'
                   ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white active:bg-white/60 dark:active:bg-slate-950/60'
               }`}
             >
               {isAr ? 'A4' : 'A4'}
@@ -451,9 +454,9 @@ export function InvoiceReceiptModal({
                 type="button"
                 disabled={issuingCredit}
                 onClick={handleIssueCreditNote}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                className="inline-flex items-center gap-2 min-h-12 px-4 text-sm font-semibold rounded-xl border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 active:bg-amber-100 dark:active:bg-amber-950/70 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-4 h-4" />
                 {isAr ? 'إصدار إشعار مرتجع' : 'Credit Note'}
               </button>
             )}
@@ -461,9 +464,9 @@ export function InvoiceReceiptModal({
               type="button"
               disabled={printing}
               onClick={() => void handleThermalPrint()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="inline-flex items-center gap-2 min-h-12 px-5 text-base font-semibold rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
             >
-              <Printer className="w-3.5 h-3.5" />
+              <Printer className="w-5 h-5" />
               {printing
                 ? isAr
                   ? 'جاري التحضير...'
@@ -476,9 +479,9 @@ export function InvoiceReceiptModal({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              className="w-12 h-12 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors"
             >
-              <X className="w-4 h-4" />
+              <X className="w-6 h-6" />
             </button>
           </div>
         </div>
@@ -500,25 +503,25 @@ export function InvoiceReceiptModal({
             <button
               type="button"
               onClick={handleCopyPublicUrl}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors"
             >
-              {copiedUrl ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+              {copiedUrl ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
               {copiedUrl ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ الرابط' : 'Copy Link'}
             </button>
             <a
               href={`/i/${encodeURIComponent(invoice.uuid)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 active:bg-emerald-100 dark:active:bg-emerald-950/60 transition-colors"
             >
-              <ExternalLink className="w-3 h-3" />
+              <ExternalLink className="w-4 h-4" />
               {isAr ? 'معاينة الرابط' : 'Open Link'}
             </a>
           </div>
         </div>
 
         {/* Printable Invoice Preview Area */}
-        <div className="p-6 overflow-y-auto bg-slate-100 dark:bg-slate-950 flex justify-center">
+        <div className="p-6 overflow-y-auto overscroll-contain bg-slate-100 dark:bg-slate-950 flex justify-center">
           <div
             id="printable-invoice"
             className={`bg-white text-slate-950 border border-slate-200 rounded-xl p-5 ${

@@ -11,6 +11,8 @@ export const translations = {
     langToggle: 'English',
     themeDark: 'الوضع الداكن',
     themeLight: 'الوضع الفاتح',
+    logout: 'خروج',
+    mainNavigation: 'القائمة الرئيسية',
 
     // POS
     barcodePlaceholder: 'امسح الباركود أو اكتب رقم SKU ثم اضغط Enter...',
@@ -123,6 +125,8 @@ export const translations = {
     langToggle: 'العربية',
     themeDark: 'Dark Mode',
     themeLight: 'Light Mode',
+    logout: 'Logout',
+    mainNavigation: 'Main navigation',
 
     // POS
     barcodePlaceholder: 'Scan barcode or enter SKU then press Enter...',

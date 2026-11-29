@@ -232,17 +232,17 @@ export function AuthView({
             <button
               type="button"
               onClick={onToggleLang}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors"
             >
-              <Globe className="w-3.5 h-3.5" />
+              <Globe className="w-4 h-4" />
               {t.langToggle}
             </button>
             <button
               type="button"
               onClick={onToggleDarkMode}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors"
             >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               {darkMode ? t.themeLight : t.themeDark}
             </button>
           </div>
@@ -250,8 +250,10 @@ export function AuthView({
       </header>
 
       {/* Main Centered Auth Container */}
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-7 space-y-6">
+      {/* Centred with auto margins, not align-items: when the on-screen keyboard
+          shrinks the screen, the card can still scroll to its top. */}
+      <main className="flex-1 flex justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md my-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-7 space-y-6">
           {/* Heading & Mode Switch */}
           <div className="space-y-4">
             <div className="space-y-1 text-center">
@@ -315,11 +317,11 @@ export function AuthView({
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'setup' && setupTokenRequired && (
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
                   {isAr ? 'رمز الإعداد' : 'Setup Token'}
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <KeyRound className="w-5 h-5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
                   <input
                     required
                     type="password"
@@ -327,7 +329,7 @@ export function AuthView({
                     autoComplete="off"
                     value={setupToken}
                     onChange={(e) => setSetupToken(e.target.value)}
-                    className="w-full ps-9 pe-3 py-2.5 text-sm font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
+                    className="w-full h-12 ps-10 pe-3 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
                   />
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -340,11 +342,11 @@ export function AuthView({
 
             {mode === 'setup' && (
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
                   {isAr ? 'الاسم الكامل' : 'Full Name'}
                 </label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <User className="w-5 h-5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
                   <input
                     required
                     type="text"
@@ -352,7 +354,7 @@ export function AuthView({
                     placeholder={isAr ? 'مثال: محمد العتيبي' : 'e.g. Mohammed Al-Otaibi'}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full ps-9 pe-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
+                    className="w-full h-12 ps-10 pe-3 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
                   />
                 </div>
               </div>
@@ -361,12 +363,12 @@ export function AuthView({
             <div className="space-y-1.5">
               <label
                 htmlFor="auth-email"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="block text-sm font-semibold text-slate-700 dark:text-slate-300"
               >
                 {isAr ? 'البريد الإلكتروني' : 'Email Address'}
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                <Mail className="w-5 h-5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
                 <input
                   id="auth-email"
                   required
@@ -376,7 +378,7 @@ export function AuthView({
                   placeholder="name@store.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full ps-9 pe-3 py-2.5 text-sm font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
+                  className="w-full h-12 ps-10 pe-3 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
                 />
               </div>
             </div>
@@ -384,12 +386,12 @@ export function AuthView({
             <div className="space-y-1.5">
               <label
                 htmlFor="auth-password"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="block text-sm font-semibold text-slate-700 dark:text-slate-300"
               >
                 {isAr ? 'كلمة المرور' : 'Password'}
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                <Lock className="w-5 h-5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
                 <input
                   id="auth-password"
                   required
@@ -400,18 +402,18 @@ export function AuthView({
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full ps-9 pe-10 py-2.5 text-sm font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
+                  className="w-full h-12 ps-10 pe-12 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute top-1/2 -translate-y-1/2 end-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className="absolute top-1/2 -translate-y-1/2 end-1 w-10 h-10 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 active:bg-slate-200 dark:active:bg-slate-800"
                 >
                   {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
+                    <EyeOff className="w-5 h-5" />
                   ) : (
-                    <Eye className="w-4 h-4" />
+                    <Eye className="w-5 h-5" />
                   )}
                 </button>
               </div>
@@ -419,11 +421,11 @@ export function AuthView({
 
             {mode === 'setup' && (
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
                   {isAr ? 'تأكيد كلمة المرور' : 'Confirm Password'}
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <Lock className="w-5 h-5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
                   <input
                     required
                     type={showPassword ? 'text' : 'password'}
@@ -433,7 +435,7 @@ export function AuthView({
                     placeholder="••••••••"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full ps-9 pe-3 py-2.5 text-sm font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
+                    className="w-full h-12 ps-10 pe-3 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
                   />
                 </div>
               </div>
@@ -442,7 +444,7 @@ export function AuthView({
             <button
               type="submit"
               disabled={submitting || isPaused}
-              className="w-full py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+              className="w-full min-h-12 py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 disabled:opacity-50 text-white text-base font-semibold transition-colors"
             >
               {isPaused
                 ? isAr

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Globe, LogOut, Moon, Sun, User } from 'lucide-react';
 import type {
   AuthUser,
   BootstrapPayload,
@@ -21,6 +20,7 @@ import { translations } from './i18n';
 import { describeApiError, type ApiErrorBody } from './api-errors';
 import type { ImportReport } from '../shared/schemas/product-import';
 import { canViewCost, hasAnyPermission, hasPermission } from '../shared/permissions';
+import { AppNavRail, type NavSection } from './components/AppNavRail';
 import { AuthView } from './components/AuthView';
 import { PosTerminalView } from './components/PosTerminalView';
 import { SalesView } from './components/SalesView';
@@ -34,7 +34,7 @@ import { InvoiceReceiptModal } from './components/InvoiceReceiptModal';
 import { PublicInvoicePage } from './components/PublicInvoicePage';
 import { readStoredDarkMode, storeDarkMode } from './theme';
 
-type ActiveSection = 'pos' | 'sales' | 'inventory' | 'purchases' | 'invoices';
+type ActiveSection = NavSection;
 
 interface ToastMessage {
   id: number;
@@ -170,6 +170,7 @@ function PosWorkspace({
   }, [allowedNavItems, section]);
 
   const isSellOnlyFullscreen = section === 'pos' && posFullscreen;
+  const tillFillsScreen = section === 'pos';
 
   const togglePosFullscreen = useCallback(() => {
     const next = !posFullscreen;
@@ -885,139 +886,61 @@ function PosWorkspace({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Strict 3-Zone Top Bar */}
+    // On the till (large screens) the app is exactly the screen's height and
+    // never scrolls as a page: the products and the cart scroll inside their
+    // own panels. `h-full` follows html/body/#root (100%), which on Android
+    // Chrome is the height actually visible; `100vh` there can be taller by
+    // the address bar and would hide the checkout button under it.
+    <div
+      className={`min-h-full flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+        tillFillsScreen ? 'lg:h-full' : ''
+      } ${isSellOnlyFullscreen ? '' : 'md:ps-22'}`}
+    >
       {!isSellOnlyFullscreen && (
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-            {/* Zone 1: Single-line Wordmark */}
-            <a
-              href="#pos"
-              onClick={(e) => {
-                e.preventDefault();
-                if (allowedNavItems.length > 0) {
-                  setSection(allowedNavItems[0][0]);
-                }
-              }}
-              className="text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
-            >
-              {t.brand}
-            </a>
-
-            {/* Zone 2: Single-line Permission-Gated Navigation Links */}
-            <nav className="flex items-center gap-4 sm:gap-6 text-sm font-medium overflow-x-auto">
-              {allowedNavItems.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSection(key)}
-                  className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                    section === key
-                      ? 'border-emerald-700 text-emerald-800 dark:border-emerald-400 dark:text-emerald-300 font-semibold'
-                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </nav>
-
-            {/* Zone 3: 1 Primary Action */}
-            {hasPermission(authUser, 'pos.access') && (
-              <div className="shrink-0 hidden sm:block">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (section !== 'pos') {
-                      setSection('pos');
-                    } else {
-                      togglePosFullscreen();
-                    }
-                  }}
-                  className="inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  {section !== 'pos'
-                    ? t.navPos
-                    : isAr
-                    ? 'شاشة البيع فقط'
-                    : 'Sell Fullscreen'}
-                </button>
-              </div>
-            )}
-          </div>
-        </header>
+        <AppNavRail
+          brand={t.brand}
+          navLabel={t.mainNavigation}
+          items={allowedNavItems}
+          active={section}
+          onSelect={setSection}
+          userName={authUser.full_name}
+          userTitle={`${authUser.full_name} · ${
+            isAr ? authUser.role_name_ar : authUser.role_name_en
+          } · ${authUser.permissions.length}`}
+          userOpensSettings={hasPermission(authUser, 'users.manage')}
+          onUserClick={() => {
+            if (hasPermission(authUser, 'users.manage')) {
+              setRequestedSubTab('users');
+              setSection('invoices');
+            }
+          }}
+          darkMode={darkMode}
+          themeLabel={darkMode ? t.themeLight : t.themeDark}
+          onToggleDarkMode={onToggleDarkMode}
+          langLabel={t.langToggle}
+          onToggleLang={onToggleLang}
+          logoutLabel={t.logout}
+          onLogout={() => void handleLogout()}
+        />
       )}
 
       {/* Main Content */}
       <main
         className={
-          isSellOnlyFullscreen
-            ? 'flex-1 w-full mx-auto px-3 sm:px-5 py-3 space-y-4'
+          tillFillsScreen
+            ? 'flex-1 w-full flex flex-col px-3 py-3 lg:min-h-0'
             : 'flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5'
         }
       >
-        {/* Workspace Toolbar (Secondary Controls & Store Metadata) */}
-        {data && !isSellOnlyFullscreen && (
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800 text-xs">
-            <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-400">
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                {isAr ? data.settings.name_ar : data.settings.name_en}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{data.settings.vat_number}</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasPermission(authUser, 'users.manage')) {
-                    setRequestedSubTab('users');
-                    setSection('invoices');
-                  }
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 ${
-                  hasPermission(authUser, 'users.manage')
-                    ? 'hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
-                    : 'cursor-default'
-                }`}
-              >
-                <User className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                <span className="font-medium">{authUser.full_name}</span>
-                <span aria-hidden="true" className="text-slate-400">·</span>
-                <span className="text-slate-500 dark:text-slate-400">
-                  {isAr ? authUser.role_name_ar : authUser.role_name_en}
-                </span>
-                <span aria-hidden="true" className="text-slate-400">·</span>
-                <span className="font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  {authUser.permissions.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleLang}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                {t.langToggle}
-              </button>
-              <button
-                type="button"
-                onClick={onToggleDarkMode}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                {darkMode ? t.themeLight : t.themeDark}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors whitespace-nowrap shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                {isAr ? 'خروج' : 'Logout'}
-              </button>
-            </div>
+        {/* The restaurant's name and VAT number; left out of the till to give
+            its height to the products and the cart. */}
+        {data && !tillFillsScreen && (
+          <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {isAr ? data.settings.name_ar : data.settings.name_en}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">{data.settings.vat_number}</span>
           </div>
         )}
 
@@ -1168,7 +1091,8 @@ function PosWorkspace({
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 end-5 z-50 max-w-sm">
+        // Taps pass through: on the till this corner is the checkout button.
+        <div className="fixed bottom-5 end-5 z-50 max-w-sm pointer-events-none">
           <div
             className={`px-4 py-3 rounded-xl border text-xs font-medium shadow-md ${
               toast.tone === 'error'

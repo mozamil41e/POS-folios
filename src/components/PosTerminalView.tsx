@@ -510,15 +510,17 @@ export function PosTerminalView({
 
   return (
     // Till layout (SUNMI T2, 1920×1080 touch): products on the start side, the
-    // cart on the end side at the screen's full height, so the lines, the
-    // payment choice and the checkout button never scroll out of sight.
-    <div className="flex flex-col lg:flex-row gap-4 items-start">
+    // cart on the end side. On large screens the till fills the height App
+    // gives it and the page itself never scrolls: the search and categories
+    // stay on top while only the product grid scrolls under them (owner,
+    // 2026-11-29), and the cart scrolls on its own.
+    <div className="flex flex-col lg:flex-row gap-4 lg:flex-1 lg:min-h-0">
       {/* Main Catalog & Scanner Column */}
-      <div className="w-full lg:flex-1 min-w-0 space-y-4">
+      <div className="w-full lg:flex-1 min-w-0 flex flex-col gap-4 lg:min-h-0">
         {/* Scanner & Search Bar */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 space-y-3">
+        <div className="shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 space-y-3">
           <div className="flex flex-col md:flex-row gap-3">
-            <form onSubmit={handleBarcodeSubmit} className="flex-1 flex gap-2">
+            <form onSubmit={handleBarcodeSubmit} className="flex-3 min-w-0 flex gap-2">
               <div className="relative flex-1">
                 <Barcode className="w-5 h-5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
                 <input
@@ -538,7 +540,9 @@ export function PosTerminalView({
               </button>
             </form>
 
-            <div className="relative md:w-72">
+            {/* Shares the row with the barcode field: a fixed width left the
+                barcode field a few letters wide beside the side navigation. */}
+            <div className="relative md:flex-2 md:min-w-0">
               <Search className="w-5 h-5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
               <input
                 type="text"
@@ -607,78 +611,80 @@ export function PosTerminalView({
           </div>
         </div>
 
-        {/* Product Grid */}
-        {filteredProducts.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center">
-            <p className="text-base text-slate-500">
-              {isAr ? 'لا توجد أصناف مطابقة للبحث' : 'No matching products found'}
-            </p>
-          </div>
-        ) : (
-          // As many columns as fit (about 7 beside the cart at 1920px).
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
-            {filteredProducts.map((product) => {
-              const priceInclVat = roundMoney(product.sell_price * (1 + product.tax_rate / 100));
-              const isOut = product.stock_qty <= 0;
-              const isLow =
-                product.stock_qty > 0 &&
-                product.stock_qty <= product.min_stock_alert;
+        {/* Product Grid: the only part of this column that scrolls. `contain`
+            keeps a swipe at its top from reaching the page, where Android
+            Chrome would take it as pull-to-refresh and reload mid-sale. */}
+        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain">
+          {filteredProducts.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center">
+              <p className="text-base text-slate-500">
+                {isAr ? 'لا توجد أصناف مطابقة للبحث' : 'No matching products found'}
+              </p>
+            </div>
+          ) : (
+            // As many columns as fit (about 7 beside the cart at 1920px).
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
+              {filteredProducts.map((product) => {
+                const priceInclVat = roundMoney(product.sell_price * (1 + product.tax_rate / 100));
+                const isOut = product.stock_qty <= 0;
+                const isLow =
+                  product.stock_qty > 0 &&
+                  product.stock_qty <= product.min_stock_alert;
 
-              return (
-                <button
-                  key={product.id}
-                  type="button"
-                  disabled={isOut}
-                  onClick={() => addProductToCart(product)}
-                  className={`group text-start bg-white dark:bg-slate-900 border rounded-2xl p-2.5 transition-colors flex flex-col gap-2 ${
-                    isOut
-                      ? 'border-slate-200 dark:border-slate-800 opacity-55 cursor-not-allowed'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-emerald-600 dark:hover:border-emerald-500 active:border-emerald-600 active:bg-emerald-50 dark:active:bg-emerald-950/40 active:scale-[0.99]'
-                  }`}
-                >
-                  <div
-                    aria-hidden="true"
-                    className={`h-20 rounded-xl flex items-center justify-center text-3xl font-bold text-white ${tileColourOf(product.category_ar)}`}
-                  >
-                    {initialOf(isAr ? product.name_ar : product.name_en)}
-                  </div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 min-h-10">
-                    {isAr ? product.name_ar : product.name_en}
-                  </h3>
-                  <div
-                    className={`text-xs font-medium tabular-nums truncate ${
+                return (
+                  <button
+                    key={product.id}
+                    type="button"
+                    disabled={isOut}
+                    onClick={() => addProductToCart(product)}
+                    className={`group text-start bg-white dark:bg-slate-900 border rounded-2xl p-2.5 transition-colors flex flex-col gap-2 ${
                       isOut
-                        ? 'text-red-600 dark:text-red-400'
-                        : isLow
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'border-slate-200 dark:border-slate-800 opacity-55 cursor-not-allowed'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-emerald-600 dark:hover:border-emerald-500 active:border-emerald-600 active:bg-emerald-50 dark:active:bg-emerald-950/40 active:scale-[0.99]'
                     }`}
                   >
-                    {isOut
-                      ? t.outOfStock
-                      : `${t.stockLabel} ${product.stock_qty} ${isAr ? product.unit_ar : product.unit_en}${isLow ? ` (${t.lowStock})` : ''}`}
-                  </div>
-                  <div className="mt-auto text-lg font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
-                    {formatMoney(priceInclVat, lang)}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
+                    <div
+                      aria-hidden="true"
+                      className={`h-20 rounded-xl flex items-center justify-center text-3xl font-bold text-white ${tileColourOf(product.category_ar)}`}
+                    >
+                      {initialOf(isAr ? product.name_ar : product.name_en)}
+                    </div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 min-h-10">
+                      {isAr ? product.name_ar : product.name_en}
+                    </h3>
+                    <div
+                      className={`text-xs font-medium tabular-nums truncate ${
+                        isOut
+                          ? 'text-red-600 dark:text-red-400'
+                          : isLow
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {isOut
+                        ? t.outOfStock
+                        : `${t.stockLabel} ${product.stock_qty} ${isAr ? product.unit_ar : product.unit_en}${isLow ? ` (${t.lowStock})` : ''}`}
+                    </div>
+                    <div className="mt-auto text-lg font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+                      {formatMoney(priceInclVat, lang)}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Checkout & Cart Sidebar */}
-      {/* Full screen height on the till: the lines take the free space and
-          scroll; everything else stays in view. If the B2B form makes the
-          panel too tall, the panel itself scrolls. */}
-      <div
-        className={`w-full lg:w-100 xl:w-110 shrink-0 flex flex-col gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 lg:sticky lg:overflow-y-auto ${
-          isFullscreen ? 'lg:top-3 lg:h-[calc(100vh-1.5rem)]' : 'lg:top-20 lg:h-[calc(100vh-6rem)]'
-        }`}
-      >
+      {/* The till's full height in three parts: the header on top, the total
+          and the checkout button pinned at the bottom, and between them the
+          lines (which take the free space), invoice type, discount and payment,
+          which scroll together when the screen is short. The checkout button
+          is therefore always in view. */}
+      <div className="w-full lg:w-100 xl:w-110 shrink-0 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl lg:min-h-0 lg:overflow-hidden">
         {/* Cart Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -723,294 +729,300 @@ export function PosTerminalView({
           </div>
         </div>
 
-        {/* Held Carts List */}
-        {canHold && showHeldDrawer && heldCarts.length > 0 && (
-          <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2">
-            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              {t.heldOrders}
-            </div>
-            {heldCarts.map((hc) => (
-              <div
-                key={hc.id}
-                className="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-slate-200 dark:border-slate-800 last:border-0"
-              >
-                <span className="truncate">{hc.label}</span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={busyHeldCartId !== null}
-                    onClick={() => void handleResumeHeldCart(hc)}
-                    className="min-h-10 px-3 rounded-lg bg-emerald-600 active:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
-                  >
-                    {t.resumeOrder}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyHeldCartId !== null}
-                    onClick={() => void handleDiscardHeldCart(hc)}
-                    title={isAr ? 'حذف الفاتورة المعلقة' : 'Delete held order'}
-                    className="w-10 h-10 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-red-600 active:bg-red-50 dark:active:bg-red-950/40 disabled:opacity-50"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+        {/* Middle: scrolls when the screen is too short for all of it. */}
+        <div className="flex-1 flex flex-col gap-3 px-4 py-3 lg:min-h-0 lg:overflow-y-auto overscroll-contain">
+          {/* Held Carts List */}
+          {canHold && showHeldDrawer && heldCarts.length > 0 && (
+            <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {t.heldOrders}
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* Invoice Type (B2C vs B2B) */}
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setInvoiceSubtype('0200000')}
-              className={`${CHOICE_BASE} min-h-12 px-2 ${invoiceSubtype === '0200000' ? CHOICE_ON : CHOICE_OFF}`}
-            >
-              {t.b2cSimplified}
-            </button>
-            <button
-              type="button"
-              onClick={() => setInvoiceSubtype('0100000')}
-              className={`${CHOICE_BASE} min-h-12 px-2 ${invoiceSubtype === '0100000' ? CHOICE_ON : CHOICE_OFF}`}
-            >
-              {t.b2bStandard}
-            </button>
-          </div>
-
-          {invoiceSubtype === '0100000' && (
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-2">
-                <select
-                  value={customerId ?? ''}
-                  onChange={(e) => setCustomerId(Number(e.target.value) || null)}
-                  className="flex-1 min-w-0 h-12 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3"
+              {heldCarts.map((hc) => (
+                <div
+                  key={hc.id}
+                  className="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-slate-200 dark:border-slate-800 last:border-0"
                 >
-                  <option value="">{t.selectCustomer}</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {isAr ? c.name_ar : c.name_en} ({c.vat_number})
-                    </option>
-                  ))}
-                </select>
-                {canAddCustomer && (
-                  <button
-                    type="button"
-                    onClick={() => setShowNewCustomer(!showNewCustomer)}
-                    className="w-12 h-12 shrink-0 inline-flex items-center justify-center border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700"
-                    title={t.addCustomer}
-                    aria-label={t.addCustomer}
+                  <span className="truncate">{hc.label}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyHeldCartId !== null}
+                      onClick={() => void handleResumeHeldCart(hc)}
+                      className="min-h-10 px-3 rounded-lg bg-emerald-600 active:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+                    >
+                      {t.resumeOrder}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyHeldCartId !== null}
+                      onClick={() => void handleDiscardHeldCart(hc)}
+                      title={isAr ? 'حذف الفاتورة المعلقة' : 'Delete held order'}
+                      className="w-10 h-10 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-red-600 active:bg-red-50 dark:active:bg-red-950/40 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Invoice Type (B2C vs B2B) */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setInvoiceSubtype('0200000')}
+                className={`${CHOICE_BASE} min-h-12 px-2 ${invoiceSubtype === '0200000' ? CHOICE_ON : CHOICE_OFF}`}
+              >
+                {t.b2cSimplified}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInvoiceSubtype('0100000')}
+                className={`${CHOICE_BASE} min-h-12 px-2 ${invoiceSubtype === '0100000' ? CHOICE_ON : CHOICE_OFF}`}
+              >
+                {t.b2bStandard}
+              </button>
+            </div>
+
+            {invoiceSubtype === '0100000' && (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <select
+                    value={customerId ?? ''}
+                    onChange={(e) => setCustomerId(Number(e.target.value) || null)}
+                    className="flex-1 min-w-0 h-12 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3"
                   >
-                    <UserPlus className="w-5 h-5" />
-                  </button>
+                    <option value="">{t.selectCustomer}</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {isAr ? c.name_ar : c.name_en} ({c.vat_number})
+                      </option>
+                    ))}
+                  </select>
+                  {canAddCustomer && (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewCustomer(!showNewCustomer)}
+                      className="w-12 h-12 shrink-0 inline-flex items-center justify-center border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700"
+                      title={t.addCustomer}
+                      aria-label={t.addCustomer}
+                    >
+                      <UserPlus className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
+
+                {canAddCustomer && showNewCustomer && (
+                  <form
+                    onSubmit={handleSaveNewCustomer}
+                    className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2"
+                  >
+                    <input
+                      required
+                      type="text"
+                      placeholder={isAr ? 'اسم المنشأة (عربي)' : 'Company Name (AR)'}
+                      value={newCustomer.name_ar}
+                      onChange={(e) =>
+                        setNewCustomer({ ...newCustomer, name_ar: e.target.value })
+                      }
+                      className="w-full h-11 text-base px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                    />
+                    <input
+                      required
+                      type="text"
+                      placeholder={isAr ? 'الرقم الضريبي (15 خانة)' : 'VAT Number (15 digits)'}
+                      value={newCustomer.vat_number}
+                      onChange={(e) =>
+                        setNewCustomer({ ...newCustomer, vat_number: e.target.value })
+                      }
+                      className="w-full h-11 text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowNewCustomer(false)}
+                        className="min-h-10 px-4 text-sm font-semibold text-slate-600 dark:text-slate-300 rounded-lg active:bg-slate-100 dark:active:bg-slate-800"
+                      >
+                        {isAr ? 'إلغاء' : 'Cancel'}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingCustomer}
+                        className="min-h-10 px-4 text-sm font-semibold bg-emerald-700 active:bg-emerald-800 text-white rounded-lg disabled:opacity-50"
+                      >
+                        {isAr ? 'حفظ' : 'Save'}
+                      </button>
+                    </div>
+                  </form>
                 )}
               </div>
+            )}
+          </div>
 
-              {canAddCustomer && showNewCustomer && (
-                <form
-                  onSubmit={handleSaveNewCustomer}
-                  className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2"
-                >
-                  <input
-                    required
-                    type="text"
-                    placeholder={isAr ? 'اسم المنشأة (عربي)' : 'Company Name (AR)'}
-                    value={newCustomer.name_ar}
-                    onChange={(e) =>
-                      setNewCustomer({ ...newCustomer, name_ar: e.target.value })
-                    }
-                    className="w-full h-11 text-base px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                  />
-                  <input
-                    required
-                    type="text"
-                    placeholder={isAr ? 'الرقم الضريبي (15 خانة)' : 'VAT Number (15 digits)'}
-                    value={newCustomer.vat_number}
-                    onChange={(e) =>
-                      setNewCustomer({ ...newCustomer, vat_number: e.target.value })
-                    }
-                    className="w-full h-11 text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowNewCustomer(false)}
-                      className="min-h-10 px-4 text-sm font-semibold text-slate-600 dark:text-slate-300 rounded-lg active:bg-slate-100 dark:active:bg-slate-800"
-                    >
-                      {isAr ? 'إلغاء' : 'Cancel'}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingCustomer}
-                      className="min-h-10 px-4 text-sm font-semibold bg-emerald-700 active:bg-emerald-800 text-white rounded-lg disabled:opacity-50"
-                    >
-                      {isAr ? 'حفظ' : 'Save'}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Cart Line Items */}
-        <div className="flex-1 min-h-32 max-h-80 lg:max-h-none overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-          {cart.length === 0 ? (
-            <div className="py-10 text-center space-y-2">
-              <ShoppingBag className="w-10 h-10 mx-auto text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <div className="text-base font-semibold text-slate-600 dark:text-slate-300">
-                {t.emptyCartTitle}
-              </div>
-              <p className="text-sm text-slate-400 px-4">{t.emptyCartHint}</p>
-            </div>
-          ) : (
-            cart.map((line) => {
-              const lineTotalInclVat =
-                line.product.sell_price *
-                line.qty *
-                (1 + line.product.tax_rate / 100);
-              return (
-                <div
-                  key={line.product.id}
-                  className="py-3 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {isAr ? line.product.name_ar : line.product.name_en}
-                    </div>
-                    <div className="text-xs text-slate-500 font-mono tabular-nums">
-                      {line.product.sell_price.toFixed(2)} × {line.qty}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => updateCartQty(line.product.id, -1)}
-                      className="w-11 h-11 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700"
-                    >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <span className="w-8 text-center text-base font-mono font-bold tabular-nums">
-                      {line.qty}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => updateCartQty(line.product.id, 1)}
-                      className="w-11 h-11 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="text-sm font-mono font-bold text-slate-900 dark:text-white w-20 text-end tabular-nums">
-                    {lineTotalInclVat.toFixed(2)}
-                  </div>
+          {/* Cart Line Items */}
+          <div className="flex-1 min-h-32 max-h-80 lg:max-h-none overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-800">
+            {cart.length === 0 ? (
+              <div className="py-10 text-center space-y-2">
+                <ShoppingBag className="w-10 h-10 mx-auto text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <div className="text-base font-semibold text-slate-600 dark:text-slate-300">
+                  {t.emptyCartTitle}
                 </div>
-              );
-            })
-          )}
+                <p className="text-sm text-slate-400 px-4">{t.emptyCartHint}</p>
+              </div>
+            ) : (
+              cart.map((line) => {
+                const lineTotalInclVat =
+                  line.product.sell_price *
+                  line.qty *
+                  (1 + line.product.tax_rate / 100);
+                return (
+                  <div
+                    key={line.product.id}
+                    className="py-3 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {isAr ? line.product.name_ar : line.product.name_en}
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono tabular-nums">
+                        {line.product.sell_price.toFixed(2)} × {line.qty}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(line.product.id, -1)}
+                        className="w-11 h-11 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="w-8 text-center text-base font-mono font-bold tabular-nums">
+                        {line.qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(line.product.id, 1)}
+                        className="w-11 h-11 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="text-sm font-mono font-bold text-slate-900 dark:text-white w-20 text-end tabular-nums">
+                      {lineTotalInclVat.toFixed(2)}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Discount & Payment Method */}
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            {canDiscount && (
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="pos-discount" className="text-sm text-slate-600 dark:text-slate-400">
+                  {t.discount}
+                </label>
+                <input
+                  id="pos-discount"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={discountInput}
+                  onChange={(e) => setDiscountInput(e.target.value)}
+                  className="w-28 h-11 text-end text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 tabular-nums"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('cash')}
+                className={`${CHOICE_BASE} flex-col gap-1 min-h-14 px-2 ${paymentMethod === 'cash' ? CHOICE_ON : CHOICE_OFF}`}
+              >
+                <Wallet className="w-5 h-5" />
+                {t.cash}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('card')}
+                className={`${CHOICE_BASE} flex-col gap-1 min-h-14 px-2 ${paymentMethod === 'card' ? CHOICE_ON : CHOICE_OFF}`}
+              >
+                <CreditCard className="w-5 h-5" />
+                {t.card}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('split')}
+                className={`${CHOICE_BASE} flex-col gap-1 min-h-14 px-2 ${paymentMethod === 'split' ? CHOICE_ON : CHOICE_OFF}`}
+              >
+                <Split className="w-5 h-5" />
+                {t.split}
+              </button>
+            </div>
+
+            {(paymentMethod === 'cash' || paymentMethod === 'split') && (
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-sm text-slate-600 dark:text-slate-400">
+                  {t.cashPaid}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder={totals.grandTotal.toFixed(2)}
+                  value={cashTendered}
+                  onChange={(e) => setCashTendered(e.target.value)}
+                  className="w-32 h-11 text-end text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 tabular-nums"
+                />
+              </div>
+            )}
+
+            {changeDue > 0 && (
+              <div className="flex justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                <span>{t.changeDue}</span>
+                <span className="font-mono">{formatMoney(changeDue, lang)}</span>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Discount & Payment Method */}
-        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
-          {canDiscount && (
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor="pos-discount" className="text-sm text-slate-600 dark:text-slate-400">
-                {t.discount}
-              </label>
-              <input
-                id="pos-discount"
-                type="number"
-                min="0"
-                step="0.5"
-                value={discountInput}
-                onChange={(e) => setDiscountInput(e.target.value)}
-                className="w-28 h-11 text-end text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 tabular-nums"
-              />
+        {/* Footer: the total and the checkout button, always in view. */}
+        <div className="shrink-0 px-4 pt-3 pb-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+          {/* Totals Summary */}
+          <div className="space-y-1.5 text-sm tabular-nums">
+            <div className="flex justify-between text-slate-500 dark:text-slate-400">
+              <span>{t.subtotal}</span>
+              <span className="font-mono">{formatMoney(totals.subtotal, lang)}</span>
             </div>
-          )}
-
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setPaymentMethod('cash')}
-              className={`${CHOICE_BASE} flex-col gap-1 min-h-14 px-2 ${paymentMethod === 'cash' ? CHOICE_ON : CHOICE_OFF}`}
-            >
-              <Wallet className="w-5 h-5" />
-              {t.cash}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaymentMethod('card')}
-              className={`${CHOICE_BASE} flex-col gap-1 min-h-14 px-2 ${paymentMethod === 'card' ? CHOICE_ON : CHOICE_OFF}`}
-            >
-              <CreditCard className="w-5 h-5" />
-              {t.card}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaymentMethod('split')}
-              className={`${CHOICE_BASE} flex-col gap-1 min-h-14 px-2 ${paymentMethod === 'split' ? CHOICE_ON : CHOICE_OFF}`}
-            >
-              <Split className="w-5 h-5" />
-              {t.split}
-            </button>
+            <div className="flex justify-between text-slate-500 dark:text-slate-400">
+              <span>{t.vatAmount}</span>
+              <span className="font-mono">{formatMoney(totals.vat, lang)}</span>
+            </div>
+            <div className="flex items-baseline justify-between text-lg font-bold text-slate-900 dark:text-white pt-2 border-t border-slate-100 dark:border-slate-800">
+              <span>{t.grandTotal}</span>
+              <span className="text-3xl font-mono text-emerald-700 dark:text-emerald-400">
+                {formatMoney(totals.grandTotal, lang)}
+              </span>
+            </div>
           </div>
 
-          {(paymentMethod === 'cash' || paymentMethod === 'split') && (
-            <div className="flex items-center justify-between gap-3">
-              <label className="text-sm text-slate-600 dark:text-slate-400">
-                {t.cashPaid}
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                placeholder={totals.grandTotal.toFixed(2)}
-                value={cashTendered}
-                onChange={(e) => setCashTendered(e.target.value)}
-                className="w-32 h-11 text-end text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 tabular-nums"
-              />
-            </div>
-          )}
-
-          {changeDue > 0 && (
-            <div className="flex justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-              <span>{t.changeDue}</span>
-              <span className="font-mono">{formatMoney(changeDue, lang)}</span>
-            </div>
-          )}
+          <button
+            type="button"
+            disabled={cart.length === 0 || submitting}
+            onClick={handleCompleteCheckout}
+            className="w-full shrink-0 min-h-14 py-4 px-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-lg font-bold rounded-xl transition-colors whitespace-nowrap"
+          >
+            {submitting
+              ? t.processing
+              : t.checkoutBtnDirect}
+          </button>
         </div>
-
-        {/* Totals Summary */}
-        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-sm tabular-nums">
-          <div className="flex justify-between text-slate-500 dark:text-slate-400">
-            <span>{t.subtotal}</span>
-            <span className="font-mono">{formatMoney(totals.subtotal, lang)}</span>
-          </div>
-          <div className="flex justify-between text-slate-500 dark:text-slate-400">
-            <span>{t.vatAmount}</span>
-            <span className="font-mono">{formatMoney(totals.vat, lang)}</span>
-          </div>
-          <div className="flex items-baseline justify-between text-lg font-bold text-slate-900 dark:text-white pt-2 border-t border-slate-100 dark:border-slate-800">
-            <span>{t.grandTotal}</span>
-            <span className="text-3xl font-mono text-emerald-700 dark:text-emerald-400">
-              {formatMoney(totals.grandTotal, lang)}
-            </span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          disabled={cart.length === 0 || submitting}
-          onClick={handleCompleteCheckout}
-          className="w-full shrink-0 min-h-14 py-4 px-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-lg font-bold rounded-xl transition-colors whitespace-nowrap"
-        >
-          {submitting
-            ? t.processing
-            : t.checkoutBtnDirect}
-        </button>
       </div>
     </div>
   );

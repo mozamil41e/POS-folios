@@ -58,6 +58,30 @@ describe('POS till screen', () => {
     fireEvent.click(screen.getByRole('button', { name: /Fresh Juice/ }));
     expect(within(header).getByText('3')).toBeTruthy();
   });
+
+  // jsdom does no layout, so these check the structure the CSS relies on:
+  // which element owns the scrolling (owner, 2026-11-29).
+  const scrollAreaAround = (el: Element) => el.parentElement?.closest('[class*="overflow-y-auto"]') ?? null;
+
+  it('scrolls the product grid on its own, under a search bar that stays put', () => {
+    renderPos();
+    const grid = scrollAreaAround(screen.getByRole('button', { name: /Grilled Chicken/ }));
+    expect(grid).not.toBeNull();
+    expect(grid?.className).toContain('overscroll-contain');
+    // The search box and the category tabs are not inside it.
+    expect(grid?.contains(screen.getByPlaceholderText(/Search products/))).toBe(false);
+    expect(grid?.contains(screen.getByRole('button', { name: 'All' }))).toBe(false);
+  });
+
+  it('keeps the total and the checkout button outside every scrolling part of the cart', () => {
+    renderPos();
+    fireEvent.click(screen.getByRole('button', { name: /Grilled Chicken/ }));
+    const checkout = screen.getByRole('button', { name: 'Complete Sale & Print Receipt' });
+    expect(scrollAreaAround(checkout)).toBeNull();
+    expect(scrollAreaAround(screen.getByText('Total Payable'))).toBeNull();
+    // The cart lines and the payment choice do scroll.
+    expect(scrollAreaAround(screen.getByRole('button', { name: 'Cash' }))).not.toBeNull();
+  });
 });
 
 describe('the light/dark choice is kept per device', () => {
