@@ -213,7 +213,8 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     // list; start-up gives the role the new ones (startup.ts).
     const addedSince002 = ['audit.view'];
     expect([...DEFAULT_ROLES[0].permissions, ...addedSince002].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
-    expect(settings).toEqual([DEFAULT_SETTINGS]);
+    // The logo columns came later (005) and start empty.
+    expect(settings).toEqual([{ ...DEFAULT_SETTINGS, logo: null, logo_type: null, logo_updated_at: null }]);
   });
 
   describe('constraints', () => {
@@ -380,7 +381,7 @@ describe.skipIf(!server)('R3.4 migrations on a database that already has data (a
       VALUES ('PAY-OLD-1', 'payment', 'x', 5, '2026-11-28', UTC_TIMESTAMP(3))
     `.execute(t.kysely);
 
-    expect(await migrateToLatest(t.kysely)).toEqual(['003-audit-trail', '004-seller-snapshot']);
+    expect(await migrateToLatest(t.kysely)).toEqual(Object.keys(MIGRATIONS).filter((name) => name >= '003'));
     const invoice = (
       await sql<{ seller_name_ar: string; seller_vat_number: string; seller_country_code: string; created_by: number | null }>`
         SELECT seller_name_ar, seller_vat_number, seller_country_code, created_by FROM invoices WHERE invoice_number = 'INV-OLD-1'

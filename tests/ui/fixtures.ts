@@ -127,6 +127,7 @@ export const INVOICE: Invoice = {
   seller_city_ar: 'جدة',
   seller_postal_code: '54321',
   seller_country_code: 'SA',
+  cashier_name: 'سارة',
   items: [
     {
       product_id: PRODUCT.id,
@@ -162,6 +163,7 @@ export const SETTINGS: OrganizationSettings = {
   auto_print_receipt: 0,
   font_size: 'medium',
   table_page_size: 10,
+  logo_updated_at: null,
 };
 
 /** A handler mock that resolves to the given result (true = the server accepted it). */

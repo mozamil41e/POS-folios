@@ -25,6 +25,7 @@ const COLUMNS = [
   'auto_print_receipt',
   'font_size',
   'table_page_size',
+  'logo_updated_at',
 ] as const;
 
 const fontSize = (value: string): FontSizeLevel => (value === 'small' || value === 'large' ? value : 'medium');
@@ -54,5 +55,20 @@ export const settings = {
 
   async update(q: Executor, values: SettingsInput): Promise<void> {
     await q.updateTable('organization_settings').set(values).where('id', '=', SETTINGS_ID).execute();
+  },
+
+  /** The logo's bytes and type, or undefined when there is none. */
+  async logo(q: Executor): Promise<{ data: Buffer; type: string } | undefined> {
+    const row = await q.selectFrom('organization_settings').select(['logo', 'logo_type']).where('id', '=', SETTINGS_ID).executeTakeFirst();
+    return row?.logo && row.logo_type ? { data: row.logo, type: row.logo_type } : undefined;
+  },
+
+  /** A new logo, or none (null). */
+  async setLogo(q: Executor, logo: { data: Buffer; type: string } | null, at: string): Promise<void> {
+    await q
+      .updateTable('organization_settings')
+      .set(logo ? { logo: logo.data, logo_type: logo.type, logo_updated_at: at } : { logo: null, logo_type: null, logo_updated_at: null })
+      .where('id', '=', SETTINGS_ID)
+      .execute();
   },
 };

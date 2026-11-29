@@ -74,5 +74,14 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 
 export const AUDIT_ACTION_LIST: readonly AuditAction[] = Object.values(AUDIT_ACTIONS);
 
+/**
+ * The restaurant's logo (owner, 2026-11-30). The settings screen reduces it
+ * to the 80mm receipt's width (576 dots at 203 dpi) before sending it.
+ */
+export const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export type LogoType = (typeof LOGO_TYPES)[number];
+export const LOGO_MAX_BYTES = 200 * 1024;
+export const LOGO_MAX_WIDTH_PX = 576;
+
 /** Standard KSA VAT rate in percent; 0 for zero-rated (Z) or exempt (E) items. */
 export const STANDARD_VAT_RATE = 15;

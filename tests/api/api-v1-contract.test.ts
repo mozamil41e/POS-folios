@@ -67,6 +67,10 @@ describe('the v1 write contract', () => {
     await write('delete', '/api/v1/roles/:id', `/api/v1/roles/${role.body.data.id}`);
     await write('delete', '/api/v1/users/:id', `/api/v1/users/${user.body.data.id}`);
     await write('patch', '/api/v1/settings', '/api/v1/settings', { name_ar: 'مطعم', vat_number: '300000000000003' });
+    // The logo (owner, 2026-11-30): a 1×1 PNG.
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    await write('put', '/api/v1/settings/logo', '/api/v1/settings/logo', { image: png });
+    await write('delete', '/api/v1/settings/logo', '/api/v1/settings/logo');
 
     const customer = await write('post', '/api/v1/customers', '/api/v1/customers', { name_ar: 'عميل' });
     await write('patch', '/api/v1/customers/:id', `/api/v1/customers/${customer.body.data.id}`, { phone: '0500' });

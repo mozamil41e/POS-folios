@@ -25,6 +25,7 @@ export interface ApiErrorBody {
 type Bilingual = { ar: string; en: string };
 
 const FIELD_LABELS: Record<string, Bilingual> = {
+  image: { ar: 'الشعار', en: 'Logo' },
   sku: { ar: 'الباركود / SKU', en: 'SKU / barcode' },
   name_ar: { ar: 'الاسم بالعربية', en: 'Arabic name' },
   name_en: { ar: 'الاسم بالإنجليزية', en: 'English name' },

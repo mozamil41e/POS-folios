@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser, Invoice, Language, OrganizationSettings } from '../../shared/types';
 import { formatDateTime, formatMoney } from '../i18n';
+import { loadLogo, logoUrl } from '../logo';
 import { hasPermission } from '../../shared/permissions';
 import { QrCodeCanvas } from './QrCodeCanvas';
 
@@ -102,6 +103,9 @@ export function InvoiceReceiptModal({
     if (!invoice) return;
     setPrinting(true);
     try {
+      // The logo as data, so the print frame has it at once (owner, 2026-11-30).
+      const logo = await loadLogo(settings.logo_updated_at);
+      const logoHtml = logo?.startsWith('data:image/') ? `<img class="logo" src="${logo}" alt="" />` : '';
       const qrDataUrl = await QRCode.toDataURL(qrValue, {
         width: 320,
         margin: 1,
@@ -230,6 +234,13 @@ export function InvoiceReceiptModal({
       margin-top: 8px;
       text-align: center;
     }
+    .logo {
+      display: block;
+      margin: 0 auto 4px;
+      max-width: 70%;
+      max-height: ${format === 'a4' ? '110px' : '90px'};
+      object-fit: contain;
+    }
     .qr-wrap img {
       width: ${qrPx};
       height: ${qrPx};
@@ -246,6 +257,7 @@ export function InvoiceReceiptModal({
 <body>
   <div class="sheet">
     <div class="center">
+      ${logoHtml}
       <div class="header-title">${escapeHtml(invoice.seller_name_ar)}</div>
       <div class="muted">${escapeHtml(invoice.seller_name_en)}</div>
       <div class="muted">${escapeHtml(invoice.seller_street_ar)} - ${escapeHtml(invoice.seller_city_ar)}</div>
@@ -259,6 +271,7 @@ export function InvoiceReceiptModal({
     <div class="meta-row"><span>${isAr ? 'التاريخ:' : 'Date:'}</span><span class="mono">${escapeHtml(formatDateTime(invoice.created_at, lang))}</span></div>
     <div class="meta-row"><span>${isAr ? 'الدفع:' : 'Payment:'}</span><span>${escapeHtml(paymentLabel)}</span></div>
     <div class="meta-row"><span>${isAr ? 'العميل:' : 'Customer:'}</span><span>${escapeHtml(invoice.customer_name)}</span></div>
+    ${invoice.cashier_name ? `<div class="meta-row"><span>${isAr ? 'الكاشير:' : 'Cashier:'}</span><span>${escapeHtml(invoice.cashier_name)}</span></div>` : ''}
     ${invoice.customer_vat ? `<div class="meta-row"><span>${isAr ? 'ضريبي العميل:' : 'Buyer VAT:'}</span><span class="mono">${escapeHtml(invoice.customer_vat)}</span></div>` : ''}
     ${invoice.related_invoice_number ? `<div class="meta-row"><span>${isAr ? 'مرجع الفاتورة:' : 'Ref:'}</span><span class="mono">${escapeHtml(invoice.related_invoice_number)}</span></div>` : ''}
 
@@ -534,6 +547,9 @@ export function InvoiceReceiptModal({
           >
             {/* Header */}
             <div className="text-center border-b border-dashed border-slate-300 pb-3.5 space-y-1">
+              {settings.logo_updated_at && (
+                <img src={logoUrl(settings.logo_updated_at)} alt="" className="mx-auto mb-1 max-h-20 max-w-[70%] object-contain" />
+              )}
               <div className="text-base font-bold text-slate-950">{invoice.seller_name_ar}</div>
               <div className="text-xs text-slate-600">{invoice.seller_name_en}</div>
               <div className="text-xs text-slate-600">
@@ -572,6 +588,12 @@ export function InvoiceReceiptModal({
                 <span className="text-slate-500">{isAr ? 'العميل:' : 'Customer:'}</span>
                 <span className="font-medium truncate">{invoice.customer_name}</span>
               </div>
+              {invoice.cashier_name && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">{isAr ? 'الكاشير:' : 'Cashier:'}</span>
+                  <span className="font-medium truncate">{invoice.cashier_name}</span>
+                </div>
+              )}
               {invoice.customer_vat && (
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">{isAr ? 'ضريبي العميل:' : 'Buyer VAT:'}</span>

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuditLogEntry } from '../../shared/types.ts';
 import { AuditLogView, describeDetails, type AuditLogPage, type AuditLogQuery } from '../../src/components/AuditLogView.tsx';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
+import { LogoSettings } from '../../src/components/LogoSettings.tsx';
 import { admin, callback, INVOICE, resolves, SETTINGS } from './fixtures.ts';
 
 // R3.4 in the UI: the receipt prints the restaurant as it was on the invoice,
@@ -92,5 +93,59 @@ describe('the audit log screen (R3.4)', () => {
 
   it('keeps a field it has no label for under its own name', () => {
     expect(describeDetails({ something_new: 5 }, 'ar').map(plain)).toEqual(['something_new: 5']);
+  });
+});
+
+describe('the receipt: cashier and logo (owner, 2026-11-30)', () => {
+  it("prints the cashier's name, and the logo above the restaurant when there is one", () => {
+    const { container } = render(
+      <InvoiceReceiptModal
+        invoice={INVOICE}
+        settings={{ ...SETTINGS, logo_updated_at: '2026-11-30T09:00:00.000Z' }}
+        lang="en"
+        currentUser={admin()}
+        onClose={callback()}
+        onCreditNote={resolves(true)}
+      />
+    );
+    expect(screen.getByText('Cashier:')).toBeTruthy();
+    expect(screen.getByText(INVOICE.cashier_name ?? '')).toBeTruthy();
+    const logo = container.querySelector('img[src^="/api/public/logo"]');
+    expect(logo?.getAttribute('src')).toBe('/api/public/logo?v=2026-11-30T09%3A00%3A00.000Z');
+  });
+
+  it('prints neither without them', () => {
+    const { container } = render(
+      <InvoiceReceiptModal
+        invoice={{ ...INVOICE, cashier_name: null }}
+        settings={SETTINGS}
+        lang="en"
+        currentUser={admin()}
+        onClose={callback()}
+        onCreditNote={resolves(true)}
+      />
+    );
+    expect(screen.queryByText('Cashier:')).toBeNull();
+    expect(container.querySelector('img[src^="/api/public/logo"]')).toBeNull();
+  });
+});
+
+describe('the logo in the settings (owner, 2026-11-30)', () => {
+  it('offers an upload when there is no logo', () => {
+    render(<LogoSettings lang="ar" logoVersion={null} onUpload={resolves(true)} onRemove={resolves(true)} onNotify={callback()} />);
+    expect(screen.getByText('لا يوجد شعار')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'رفع شعار' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'حذف الشعار' })).toBeNull();
+  });
+
+  it('shows the logo and removes it after a confirmation', async () => {
+    const onRemove = resolves(true);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { container } = render(
+      <LogoSettings lang="ar" logoVersion="2026-11-30T09:00:00.000Z" onUpload={resolves(true)} onRemove={onRemove} onNotify={callback()} />
+    );
+    expect(container.querySelector('img')?.getAttribute('src')).toContain('/api/public/logo?v=');
+    fireEvent.click(screen.getByRole('button', { name: 'حذف الشعار' }));
+    await waitFor(() => expect(onRemove).toHaveBeenCalledTimes(1));
   });
 });

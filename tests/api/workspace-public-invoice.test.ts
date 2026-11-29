@@ -29,9 +29,10 @@ describe('bootstrap reads through the modules, with the same data as the old que
     );
   });
 
-  it('settings equal the stored row', async () => {
+  it('settings equal the stored row, without the logo itself', async () => {
     const body = await getBootstrap(t.app, adminToken);
-    expect(body.settings).toEqual((await t.one('SELECT * FROM organization_settings WHERE id = 1')));
+    const { logo: _logo, logo_type: _type, ...stored } = (await t.one<Record<string, unknown>>('SELECT * FROM organization_settings WHERE id = 1')) ?? {};
+    expect(body.settings).toEqual(stored);
   });
 });
 
@@ -71,7 +72,7 @@ describe('the public invoice page', () => {
       ['discount', 'line_subtotal', 'line_total', 'line_vat', 'name_ar', 'name_en', 'qty', 'sku', 'tax_category', 'tax_rate', 'unit_ar', 'unit_price'].sort()
     );
     expect(Object.keys(res.body.store).sort()).toEqual(
-      ['building_no', 'city_ar', 'cr_number', 'name_ar', 'name_en', 'postal_code', 'public_base_url', 'street_ar', 'vat_number'].sort()
+      ['building_no', 'city_ar', 'cr_number', 'logo_updated_at', 'name_ar', 'name_en', 'postal_code', 'public_base_url', 'street_ar', 'vat_number'].sort()
     );
     expect(JSON.stringify(res.body)).not.toMatch(/"(id|invoice_id|product_id|customer_id|customer_vat)"/);
   });

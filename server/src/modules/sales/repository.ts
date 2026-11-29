@@ -84,7 +84,20 @@ function typedItem<T extends { tax_category: string }>(row: T): Omit<T, 'tax_cat
  * who issued it (R3.4). The cost never goes into a response (it would show
  * cost prices to users without that permission); only the credit note copies it.
  */
-export type NewInvoice = Omit<Invoice, 'id' | 'items'> & { business_date: string; created_by: number };
+export type NewInvoice = Omit<Invoice, 'id' | 'items' | 'cashier_name'> & { business_date: string; created_by: number };
+
+/** An invoice as stored, without its lines or its cashier's name (internal reads, credit notes). */
+export type StoredInvoice = Omit<Invoice, 'items' | 'cashier_name'>;
+
+/** The invoice columns for a read that joins the cashier (owner, 2026-11-30). */
+const READ_COLUMNS = INVOICE_COLUMNS.map((c) => `i.${c}` as const);
+
+/**
+ * Invoices as the screens show them: with the cashier's current name (who
+ * issued it, R3.4's created_by), null on documents from before R3.4.
+ */
+const readInvoices = (q: Executor) =>
+  q.selectFrom('invoices as i').leftJoin('users as u', 'u.id', 'i.created_by').select([...READ_COLUMNS, 'u.full_name as cashier_name']);
 export type NewInvoiceItem = Omit<InvoiceItem, 'id'> & { invoice_id: number; unit_cost: number };
 export type CostedInvoiceItem = InvoiceItem & { unit_cost: number };
 
@@ -96,7 +109,7 @@ export interface ReadOptions {
 export const invoices = {
   /** The latest invoices and credit notes with their lines, newest first (the limit goes with server-side reports in R6). */
   async list(q: Executor, limit = 100, offset = 0): Promise<Invoice[]> {
-    const rows = await q.selectFrom('invoices').select(INVOICE_COLUMNS).orderBy('id', 'desc').limit(limit).offset(offset).execute();
+    const rows = await readInvoices(q).orderBy('i.id', 'desc').limit(limit).offset(offset).execute();
     if (rows.length === 0) return [];
     const items = await q
       .selectFrom('invoice_items')
@@ -122,13 +135,14 @@ export const invoices = {
     return Number(row?.n ?? 0);
   },
 
-  /** One invoice or credit note with its lines (v1 reads). */
+  /** One invoice or credit note with its lines and cashier (v1 reads). */
   async findWithItems(q: Executor, id: number): Promise<Invoice | undefined> {
-    const invoice = await this.findById(q, id);
-    return invoice ? { ...invoice, items: await this.items(q, id) } : undefined;
+    const row = await readInvoices(q).where('i.id', '=', id).executeTakeFirst();
+    return row ? { ...typed(row), items: await this.items(q, id) } : undefined;
   },
 
-  async findById(q: Executor, id: number, options: ReadOptions = {}): Promise<Omit<Invoice, 'items'> | undefined> {
+  /** No join here: inside a transaction it may lock (FOR UPDATE), and only the invoice row should be. */
+  async findById(q: Executor, id: number, options: ReadOptions = {}): Promise<StoredInvoice | undefined> {
     const row = await q
       .selectFrom('invoices')
       .select(INVOICE_COLUMNS)

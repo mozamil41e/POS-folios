@@ -41,6 +41,7 @@ export const TIMESTAMP_COLUMNS: ReadonlySet<string> = new Set([
   'received_at',
   'window_started_at',
   'locked_until',
+  'logo_updated_at',
 ]);
 
 const ISO_UTC = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)Z$/;

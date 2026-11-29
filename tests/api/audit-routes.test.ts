@@ -23,6 +23,8 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'POST /api/v1/auth/setup': A.SETUP,
   'POST /api/v1/auth/login': null,
   'PATCH /api/v1/settings': A.SETTINGS_UPDATE,
+  'PUT /api/v1/settings/logo': A.SETTINGS_UPDATE,
+  'DELETE /api/v1/settings/logo': A.SETTINGS_UPDATE,
   'POST /api/v1/roles': A.ROLE_CREATE,
   'PATCH /api/v1/roles/:id': A.ROLE_UPDATE,
   'POST /api/v1/users': A.USER_CREATE,

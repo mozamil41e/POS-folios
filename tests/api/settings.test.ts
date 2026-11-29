@@ -88,6 +88,8 @@ describe('saving settings', () => {
         'public_base_url',
         'street_ar',
         'table_page_size',
+        // When the logo changed (owner, 2026-11-30); the image itself is never in the settings.
+        'logo_updated_at',
         'thermal_width_mm',
         'vat_number',
       ].sort()

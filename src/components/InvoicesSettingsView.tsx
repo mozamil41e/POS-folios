@@ -20,6 +20,7 @@ import type {
 } from '../../shared/types';
 import { hasPermission } from '../../shared/permissions';
 import { AuditLogView, type AuditLogPage, type AuditLogQuery } from './AuditLogView';
+import { LogoSettings } from './LogoSettings';
 import { ReportsCenterView } from './ReportsCenterView';
 import { UsersPermissionsView } from './UsersPermissionsView';
 
@@ -96,6 +97,8 @@ interface InvoicesSettingsViewProps {
     }
   ) => Promise<boolean>;
   onDeleteRole: (id: number) => Promise<boolean>;
+  onUploadLogo: (dataUrl: string) => Promise<boolean>;
+  onRemoveLogo: () => Promise<boolean>;
   /** One page of the audit log (R3.4); null when the request failed. */
   onLoadAuditLogs: (query: AuditLogQuery) => Promise<AuditLogPage | null>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
@@ -126,6 +129,8 @@ export function InvoicesSettingsView({
   onCreateRole,
   onUpdateRole,
   onDeleteRole,
+  onUploadLogo,
+  onRemoveLogo,
   onLoadAuditLogs,
   onNotify,
 }: InvoicesSettingsViewProps) {
@@ -605,8 +610,16 @@ export function InvoicesSettingsView({
             </div>
           </div>
 
-          {/* Right Column: what the receipt QR does (D1) */}
+          {/* Right Column: the logo, and what the receipt QR does (D1) */}
           <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+            <LogoSettings
+              lang={lang}
+              logoVersion={settings.logo_updated_at}
+              onUpload={onUploadLogo}
+              onRemove={onRemoveLogo}
+              onNotify={onNotify}
+            />
+            <div className="border-t border-slate-200 dark:border-slate-800" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               {isAr ? 'رمز QR في الإيصال' : 'Receipt QR code'}
             </h3>

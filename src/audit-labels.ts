@@ -165,6 +165,11 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
     value: choices({ small: { ar: 'صغير', en: 'small' }, medium: { ar: 'متوسط', en: 'medium' }, large: { ar: 'كبير', en: 'large' } }),
   },
   table_page_size: { label: { ar: 'صفوف الجدول', en: 'Rows per page' } },
+  logo: {
+    label: { ar: 'الشعار', en: 'Logo' },
+    value: choices({ updated: { ar: 'تغيّر', en: 'changed' }, removed: { ar: 'حُذف', en: 'removed' } }),
+  },
+  bytes: { label: { ar: 'الحجم', en: 'Size' }, value: (v) => (typeof v === 'number' ? `${Math.round(v / 1024)} KB` : undefined) },
   // Users and roles
   full_name: { label: { ar: 'الاسم', en: 'Name' } },
   role: { label: { ar: 'الدور', en: 'Role' } },

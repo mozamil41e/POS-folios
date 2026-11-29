@@ -29,7 +29,9 @@
 | الطريقة | المسار | الصلاحية | الوصف |
 |---|---|---|---|
 | `GET` | `/api/v1/settings` | أي مستخدم مسجّل | إعدادات المطعم والطباعة |
+| `PUT` | `/api/v1/settings/logo` | `settings.manage` | رفع شعار المطعم |
 | `PATCH` | `/api/v1/settings` | `settings.manage` | تعديل الإعدادات |
+| `DELETE` | `/api/v1/settings/logo` | `settings.manage` | حذف شعار المطعم |
 
 ## Roles
 

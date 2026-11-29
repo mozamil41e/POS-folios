@@ -25,6 +25,7 @@ export async function publicInvoice(rawUuid: unknown) {
   const settings = await getSettings();
   return {
     invoice: found.invoice,
-    store: { ...found.seller, public_base_url: settings.public_base_url },
+    // The logo is today's (owner, 2026-11-30): a brand, not part of the tax record.
+    store: { ...found.seller, public_base_url: settings.public_base_url, logo_updated_at: settings.logo_updated_at },
   };
 }

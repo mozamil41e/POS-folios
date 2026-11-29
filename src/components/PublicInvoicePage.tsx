@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Globe, Printer } from 'lucide-react';
 import type { InvoiceItem, Language } from '../../shared/types';
 import { formatDateTime, formatMoney } from '../i18n';
+import { logoUrl } from '../logo';
 import { QrCodeCanvas } from './QrCodeCanvas';
 
 interface PublicInvoiceResponse {
@@ -32,6 +33,8 @@ interface PublicInvoiceResponse {
     city_ar: string;
     postal_code: string;
     public_base_url: string;
+    /** The logo's version (null: none), served at /api/public/logo. */
+    logo_updated_at?: string | null;
   };
 }
 
@@ -150,6 +153,9 @@ export function PublicInvoicePage({ uuid }: { uuid: string }) {
           className="print-full-page bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
         >
           <div className="text-center border-b border-dashed border-slate-300 pb-4 space-y-1">
+            {store.logo_updated_at && (
+              <img src={logoUrl(store.logo_updated_at)} alt="" className="mx-auto mb-2 max-h-24 max-w-[60%] object-contain" />
+            )}
             <h1 className="text-lg font-bold text-slate-950">{store.name_ar}</h1>
             <div className="text-xs text-slate-500">{store.name_en}</div>
             <div className="text-xs text-slate-600">

@@ -250,6 +250,7 @@ export const ROUTES: readonly RouteDoc[] = [
 
   // ------------------------------------------------------------- settings
   { method: 'get', path: '/api/v1/settings', tag: 'Settings', summary: 'Restaurant and printing settings (public fields)', summaryAr: 'إعدادات المطعم والطباعة', access: session, success: { status: 200, data: 'OrganizationSettings' }, example: {} },
+  { method: 'put', path: '/api/v1/settings/logo', tag: 'Settings', summary: 'Set the restaurant logo (PNG, JPEG or WebP data URL, at most 200 KB); answers with the settings', summaryAr: 'رفع شعار المطعم', access: perm('settings.manage'), body: object({ image: string('A data URL: data:image/png;base64,... (PNG, JPEG or WebP; the bytes must be that type; at most 204800 bytes).') }, ['image']), success: { status: 200, data: 'OrganizationSettings' }, errors: [VALIDATION], example: { body: { image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' } } },
   { method: 'patch', path: '/api/v1/settings', tag: 'Settings', summary: 'Change the settings', summaryAr: 'تعديل الإعدادات', access: perm('settings.manage'), body: settingsBody, success: { status: 200, data: 'OrganizationSettings' }, errors: [VALIDATION], example: { body: { name_ar: 'مطعم الميزان', vat_number: '300000000000003', city_ar: 'الرياض' } } },
 
   // ---------------------------------------------------------- users, roles
@@ -311,6 +312,7 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'post', path: '/api/v1/invoices/:id/credit-note', tag: 'Invoices', summary: 'Reverse a whole sale, once (no restock, D5)', summaryAr: 'إشعار دائن لفاتورة كاملة مرة واحدة (دون إرجاع المخزون)', access: perm('sales.return'), success: { status: 201, data: 'Invoice' }, errors: ['INVOICE_NOT_FOUND', 'NOT_A_SALES_INVOICE', 'ALREADY_RETURNED'], example: { params: { id: 1 } } },
 
   // ----------------------------------------------------------- deletions
+  { method: 'delete', path: '/api/v1/settings/logo', tag: 'Settings', summary: 'Remove the restaurant logo; answers with the settings', summaryAr: 'حذف شعار المطعم', access: perm('settings.manage'), success: { status: 200, data: 'OrganizationSettings' }, example: {} },
   { method: 'delete', path: '/api/v1/products/:id', tag: 'Products', summary: 'Hide a product (soft delete)', summaryAr: 'إخفاء صنف', access: perm('inventory.manage'), success: { status: 204 }, example: { params: { id: 1 } } },
   { method: 'delete', path: '/api/v1/categories/:id', tag: 'Categories', summary: 'Delete a category without active products', summaryAr: 'حذف تصنيف بلا أصناف نشطة', access: perm('inventory.manage'), success: { status: 204 }, errors: ['CATEGORY_NOT_FOUND', 'CATEGORY_IN_USE'], example: { params: { id: 1 } } },
   { method: 'delete', path: '/api/v1/roles/:id', tag: 'Roles', summary: 'Delete a role without users', summaryAr: 'حذف دور بلا مستخدمين', access: perm('users.manage'), success: { status: 204 }, errors: ['ROLE_NOT_FOUND', 'SYSTEM_ROLE', 'ROLE_IN_USE'], example: { params: { id: 5 } } },

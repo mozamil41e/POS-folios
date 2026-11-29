@@ -23,6 +23,8 @@ export interface OrganizationSettings {
   auto_print_receipt: number;
   font_size: FontSizeLevel;
   table_page_size: number;
+  /** When the logo last changed (null: no logo). The image is at /api/public/logo?v=<this>. */
+  logo_updated_at: string | null;
 }
 
 /** A product category (R1.11c). Products keep a copy of its names for display. */
@@ -123,6 +125,8 @@ export interface Invoice {
   grand_total: number;
   related_invoice_number: string | null;
   created_at: string;
+  /** Who issued it (R3.4's created_by), printed on the receipt; null on documents from before R3.4. */
+  cashier_name: string | null;
   /** The restaurant as it was when this document was issued (R3.4); the receipt prints these. */
   seller_name_ar: string;
   seller_name_en: string;

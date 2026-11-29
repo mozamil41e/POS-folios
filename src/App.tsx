@@ -38,6 +38,9 @@ import { readStoredDarkMode, storeDarkMode } from './theme';
 
 type ActiveSection = NavSection;
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const textOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+
 interface ToastMessage {
   id: number;
   text: string;
@@ -335,9 +338,14 @@ function PosWorkspace({
     const body = (await res.json().catch(() => null)) as (T & ApiErrorBody) | null;
     if (!res.ok || body === null) {
       // A 401 already ended the session (apiFetch); nothing more to report.
-      // Known error codes are shown in the user's language (R1.10).
+      // Known error codes are shown in the user's language (R1.10). API v1
+      // nests them ({ error: { code, message, details } }).
       if (res.status !== 401) {
-        notify(describeApiError(body, lang) || body?.error || fallbackError, 'error');
+        const nested: unknown = body?.error;
+        const reason: ApiErrorBody | null = isRecord(nested)
+          ? { error: textOf(nested.message), code: textOf(nested.code), ...(isRecord(nested.details) ? nested.details : {}) }
+          : body;
+        notify(describeApiError(reason, lang) || reason?.error || fallbackError, 'error');
       }
       return null;
     }
@@ -731,6 +739,33 @@ function PosWorkspace({
     return true;
   };
 
+  /** The restaurant's logo (owner, 2026-11-30): its own API v1 routes; the answer is the settings. */
+  const handleUploadLogo = async (image: string): Promise<boolean> => {
+    const body = await callApi<{ data?: OrganizationSettings }>(
+      '/api/v1/settings/logo',
+      jsonRequest('PUT', { image }),
+      isAr ? 'تعذّر حفظ الشعار' : 'Could not save the logo'
+    );
+    if (!body?.data) return false;
+    const settings = body.data;
+    setData((prev) => (prev ? { ...prev, settings } : prev));
+    notify(isAr ? 'تم حفظ الشعار' : 'Logo saved');
+    return true;
+  };
+
+  const handleRemoveLogo = async (): Promise<boolean> => {
+    const body = await callApi<{ data?: OrganizationSettings }>(
+      '/api/v1/settings/logo',
+      { method: 'DELETE' },
+      isAr ? 'تعذّر حذف الشعار' : 'Could not remove the logo'
+    );
+    if (!body?.data) return false;
+    const settings = body.data;
+    setData((prev) => (prev ? { ...prev, settings } : prev));
+    notify(isAr ? 'تم حذف الشعار' : 'Logo removed');
+    return true;
+  };
+
   const handleCreditNote = async (invoiceId: number): Promise<boolean> => {
     const body = await callApi<{
       invoice?: Invoice;
@@ -1099,6 +1134,8 @@ function PosWorkspace({
                 onCreateRole={handleCreateRole}
                 onUpdateRole={handleUpdateRole}
                 onDeleteRole={handleDeleteRole}
+                onUploadLogo={handleUploadLogo}
+                onRemoveLogo={handleRemoveLogo}
                 onLoadAuditLogs={handleLoadAuditLogs}
                 onNotify={notify}
               />

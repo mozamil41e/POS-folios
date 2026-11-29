@@ -6,6 +6,7 @@ import { kysely, type Executor } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { changesBetween, recordAudit, type Actor } from '../audit/service.ts';
+import { parseLogo } from './logo.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -41,6 +42,29 @@ export async function updateSettings(raw: Raw, actor: Actor): Promise<Organizati
   });
   return getSettings();
 }
+
+/** A new logo (owner, 2026-11-30): checked, then saved with the time that versions its link. */
+export async function setLogo(raw: Raw, actor: Actor): Promise<OrganizationSettings> {
+  const logo = parseLogo(raw);
+  await withTransaction(async (trx) => {
+    await repo.settings.setLogo(trx, logo, new Date().toISOString());
+    // That it changed and how big it is, never the image.
+    await recordAudit(trx, actor, { action: AUDIT_ACTIONS.SETTINGS_UPDATE, entityId: null, details: { logo: 'updated', bytes: logo.data.length } });
+  });
+  return getSettings();
+}
+
+export async function removeLogo(actor: Actor): Promise<OrganizationSettings> {
+  await withTransaction(async (trx) => {
+    if (!(await repo.settings.logo(trx))) return;
+    await repo.settings.setLogo(trx, null, new Date().toISOString());
+    await recordAudit(trx, actor, { action: AUDIT_ACTIONS.SETTINGS_UPDATE, entityId: null, details: { logo: 'removed' } });
+  });
+  return getSettings();
+}
+
+/** The logo for GET /api/public/logo. */
+export const readLogo = () => repo.settings.logo(kysely);
 
 const SETTINGS_FIELDS = [
   'name_ar',

@@ -29,5 +29,15 @@ export function createSettingsRouter(): Router {
     sendData(res, scopedFor(res, 'settings', settings));
   });
 
+  // The logo (owner, 2026-11-30): its own routes, so the image never travels
+  // with the settings. Both answer with the settings (their logo_updated_at).
+  router.put('/api/v1/settings/logo', requireAuth(), requirePermission('settings.manage'), async (req, res) => {
+    sendData(res, scopedFor(res, 'settings', await service.setLogo(req.body as Record<string, unknown>, actorOf(res))));
+  });
+
+  router.delete('/api/v1/settings/logo', requireAuth(), requirePermission('settings.manage'), async (_req, res) => {
+    sendData(res, scopedFor(res, 'settings', await service.removeLogo(actorOf(res))));
+  });
+
   return router;
 }
