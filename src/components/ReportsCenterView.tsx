@@ -33,7 +33,7 @@ import type {
 } from '../../shared/types';
 import { formatDateTime, formatMoney } from '../i18n';
 import { hasPermission } from '../../shared/permissions';
-import { riyadhToday } from '../../shared/dates';
+import { riyadhDate, riyadhDayOf, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
 
 export type ReportCategoryId =
@@ -166,7 +166,7 @@ function csvEscape(raw: string): string {
 }
 
 function inDateRange(isoOrDate: string, fromDate: string, toDate: string): boolean {
-  const day = isoOrDate.slice(0, 10);
+  const day = riyadhDayOf(isoOrDate);
   if (fromDate && day < fromDate) return false;
   if (toDate && day > toDate) return false;
   return true;
@@ -1294,7 +1294,7 @@ export function ReportsCenterView({
             searchBlob: `${s.invoice_number} ${s.customer_name}`,
             tone: 'positive' as const,
             cells: {
-              date: s.created_at.slice(0, 10),
+              date: riyadhDayOf(s.created_at),
               ref: s.invoice_number,
               kind: isAr ? 'إيراد مبيعات' : 'Sales Revenue',
               party: s.customer_name,
@@ -1320,7 +1320,7 @@ export function ReportsCenterView({
             searchBlob: `${p.purchase_number} ${p.supplier_name}`,
             tone: 'warning' as const,
             cells: {
-              date: (p.received_at || p.created_at).slice(0, 10),
+              date: riyadhDayOf(p.received_at || p.created_at),
               ref: p.purchase_number,
               kind: isAr ? 'مشتريات مخزون' : 'Inventory Purchase',
               party: p.supplier_name,
@@ -1744,7 +1744,7 @@ export function ReportsCenterView({
               name: isAr ? p.name_ar : p.name_en,
               stock: String(p.stock_qty),
               sold: String(sold),
-              lastSale: lastSale ? lastSale.slice(0, 10) : isAr ? 'لم يبع' : 'Never',
+              lastSale: lastSale ? riyadhDayOf(lastSale) : isAr ? 'لم يبع' : 'Never',
               capital: num(tiedCapital),
               status:
                 sold === 0
@@ -1928,7 +1928,7 @@ export function ReportsCenterView({
           { count: number; returns: number; netSub: number; vat: number; grand: number }
         >();
         for (const inv of scopedInvoices) {
-          const day = inv.created_at.slice(0, 10);
+          const day = riyadhDayOf(inv.created_at);
           const sign = inv.invoice_type_code === '381' ? -1 : 1;
           const prev = dayMap.get(day) ?? { count: 0, returns: 0, netSub: 0, vat: 0, grand: 0 };
           if (sign > 0) prev.count += 1;
@@ -2233,7 +2233,7 @@ export function ReportsCenterView({
             tone: p.grand_total - p.paid_amount > 0 ? 'warning' : 'positive',
             cells: {
               no: p.purchase_number,
-              date: (p.received_at || p.created_at).slice(0, 10),
+              date: riyadhDayOf(p.received_at || p.created_at),
               supplier: p.supplier_name,
               sub: num(p.subtotal),
               vat: num(p.vat_total),
@@ -2345,7 +2345,7 @@ export function ReportsCenterView({
 
   const applyPreset = (preset: 'all' | 'today' | 'week' | 'month') => {
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = riyadhToday();
     if (preset === 'all') {
       setFromDate('');
       setToDate('');
@@ -2357,7 +2357,7 @@ export function ReportsCenterView({
       return;
     }
     if (preset === 'week') {
-      const start = new Date(now.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
+      const start = riyadhDate(new Date(now.getTime() - 6 * 86_400_000));
       setFromDate(start);
       setToDate(todayStr);
       return;
@@ -2382,7 +2382,7 @@ export function ReportsCenterView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mizan-${activeReport ?? 'report'}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `mizan-${activeReport ?? 'report'}-${riyadhToday()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     onNotify(isAr ? 'تم تصدير التقرير بصيغة CSV' : 'Report exported to CSV');

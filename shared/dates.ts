@@ -14,6 +14,17 @@ export function riyadhDate(date: Date = new Date()): string {
   return new Date(date.getTime() + RIYADH_UTC_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/**
+ * The Riyadh calendar day of a stored value (R4.5): a time stamp
+ * (2026-11-29T22:30:00.000Z is 2026-11-30 in Riyadh) or a date already
+ * (YYYY-MM-DD, such as a voucher date), which is kept as it is.
+ */
+export function riyadhDayOf(value: string): string {
+  if (ISO_DATE.test(value)) return value;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? value.slice(0, 10) : riyadhDate(new Date(time));
+}
+
 /** Today in Riyadh as YYYY-MM-DD. */
 export const riyadhToday = (): string => riyadhDate(new Date());
 

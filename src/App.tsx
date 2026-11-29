@@ -32,6 +32,8 @@ import { PublicInvoicePage } from './components/PublicInvoicePage';
 import { readStoredDarkMode, storeDarkMode } from './theme';
 import { ApiError, createApiClient, errorMessage, jsonRequest } from './api/client';
 import { allowedRoutes, pathForSection, pathForTab, routeFor } from './routes';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { LanguageContext } from './i18n-context';
 
 /**
  * Screens loaded when first opened (R4.2, owner's option): the till starts
@@ -67,6 +69,7 @@ function createQueryClient(): QueryClient {
 export default function App() {
   const [queryClient] = useState(createQueryClient);
   return (
+    <ErrorBoundary lang="ar">
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
@@ -76,6 +79,7 @@ export default function App() {
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
 
@@ -153,6 +157,7 @@ function AppShell() {
   }
 
   return (
+    <LanguageContext.Provider value={lang}>
     <PosWorkspace
       lang={lang}
       darkMode={darkMode}
@@ -168,6 +173,7 @@ function AppShell() {
         queryClient.clear();
       }}
     />
+    </LanguageContext.Provider>
   );
 }
 
@@ -350,11 +356,11 @@ function PosWorkspace({
         const body = await client.request<{ data: AuditLogEntry[]; meta?: { total?: number } }>(`/api/v1/audit-logs?${params.toString()}`);
         return { rows: body.data, total: body.meta?.total ?? body.data.length };
       } catch (err) {
-        reportFailure(err, isAr ? 'تعذّر تحميل سجل التدقيق' : 'Could not load the audit log');
+        reportFailure(err, t.auditLoadFailed);
         return null;
       }
     },
-    [client, reportFailure, isAr]
+    [client, reportFailure, t.auditLoadFailed]
   );
 
   const handleLogout = async () => {
@@ -491,7 +497,7 @@ function PosWorkspace({
     if (body.customers) {
       setData((prev) => (prev ? { ...prev, customers: body.customers! } : prev));
     }
-    notify(isAr ? 'تمت إضافة العميل' : 'Customer added');
+    notify(t.customerAdded);
     return body.customerId ?? 0;
   };
 
@@ -515,7 +521,7 @@ function PosWorkspace({
     if (body.customers) {
       setData((prev) => (prev ? { ...prev, customers: body.customers! } : prev));
     }
-    notify(isAr ? 'تم تحديث بيانات العميل' : 'Customer updated');
+    notify(t.customerUpdated);
     return true;
   };
 
@@ -544,7 +550,7 @@ function PosWorkspace({
     }>('/api/products', jsonRequest('POST', payload), 'Failed to add product');
     if (!body) return false;
     mergeCatalog(body);
-    notify(isAr ? 'تمت إضافة الصنف بنجاح' : 'Product added');
+    notify(t.productAdded);
     return true;
   };
 
@@ -558,7 +564,7 @@ function PosWorkspace({
     }>(`/api/products/${id}`, jsonRequest('PUT', payload), 'Failed to update product');
     if (!body) return false;
     mergeCatalog(body);
-    notify(isAr ? 'تم تحديث بيانات الصنف' : 'Product updated');
+    notify(t.productUpdated);
     return true;
   };
 
@@ -577,7 +583,7 @@ function PosWorkspace({
     if (!body) return null;
     if (!dryRun) {
       mergeCatalog(body);
-      notify(isAr ? `تم استيراد ${body.imported} صنف` : `${body.imported} products imported`);
+      notify(t.productsImported(body.imported));
     }
     return body;
   };
@@ -590,7 +596,7 @@ function PosWorkspace({
     }>('/api/categories', jsonRequest('POST', payload), 'Failed to add category');
     if (!body) return 0;
     mergeCatalog(body);
-    notify(isAr ? 'تمت إضافة التصنيف' : 'Category added');
+    notify(t.categoryAdded);
     return body.category?.id ?? 0;
   };
 
@@ -604,7 +610,7 @@ function PosWorkspace({
     }>(`/api/categories/${id}`, jsonRequest('PUT', payload), 'Failed to update category');
     if (!body) return false;
     mergeCatalog(body);
-    notify(isAr ? 'تم تحديث التصنيف وأصنافه' : 'Category and its products updated');
+    notify(t.categoryUpdated);
     return true;
   };
 
@@ -616,7 +622,7 @@ function PosWorkspace({
     );
     if (!body) return false;
     mergeCatalog(body);
-    notify(isAr ? 'تم حذف التصنيف' : 'Category deleted');
+    notify(t.categoryDeleted);
     return true;
   };
 
@@ -652,7 +658,7 @@ function PosWorkspace({
           }
         : prev
     );
-    notify(isAr ? 'تم تحديث الرصيد المخزني' : 'Stock updated');
+    notify(t.stockUpdated);
     return true;
   };
 
@@ -674,7 +680,7 @@ function PosWorkspace({
     if (body.suppliers) {
       setData((prev) => (prev ? { ...prev, suppliers: body.suppliers! } : prev));
     }
-    notify(isAr ? 'تمت إضافة المورد بنجاح' : 'Supplier added');
+    notify(t.supplierAdded);
     return body.supplierId ?? 0;
   };
 
@@ -721,7 +727,7 @@ function PosWorkspace({
     if (body.purchases) {
       setData((prev) => (prev ? { ...prev, purchases: body.purchases! } : prev));
     }
-    notify(isAr ? 'تم تسجيل دفعة السداد للمورد' : 'Supplier payment recorded');
+    notify(t.supplierPaymentRecorded);
     return true;
   };
 
@@ -743,7 +749,7 @@ function PosWorkspace({
     if (body.vouchers) {
       setData((prev) => (prev ? { ...prev, vouchers: body.vouchers! } : prev));
     }
-    notify(isAr ? 'تم حفظ السند بنجاح' : 'Voucher saved');
+    notify(t.voucherSaved);
     return true;
   };
 
@@ -758,7 +764,7 @@ function PosWorkspace({
     if (body.vouchers) {
       setData((prev) => (prev ? { ...prev, vouchers: body.vouchers! } : prev));
     }
-    notify(isAr ? 'تم إلغاء السند' : 'Voucher voided');
+    notify(t.voucherVoided);
     return true;
   };
 
@@ -774,7 +780,7 @@ function PosWorkspace({
     if (body.settings) {
       setData((prev) => (prev ? { ...prev, settings: body.settings! } : prev));
     }
-    notify(isAr ? 'تم حفظ الإعدادات' : 'Settings saved');
+    notify(t.settingsSaved);
     return true;
   };
 
@@ -783,12 +789,12 @@ function PosWorkspace({
     const body = await callApi<{ data?: OrganizationSettings }>(
       '/api/v1/settings/logo',
       jsonRequest('PUT', { image }),
-      isAr ? 'تعذّر حفظ الشعار' : 'Could not save the logo'
+      t.logoSaveFailed
     );
     if (!body?.data) return false;
     const settings = body.data;
     setData((prev) => (prev ? { ...prev, settings } : prev));
-    notify(isAr ? 'تم حفظ الشعار' : 'Logo saved');
+    notify(t.logoSaved);
     return true;
   };
 
@@ -796,12 +802,12 @@ function PosWorkspace({
     const body = await callApi<{ data?: OrganizationSettings }>(
       '/api/v1/settings/logo',
       { method: 'DELETE' },
-      isAr ? 'تعذّر حذف الشعار' : 'Could not remove the logo'
+      t.logoRemoveFailed
     );
     if (!body?.data) return false;
     const settings = body.data;
     setData((prev) => (prev ? { ...prev, settings } : prev));
-    notify(isAr ? 'تم حذف الشعار' : 'Logo removed');
+    notify(t.logoRemoved);
     return true;
   };
 
@@ -860,7 +866,7 @@ function PosWorkspace({
           }
         : prev
     );
-    notify(isAr ? 'تمت إضافة المستخدم بنجاح' : 'User created successfully');
+    notify(t.userCreated);
     return true;
   };
 
@@ -893,7 +899,7 @@ function PosWorkspace({
     if (body.currentUser) {
       onAuthUserUpdated(body.currentUser);
     }
-    notify(isAr ? 'تم تحديث بيانات المستخدم' : 'User updated');
+    notify(t.userUpdated);
     return true;
   };
 
@@ -912,7 +918,7 @@ function PosWorkspace({
           }
         : prev
     );
-    notify(isAr ? 'تم حذف المستخدم' : 'User deleted');
+    notify(t.userDeleted);
     return true;
   };
 
@@ -936,7 +942,7 @@ function PosWorkspace({
           }
         : prev
     );
-    notify(isAr ? 'تم إنشاء الدور الوظيفي' : 'Role created');
+    notify(t.roleCreated);
     return body.role ?? null;
   };
 
@@ -968,7 +974,7 @@ function PosWorkspace({
     if (body.currentUser) {
       onAuthUserUpdated(body.currentUser);
     }
-    notify(isAr ? 'تم حفظ صلاحيات الدور بنجاح' : 'Role permissions saved');
+    notify(t.rolePermissionsSaved);
     return true;
   };
 
@@ -987,7 +993,7 @@ function PosWorkspace({
           }
         : prev
     );
-    notify(isAr ? 'تم حذف الدور' : 'Role deleted');
+    notify(t.roleDeleted);
     return true;
   };
 
@@ -1066,14 +1072,23 @@ function PosWorkspace({
               onClick={fetchBootstrap}
               className="px-4 py-2 text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-lg"
             >
-              {isAr ? 'إعادة المحاولة' : 'Retry'}
+              {t.retry}
             </button>
           </div>
         ) : (
+          // A screen that fails shows a message instead of blanking the page;
+          // another screen starts afresh (R4.5).
+          <ErrorBoundary
+            // The resolved screen, not the address: / turning into /pos must not
+            // remount the till (and empty a cart being filled).
+            key={current?.path ?? 'none'}
+            lang={lang}
+            onGoHome={section !== 'pos' && pathForSection(authUser, 'pos') ? () => setSection('pos') : undefined}
+          >
           <Suspense
             fallback={
               <div role="status" className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
-                {isAr ? 'جاري التحميل...' : 'Loading...'}
+                {t.loading}
               </div>
             }
           >
@@ -1185,6 +1200,7 @@ function PosWorkspace({
               />
             )}
           </Suspense>
+          </ErrorBoundary>
         )}
       </main>
 

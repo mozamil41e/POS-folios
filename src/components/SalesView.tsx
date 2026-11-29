@@ -26,6 +26,7 @@ import type {
   Product,
 } from '../../shared/types';
 import { formatDateTime, formatMoney, translations } from '../i18n';
+import { riyadhDayOf, riyadhToday } from '../../shared/dates';
 import { hasPermission } from '../../shared/permissions';
 import { buildPublicInvoiceUrl } from './InvoiceReceiptModal';
 import { isValidVatNumber } from '../../shared/validation';
@@ -234,16 +235,16 @@ export function SalesView({
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase();
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-    const monthPrefix = now.toISOString().slice(0, 7);
+    const todayStr = riyadhToday();
+    const monthPrefix = todayStr.slice(0, 7);
     const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).getTime();
 
     return invoices.filter((inv) => {
       if (typeFilter !== 'all' && inv.invoice_type_code !== typeFilter) return false;
       if (paymentFilter !== 'all' && inv.payment_method !== paymentFilter) return false;
 
-      if (periodFilter === 'today' && !inv.created_at.startsWith(todayStr)) return false;
-      if (periodFilter === 'month' && !inv.created_at.startsWith(monthPrefix)) return false;
+      if (periodFilter === 'today' && riyadhDayOf(inv.created_at) !== todayStr) return false;
+      if (periodFilter === 'month' && !riyadhDayOf(inv.created_at).startsWith(monthPrefix)) return false;
       if (periodFilter === '7d' && new Date(inv.created_at).getTime() < sevenDaysAgo) {
         return false;
       }
@@ -280,7 +281,7 @@ export function SalesView({
 
     for (const inv of invoices) {
       const sign = inv.invoice_type_code === '381' ? -1 : 1;
-      const dayKey = inv.created_at.slice(0, 10);
+      const dayKey = riyadhDayOf(inv.created_at);
       const dayEntry = dailyMap.get(dayKey) ?? {
         date: dayKey,
         salesCount: 0,
@@ -433,7 +434,7 @@ export function SalesView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mizan-sales-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `mizan-sales-${riyadhToday()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
