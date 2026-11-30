@@ -1,0 +1,277 @@
+// @vitest-environment jsdom
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../../src/App.tsx';
+import type { AuthUser, BootstrapPayload, Invoice, RoleRecord } from '../../shared/types.ts';
+import { admin, CATEGORIES, CUSTOMER, INVOICE, PRODUCT, SETTINGS } from './fixtures.ts';
+
+// R4.6e: every save App hands to the screens, written before the save
+// functions moved out of App.tsx and kept unchanged after. The screens are
+// stand-ins that keep the props App gives them; each case calls one save the
+// way its screen does, against a fake server, and checks what was sent, what
+// came back, the message shown and the lists the screens then get.
+
+type Props = Record<string, unknown>;
+const seen = vi.hoisted(() => ({}) as Record<string, Props>);
+
+vi.mock('../../src/components/PosTerminalView.tsx', () => ({
+  PosTerminalView: (props: Props) => {
+    seen.pos = props;
+    return null;
+  },
+}));
+vi.mock('../../src/features/sales/SalesView.tsx', () => ({
+  SalesView: (props: Props) => {
+    seen.sales = props;
+    return null;
+  },
+}));
+vi.mock('../../src/features/inventory/InventoryView.tsx', () => ({
+  InventoryView: (props: Props) => {
+    seen.inventory = props;
+    return null;
+  },
+}));
+vi.mock('../../src/features/purchases/PurchasesView.tsx', () => ({
+  PurchasesView: (props: Props) => {
+    seen.purchases = props;
+    return null;
+  },
+}));
+vi.mock('../../src/features/settings/InvoicesSettingsView.tsx', () => ({
+  InvoicesSettingsView: (props: Props) => {
+    seen.settings = props;
+    return null;
+  },
+}));
+vi.mock('../../src/components/InvoiceReceiptModal.tsx', () => ({
+  buildPublicInvoiceUrl: (uuid: string) => `/i/${uuid}`,
+  InvoiceReceiptModal: (props: Props) => {
+    seen.receipt = props;
+    const invoice = props.invoice as Invoice;
+    return <p data-testid="receipt">{`${invoice.invoice_number} auto=${String(props.autoPrint)}`}</p>;
+  },
+}));
+
+type Reply = { status: number; body?: unknown };
+interface Sent {
+  method: string;
+  path: string;
+  query: string;
+  body: unknown;
+  headers: Headers;
+}
+let routes: Record<string, (body: unknown) => Reply>;
+let sent: Sent[];
+
+const SOLD: Invoice = { ...INVOICE, id: 30, invoice_number: 'INV-2026-00030' };
+const CREDIT: Invoice = { ...INVOICE, id: 31, invoice_number: 'CN-2026-00001', invoice_type_code: '381', related_invoice_number: SOLD.invoice_number };
+const ROLE: RoleRecord = { id: 5, slug: 'custom-5', name_ar: 'مشرف', name_en: 'Supervisor', description_ar: '', description_en: '', permissions: ['pos.access'], is_system: 0, created_at: '2026-11-01T08:00:00.000Z' };
+const RENAMED: AuthUser = { ...admin(), full_name: 'المدير الجديد' };
+const RESTOCKED = [{ ...PRODUCT, stock_qty: 40 }];
+
+beforeEach(() => {
+  for (const key of Object.keys(seen)) delete seen[key];
+  sent = [];
+  const workspace: BootstrapPayload = {
+    settings: SETTINGS,
+    products: [PRODUCT],
+    categories: CATEGORIES,
+    customers: [CUSTOMER],
+    invoices: [INVOICE],
+    heldCarts: [],
+    movements: [],
+    suppliers: [],
+    purchases: [],
+    vouchers: [],
+    users: [],
+    roles: [],
+  };
+  routes = {
+    'GET /api/auth/me': () => ({ status: 200, body: { user: admin() } }),
+    'GET /api/auth/status': () => ({ status: 200, body: { hasUsers: true, setupTokenRequired: false } }),
+    'GET /api/bootstrap': () => ({ status: 200, body: workspace }),
+  };
+  vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    sent.push({ method, path: url.pathname, query: url.search, body, headers: new Headers(init?.headers) });
+    const handler = routes[`${method} ${url.pathname}`];
+    const reply = handler ? handler(body) : { status: 404, body: { error: 'no fake route' } };
+    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
+      status: reply.status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+type Screen = 'pos' | 'sales' | 'inventory' | 'purchases' | 'settings';
+const PATHS: Record<Screen, string> = { pos: '/pos', sales: '/sales', inventory: '/inventory', purchases: '/purchases', settings: '/settings' };
+
+async function open(screenKey: Screen) {
+  window.history.replaceState(null, '', PATHS[screenKey]);
+  render(<App />);
+  await waitFor(() => expect(seen[screenKey]).toBeDefined());
+}
+
+async function save(screenKey: Screen, name: string, ...args: unknown[]): Promise<unknown> {
+  const fn = seen[screenKey][name];
+  if (typeof fn !== 'function') throw new Error(`${screenKey} has no ${name}`);
+  let result: unknown;
+  await act(async () => {
+    result = await (fn as (...a: unknown[]) => Promise<unknown>)(...args);
+  });
+  return result;
+}
+
+const lastSent = () => sent[sent.length - 1];
+const toast = () => document.querySelector('[aria-live="polite"]')?.textContent ?? '';
+
+interface Case {
+  name: string;
+  screen: Screen;
+  handler: string;
+  args: unknown[];
+  route: string;
+  reply: Reply;
+  /** The JSON body sent; none for a request without one (DELETE, the credit note). */
+  sends?: unknown;
+  returns: unknown;
+  /** The message line afterwards; none means it stays empty. */
+  message?: string;
+  /** The list the screen gets afterwards. */
+  after?: { prop: string; equals: unknown };
+}
+
+const cases: Case[] = [
+  // The till
+  { name: 'holds a cart', screen: 'pos', handler: 'onHoldCart', args: [{ label: 'طاولة 3', items: [{ product_id: 11, qty: 2 }], discount: 0, customer_id: null, invoice_subtype: '0200000' }], route: 'POST /api/carts/hold', reply: { status: 201, body: { heldCarts: [{ id: 5 }] } }, sends: { label: 'طاولة 3', items: [{ product_id: 11, qty: 2 }], discount: 0, customer_id: null, invoice_subtype: '0200000' }, returns: true, after: { prop: 'heldCarts', equals: [{ id: 5 }] } },
+  { name: 'removes a held cart', screen: 'pos', handler: 'onDeleteHeldCart', args: [5], route: 'DELETE /api/carts/hold/5', reply: { status: 200, body: { heldCarts: [] } }, returns: true, after: { prop: 'heldCarts', equals: [] } },
+  { name: 'adds a customer from the till', screen: 'pos', handler: 'onCreateCustomer', args: [{ name_ar: 'عميل', name_en: '', vat_number: '', cr_number: '', address_ar: '', phone: '' }], route: 'POST /api/customers', reply: { status: 201, body: { customerId: 9, customers: [{ ...CUSTOMER, id: 9 }] } }, sends: { name_ar: 'عميل', name_en: '', vat_number: '', cr_number: '', address_ar: '', phone: '' }, returns: 9, message: 'تمت إضافة العميل', after: { prop: 'customers', equals: [{ ...CUSTOMER, id: 9 }] } },
+  // Sales
+  { name: 'updates a customer', screen: 'sales', handler: 'onUpdateCustomer', args: [3, { name_ar: 'شركة', name_en: '', vat_number: '', cr_number: '', address_ar: '', phone: '0500000009' }], route: 'PUT /api/customers/3', reply: { status: 200, body: { customers: [CUSTOMER] } }, sends: { name_ar: 'شركة', name_en: '', vat_number: '', cr_number: '', address_ar: '', phone: '0500000009' }, returns: true, message: 'تم تحديث بيانات العميل' },
+  // Inventory
+  { name: 'adds a product', screen: 'inventory', handler: 'onCreateProduct', args: [{ sku: 'NEW-1', name_ar: 'جديد', sell_price: 9 }], route: 'POST /api/products', reply: { status: 201, body: { products: RESTOCKED, categories: CATEGORIES, movements: [] } }, sends: { sku: 'NEW-1', name_ar: 'جديد', sell_price: 9 }, returns: true, message: 'تمت إضافة الصنف بنجاح', after: { prop: 'products', equals: RESTOCKED } },
+  { name: 'updates a product', screen: 'inventory', handler: 'onUpdateProduct', args: [11, { sell_price: 32 }], route: 'PUT /api/products/11', reply: { status: 200, body: { products: RESTOCKED } }, sends: { sell_price: 32 }, returns: true, message: 'تم تحديث بيانات الصنف', after: { prop: 'products', equals: RESTOCKED } },
+  { name: 'previews an import without changing anything', screen: 'inventory', handler: 'onPreviewImport', args: ['sku,name_ar,sell_price'], route: 'POST /api/products/import', reply: { status: 200, body: { totalRows: 1, validRows: 1, imported: 0, fileProblems: [], rowProblems: [], newCategories: [] } }, sends: { csv: 'sku,name_ar,sell_price', dryRun: true }, returns: { totalRows: 1, validRows: 1, imported: 0, fileProblems: [], rowProblems: [], newCategories: [] }, after: { prop: 'products', equals: [PRODUCT] } },
+  { name: 'imports products', screen: 'inventory', handler: 'onImportProducts', args: ['csv'], route: 'POST /api/products/import', reply: { status: 200, body: { totalRows: 2, validRows: 2, imported: 2, fileProblems: [], rowProblems: [], newCategories: [], products: RESTOCKED } }, sends: { csv: 'csv', dryRun: false }, returns: { totalRows: 2, validRows: 2, imported: 2, fileProblems: [], rowProblems: [], newCategories: [], products: RESTOCKED }, message: 'تم استيراد 2 صنف', after: { prop: 'products', equals: RESTOCKED } },
+  { name: 'adds a category', screen: 'inventory', handler: 'onCreateCategory', args: [{ name_ar: 'حلويات', name_en: '' }], route: 'POST /api/categories', reply: { status: 201, body: { category: { id: 7 }, categories: [CATEGORIES[0]] } }, sends: { name_ar: 'حلويات', name_en: '' }, returns: 7, message: 'تمت إضافة التصنيف', after: { prop: 'categories', equals: [CATEGORIES[0]] } },
+  { name: 'renames a category', screen: 'inventory', handler: 'onUpdateCategory', args: [2, { name_ar: 'مشروبات باردة', name_en: '' }], route: 'PUT /api/categories/2', reply: { status: 200, body: { categories: CATEGORIES } }, sends: { name_ar: 'مشروبات باردة', name_en: '' }, returns: true, message: 'تم تحديث التصنيف وأصنافه' },
+  { name: 'deletes a category', screen: 'inventory', handler: 'onDeleteCategory', args: [2], route: 'DELETE /api/categories/2', reply: { status: 200, body: { categories: [CATEGORIES[0]] } }, returns: true, message: 'تم حذف التصنيف', after: { prop: 'categories', equals: [CATEGORIES[0]] } },
+  { name: 'reorders the categories quietly', screen: 'inventory', handler: 'onReorderCategories', args: [[2, 1]], route: 'POST /api/categories/order', reply: { status: 200, body: { categories: CATEGORIES } }, sends: { ids: [2, 1] }, returns: true, message: '' },
+  { name: 'records a stock movement', screen: 'inventory', handler: 'onStockMovement', args: [{ product_id: 11, type: 'purchase', qty: 20, notes: '' }], route: 'POST /api/inventory/movement', reply: { status: 201, body: { products: RESTOCKED, movements: [{ id: 1 }] } }, sends: { product_id: 11, type: 'purchase', qty: 20, notes: '' }, returns: true, message: 'تم تحديث الرصيد المخزني', after: { prop: 'movements', equals: [{ id: 1 }] } },
+  // Purchases
+  { name: 'adds a supplier', screen: 'purchases', handler: 'onCreateSupplier', args: [{ name_ar: 'مورد', name_en: '', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '' }], route: 'POST /api/suppliers', reply: { status: 201, body: { supplierId: 4, suppliers: [{ id: 4 }] } }, sends: { name_ar: 'مورد', name_en: '', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '' }, returns: 4, message: 'تمت إضافة المورد بنجاح', after: { prop: 'suppliers', equals: [{ id: 4 }] } },
+  { name: 'records a purchase', screen: 'purchases', handler: 'onCreatePurchase', args: [{ supplier_id: 4, supplier_invoice_no: '', payment_status: 'paid', paid_amount: 0, notes: '', items: [{ product_id: 11, qty: 10, unit_cost: 12, tax_rate: 15 }] }], route: 'POST /api/purchases', reply: { status: 201, body: { purchase: { purchase_number: 'PO-2026-00009' }, purchases: [{ id: 9 }], products: RESTOCKED, movements: [] } }, sends: { supplier_id: 4, supplier_invoice_no: '', payment_status: 'paid', paid_amount: 0, notes: '', items: [{ product_id: 11, qty: 10, unit_cost: 12, tax_rate: 15 }] }, returns: true, message: 'تم تسجيل فاتورة المشتريات PO-2026-00009 وتحديث المخزون', after: { prop: 'purchases', equals: [{ id: 9 }] } },
+  { name: 'pays a supplier', screen: 'purchases', handler: 'onPayPurchase', args: [9, 50], route: 'POST /api/purchases/9/pay', reply: { status: 200, body: { purchases: [{ id: 9, paid_amount: 50 }] } }, sends: { amount: 50 }, returns: true, message: 'تم تسجيل دفعة السداد للمورد', after: { prop: 'purchases', equals: [{ id: 9, paid_amount: 50 }] } },
+  // Reports & settings
+  { name: 'saves a voucher', screen: 'settings', handler: 'onCreateVoucher', args: [{ voucher_type: 'payment', payment_channel: 'cash', party_name: 'كهرباء', category: 'utilities', amount: 300, notes: '', voucher_date: '2026-11-30' }], route: 'POST /api/vouchers', reply: { status: 201, body: { vouchers: [{ id: 1 }] } }, sends: { voucher_type: 'payment', payment_channel: 'cash', party_name: 'كهرباء', category: 'utilities', amount: 300, notes: '', voucher_date: '2026-11-30' }, returns: true, message: 'تم حفظ السند بنجاح', after: { prop: 'vouchers', equals: [{ id: 1 }] } },
+  { name: 'voids a voucher', screen: 'settings', handler: 'onVoidVoucher', args: [1, 'خطأ في المبلغ'], route: 'POST /api/vouchers/1/void', reply: { status: 200, body: { vouchers: [] } }, sends: { reason: 'خطأ في المبلغ' }, returns: true, message: 'تم إلغاء السند', after: { prop: 'vouchers', equals: [] } },
+  { name: 'saves the settings', screen: 'settings', handler: 'onUpdateSettings', args: [{ name_ar: 'مطعم الحي' }], route: 'PUT /api/settings', reply: { status: 200, body: { settings: { ...SETTINGS, name_ar: 'مطعم الحي' } } }, sends: { name_ar: 'مطعم الحي' }, returns: true, message: 'تم حفظ الإعدادات', after: { prop: 'settings', equals: { ...SETTINGS, name_ar: 'مطعم الحي' } } },
+  { name: 'uploads the logo', screen: 'settings', handler: 'onUploadLogo', args: ['data:image/png;base64,AAAA'], route: 'PUT /api/v1/settings/logo', reply: { status: 200, body: { data: { ...SETTINGS, logo_updated_at: '2026-11-30T10:00:00.000Z' } } }, sends: { image: 'data:image/png;base64,AAAA' }, returns: true, message: 'تم حفظ الشعار', after: { prop: 'settings', equals: { ...SETTINGS, logo_updated_at: '2026-11-30T10:00:00.000Z' } } },
+  { name: 'removes the logo', screen: 'settings', handler: 'onRemoveLogo', args: [], route: 'DELETE /api/v1/settings/logo', reply: { status: 200, body: { data: SETTINGS } }, returns: true, message: 'تم حذف الشعار' },
+  { name: 'adds a user', screen: 'settings', handler: 'onCreateUser', args: [{ full_name: 'ليلى', email: 'l@test.local', phone: '', password: 'pass-12345', role_id: 2, is_active: true }], route: 'POST /api/users', reply: { status: 201, body: { users: [{ id: 8 }], roles: [ROLE] } }, sends: { full_name: 'ليلى', email: 'l@test.local', phone: '', password: 'pass-12345', role_id: 2, is_active: true }, returns: true, message: 'تمت إضافة المستخدم بنجاح', after: { prop: 'users', equals: [{ id: 8 }] } },
+  { name: 'updates a user, and the signed-in user when it is them', screen: 'settings', handler: 'onUpdateUser', args: [1, { full_name: 'المدير الجديد', email: 'a@test.local', phone: '', role_id: 1, is_active: true }], route: 'PUT /api/users/1', reply: { status: 200, body: { users: [{ id: 1 }], roles: [ROLE], currentUser: RENAMED } }, sends: { full_name: 'المدير الجديد', email: 'a@test.local', phone: '', role_id: 1, is_active: true }, returns: true, message: 'تم تحديث بيانات المستخدم', after: { prop: 'currentUser', equals: RENAMED } },
+  { name: 'deletes a user', screen: 'settings', handler: 'onDeleteUser', args: [8], route: 'DELETE /api/users/8', reply: { status: 200, body: { users: [] } }, returns: true, message: 'تم حذف المستخدم', after: { prop: 'users', equals: [] } },
+  { name: 'creates a role', screen: 'settings', handler: 'onCreateRole', args: [{ name_ar: 'مشرف', name_en: 'Supervisor', description_ar: '', description_en: '', permissions: ['pos.access'] }], route: 'POST /api/roles', reply: { status: 201, body: { role: ROLE, roles: [ROLE] } }, sends: { name_ar: 'مشرف', name_en: 'Supervisor', description_ar: '', description_en: '', permissions: ['pos.access'] }, returns: ROLE, message: 'تم إنشاء الدور الوظيفي', after: { prop: 'roles', equals: [ROLE] } },
+  { name: "saves a role's permissions", screen: 'settings', handler: 'onUpdateRole', args: [5, { name_ar: 'مشرف', name_en: 'Supervisor', description_ar: '', description_en: '', permissions: [] }], route: 'PUT /api/roles/5', reply: { status: 200, body: { roles: [ROLE], users: [{ id: 2 }] } }, sends: { name_ar: 'مشرف', name_en: 'Supervisor', description_ar: '', description_en: '', permissions: [] }, returns: true, message: 'تم حفظ صلاحيات الدور بنجاح', after: { prop: 'users', equals: [{ id: 2 }] } },
+  { name: 'deletes a role', screen: 'settings', handler: 'onDeleteRole', args: [5], route: 'DELETE /api/roles/5', reply: { status: 200, body: { roles: [] } }, returns: true, message: 'تم حذف الدور', after: { prop: 'roles', equals: [] } },
+];
+
+describe('each save sends, answers, says and updates as before R4.6e', () => {
+  it.each(cases)('$name', async (c) => {
+    routes[c.route] = () => c.reply;
+    await open(c.screen);
+    const result = await save(c.screen, c.handler, ...c.args);
+    expect(result).toEqual(c.returns);
+    const request = lastSent();
+    expect(`${request.method} ${request.path}`).toBe(c.route);
+    expect(request.body).toEqual(c.sends);
+    expect(toast()).toBe(c.message ?? '');
+  });
+
+  const updating = cases.flatMap((c) => (c.after ? [{ ...c, after: c.after }] : []));
+  it.each(updating)('$name: the screen gets what the server answered', async (c) => {
+    routes[c.route] = () => c.reply;
+    await open(c.screen);
+    await save(c.screen, c.handler, ...c.args);
+    await waitFor(() => expect(seen[c.screen][c.after.prop]).toEqual(c.after.equals));
+  });
+
+  it.each(cases.filter((c) => c.handler !== 'onPreviewImport'))('$name: a refusal is said, and nothing is kept', async (c) => {
+    routes[c.route] = () => ({ status: 400, body: { error: 'Refused.', code: 'VALIDATION_FAILED', field: 'name_ar', reason: 'REQUIRED' } });
+    await open(c.screen);
+    const result = await save(c.screen, c.handler, ...c.args);
+    expect(result === false || result === 0 || result === null).toBe(true);
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+});
+
+describe('the sale and the credit note open the receipt', () => {
+  it('sells with the key in the Idempotency-Key header, and auto-prints when the settings say so', async () => {
+    routes['POST /api/invoices'] = () => ({
+      status: 201,
+      body: { invoice: SOLD, settings: { ...SETTINGS, auto_print_receipt: 1 }, products: RESTOCKED, invoices: [SOLD], movements: [] },
+    });
+    await open('pos');
+    const payload = { items: [{ product_id: 11, qty: 1 }], invoice_subtype: '0200000', payment_method: 'cash', cash_amount: 30, discount_total: 0, customer_id: null };
+    expect(await save('pos', 'onCheckout', { ...payload, idempotency_key: 'key-0001' })).toBe(true);
+    expect(lastSent().body).toEqual(payload);
+    expect(lastSent().headers.get('Idempotency-Key')).toBe('key-0001');
+    expect(toast()).toBe(`تم إصدار الفاتورة ${SOLD.invoice_number}`);
+    expect(screen.getByTestId('receipt').textContent).toBe(`${SOLD.invoice_number} auto=true`);
+    await waitFor(() => expect(seen.pos.products).toEqual(RESTOCKED));
+  });
+
+  it('issues a credit note and shows its receipt, never printed by itself', async () => {
+    routes[`POST /api/invoices/${INVOICE.id}/credit-note`] = () => ({ status: 201, body: { invoice: CREDIT, invoices: [INVOICE, CREDIT] } });
+    await open('sales');
+    expect(await save('sales', 'onCreditNote', INVOICE.id)).toBe(true);
+    expect(toast()).toBe(`تم إصدار إشعار دائن ${CREDIT.invoice_number}`);
+    expect(screen.getByTestId('receipt').textContent).toBe(`${CREDIT.invoice_number} auto=false`);
+    await waitFor(() => expect(seen.sales.invoices).toEqual([INVOICE, CREDIT]));
+  });
+
+  it('opens a receipt from the sales screen without printing it', async () => {
+    await open('sales');
+    act(() => (seen.sales.onOpenReceipt as (invoice: Invoice) => void)(SOLD));
+    expect(screen.getByTestId('receipt').textContent).toBe(`${SOLD.invoice_number} auto=false`);
+  });
+});
+
+describe('the audit log and the session', () => {
+  it('reads a page of the audit log with its filters', async () => {
+    routes['GET /api/v1/audit-logs'] = () => ({ status: 200, body: { data: [{ id: 1 }], meta: { page: 2, pageSize: 10, total: 11 } } });
+    await open('settings');
+    const page = await save('settings', 'onLoadAuditLogs', { page: 2, pageSize: 10, from: '2026-11-01', to: '2026-11-30', userId: 7, action: 'invoice.create' });
+    expect(page).toEqual({ rows: [{ id: 1 }], total: 11 });
+    expect(lastSent().query).toBe('?page=2&pageSize=10&from=2026-11-01&to=2026-11-30&user_id=7&action=invoice.create');
+  });
+
+  it('says when the audit log cannot be read', async () => {
+    routes['GET /api/v1/audit-logs'] = () => ({ status: 500, body: { error: 'boom' } });
+    await open('settings');
+    expect(await save('settings', 'onLoadAuditLogs', { page: 1, pageSize: 10 })).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
+  it('ends the session on a 401 without a message', async () => {
+    routes['POST /api/products'] = () => ({ status: 401, body: { error: 'Authentication required.' } });
+    await open('inventory');
+    expect(await save('inventory', 'onCreateProduct', { sku: 'X' })).toBe(false);
+    expect(await screen.findByRole('button', { name: 'تسجيل الدخول' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('treats an answer without a body as a failure', async () => {
+    routes['POST /api/carts/hold'] = () => ({ status: 200 });
+    await open('pos');
+    expect(await save('pos', 'onHoldCart', { label: 'x', items: [], discount: 0, customer_id: null, invoice_subtype: '0200000' })).toBe(false);
+    expect(toast()).toBe('Failed to hold the order');
+  });
+});

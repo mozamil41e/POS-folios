@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ScrollText } from 'lucide-react';
-import { AUDIT_ACTION_LIST, type AuditAction } from '../../shared/constants';
-import type { AuditLogEntry, Language, ManagedUser } from '../../shared/types';
-import { ACTION_LABELS, fieldLabel, fieldValue } from '../audit-labels';
-import { formatDateTime } from '../i18n';
-import { TablePagination } from './TablePagination';
+import { AUDIT_ACTION_LIST, type AuditAction } from '../../../shared/constants';
+import type { AuditLogEntry, Language, ManagedUser } from '../../../shared/types';
+import { ACTION_LABELS, fieldLabel, fieldValue } from '../../audit-labels';
+import { formatDateTime } from '../../i18n';
+import { TablePagination } from '../../components/TablePagination';
 
 /** What the screen asks for: GET /api/v1/audit-logs (App.tsx does the request). */
 export interface AuditLogQuery {

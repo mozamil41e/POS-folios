@@ -1,42 +1,30 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  AuthUser,
-  BootstrapPayload,
-  Category,
-  Invoice,
-  InvoiceSubtype,
-  Language,
-  OrganizationSettings,
-  PaymentMethod,
-  PermissionKey,
-  Purchase,
-  PurchasePaymentStatus,
-  RoleRecord,
-  AuditLogEntry,
-  Voucher,
-  VoucherChannel,
-  VoucherType,
-} from '../shared/types';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import type { AuthUser, Invoice, Language } from '../shared/types';
 import { translations } from './i18n';
-import type { ImportReport } from '../shared/schemas/product-import';
-import { canViewCost, hasAnyPermission, hasPermission } from '../shared/permissions';
+import { canViewCost, hasPermission } from '../shared/permissions';
 import { AppNavRail, type NavSection } from './components/AppNavRail';
-import type { AuditLogPage, AuditLogQuery } from './components/AuditLogView';
 import { AuthView } from './components/AuthView';
 import { PosTerminalView } from './components/PosTerminalView';
-import type { ReportsSettingsSubTab } from './components/InvoicesSettingsView';
+import type { ReportsSettingsSubTab } from './features/settings/InvoicesSettingsView';
 import { InvoiceReceiptModal } from './components/InvoiceReceiptModal';
 import { PublicInvoicePage } from './components/PublicInvoicePage';
 import { readStoredDarkMode, storeDarkMode } from './theme';
-import { ApiError, createApiClient, errorMessage, jsonRequest } from './api/client';
-import { allowedRoutes, pathForSection, pathForTab, routeFor } from './routes';
+import { createApiClient } from './api/client';
+import { allowedRoutes, allowedSections, pathForSection, pathForTab, routeFor } from './routes';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmProvider } from './ui/ConfirmDialog';
 import { Toast, type ToastMessage } from './ui/controls';
 import { LanguageContext } from './i18n-context';
 import { lazyScreen } from './stale-build';
+import { useWorkspace } from './app/workspace';
+import { useTillFullscreen } from './app/useTillFullscreen';
+import { salesActions } from './features/sales/actions';
+import { inventoryActions } from './features/inventory/actions';
+import { purchasesActions } from './features/purchases/actions';
+import { usersActions } from './features/users/actions';
+import { settingsActions } from './features/settings/actions';
 
 /**
  * Screens loaded when first opened (R4.2, owner's option): the till starts
@@ -47,10 +35,7 @@ import { lazyScreen } from './stale-build';
 const SalesView = lazyScreen(() => import('./features/sales/SalesView').then((m) => m.SalesView));
 const InventoryView = lazyScreen(() => import('./features/inventory/InventoryView').then((m) => m.InventoryView));
 const PurchasesView = lazyScreen(() => import('./features/purchases/PurchasesView').then((m) => m.PurchasesView));
-const InvoicesSettingsView = lazyScreen(() => import('./components/InvoicesSettingsView').then((m) => m.InvoicesSettingsView));
-
-type ActiveSection = NavSection;
-
+const InvoicesSettingsView = lazyScreen(() => import('./features/settings/InvoicesSettingsView').then((m) => m.InvoicesSettingsView));
 
 /**
  * Server data lives in TanStack Query's cache (R4.1). The till does not
@@ -133,7 +118,7 @@ function AppShell() {
   if (checkingSession) {
     return (
       <div role="status" className="min-h-full flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
-        {lang === 'ar' ? 'جاري التحميل...' : 'Loading...'}
+        {translations[lang].loading}
       </div>
     );
   }
@@ -186,6 +171,11 @@ interface PosWorkspaceProps {
   onSessionExpired: () => void;
 }
 
+/**
+ * The signed-in app: the navigation, the screen the link opens, the receipt
+ * window and the message line. Each screen's saves live with the screen
+ * (src/features/<screen>/actions.ts, R4.6e) over one WorkspaceApi.
+ */
 function PosWorkspace({
   lang,
   darkMode,
@@ -205,10 +195,10 @@ function PosWorkspace({
   const route = routeFor(location.pathname);
   const permitted = useMemo(() => allowedRoutes(authUser), [authUser]);
   const current = route && route.allowed(authUser) ? route : permitted[0];
-  const section: ActiveSection = current?.section ?? 'pos';
+  const section: NavSection = current?.section ?? 'pos';
   const settingsTab: ReportsSettingsSubTab = current?.tab ?? 'reports';
   const setSection = useCallback(
-    (key: ActiveSection) => {
+    (key: NavSection) => {
       const path = pathForSection(authUser, key);
       if (path) navigate(path);
     },
@@ -217,88 +207,29 @@ function PosWorkspace({
   useEffect(() => {
     if (current && current.path !== route?.path) navigate(current.path, { replace: true });
   }, [current, route, navigate]);
+
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [autoPrintModal, setAutoPrintModal] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [posFullscreen, setPosFullscreen] = useState(false);
-  const nativeFullscreenEnteredRef = useRef(false);
+  const till = useTillFullscreen();
 
   const t = translations[lang];
   const isAr = lang === 'ar';
 
-  const allowedNavItems = useMemo(() => {
-    const items: Array<[ActiveSection, string]> = [];
-    if (hasPermission(authUser, 'pos.access')) {
-      items.push(['pos', t.navPos]);
-    }
-    if (hasAnyPermission(authUser, ['sales.view', 'sales.return', 'customers.manage'])) {
-      items.push(['sales', t.navSales]);
-    }
-    if (hasAnyPermission(authUser, ['inventory.view', 'inventory.manage', 'inventory.adjust'])) {
-      items.push(['inventory', t.navInventory]);
-    }
-    if (hasAnyPermission(authUser, ['purchases.view', 'purchases.manage'])) {
-      items.push(['purchases', t.navPurchases]);
-    }
-    if (hasAnyPermission(authUser, ['reports.view', 'settings.manage', 'users.manage', 'audit.view'])) {
-      items.push(['invoices', t.navInvoices]);
-    }
-    return items;
+  // The same permissions as the links (src/routes.ts), one entry per section.
+  const navItems = useMemo(() => {
+    const labels: Record<NavSection, string> = {
+      pos: t.navPos,
+      sales: t.navSales,
+      inventory: t.navInventory,
+      purchases: t.navPurchases,
+      invoices: t.navInvoices,
+    };
+    return allowedSections(authUser).map((key) => [key, labels[key]] as const);
   }, [authUser, t]);
 
-  const isSellOnlyFullscreen = section === 'pos' && posFullscreen;
+  const isSellOnlyFullscreen = section === 'pos' && till.fullscreen;
   const tillFillsScreen = section === 'pos';
-
-  const togglePosFullscreen = useCallback(() => {
-    const next = !posFullscreen;
-    setPosFullscreen(next);
-    if (next) {
-      try {
-        const req = document.documentElement.requestFullscreen?.();
-        if (req && typeof req.then === 'function') {
-          req
-            .then(() => {
-              nativeFullscreenEnteredRef.current = true;
-            })
-            .catch(() => {
-              nativeFullscreenEnteredRef.current = false;
-            });
-        }
-      } catch {
-        nativeFullscreenEnteredRef.current = false;
-      }
-    } else {
-      nativeFullscreenEnteredRef.current = false;
-      try {
-        if (document.fullscreenElement) {
-          void document.exitFullscreen?.();
-        }
-      } catch {
-        // Ignore browser fullscreen exit errors
-      }
-    }
-  }, [posFullscreen]);
-
-  useEffect(() => {
-    const handleFullscreenChange = () => {
-      if (nativeFullscreenEnteredRef.current && !document.fullscreenElement) {
-        nativeFullscreenEnteredRef.current = false;
-        setPosFullscreen(false);
-      }
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      if (nativeFullscreenEnteredRef.current && document.fullscreenElement) {
-        nativeFullscreenEnteredRef.current = false;
-        try {
-          void document.exitFullscreen?.();
-        } catch {
-          // Ignore browser fullscreen exit errors
-        }
-      }
-    };
-  }, []);
 
   const notify = useCallback((text: string, tone: 'success' | 'error' = 'success') => {
     const id = Date.now();
@@ -308,59 +239,17 @@ function PosWorkspace({
     }, 3400);
   }, []);
 
-  // R4.1: every request goes through one client; a 401 ends the session.
-  // R4.3: the session is the cookie; writes carry the CSRF token.
-  const client = useMemo(() => createApiClient({ onUnauthorized: onSessionExpired }), [onSessionExpired]);
-  const queryClient = useQueryClient();
+  const openReceipt = useCallback((invoice: Invoice, autoPrint: boolean) => {
+    setAutoPrintModal(autoPrint);
+    setReceiptInvoice(invoice);
+  }, []);
 
-  /**
-   * The workspace (GET /api/bootstrap) in the query cache, per user (R4.1).
-   * Each save puts the lists the server answered into it with setData, so
-   * the screens see the same data, in the same shape, as before.
-   */
-  const workspaceKey = useMemo(() => ['workspace', authUser.id] as const, [authUser.id]);
-  const workspace = useQuery({
-    queryKey: workspaceKey,
-    queryFn: () => client.request<BootstrapPayload>('/api/bootstrap'),
-  });
-  const data = workspace.data ?? null;
-  const loading = workspace.isPending;
-  const error = workspace.isError ? errorMessage(workspace.error, lang, 'Failed to load workspace data.') : null;
-  const fetchBootstrap = () => void workspace.refetch();
-  const setData = useCallback(
-    (update: (prev: BootstrapPayload | null) => BootstrapPayload | null) => {
-      queryClient.setQueryData<BootstrapPayload>(workspaceKey, (prev) => update(prev ?? null) ?? prev);
-    },
-    [queryClient, workspaceKey]
-  );
-
-  /** A failure the user should hear about: everything but a 401, which already ended the session. */
-  const reportFailure = useCallback(
-    (err: unknown, fallback: string) => {
-      if (err instanceof ApiError && err.status === 401) return;
-      notify(errorMessage(err, lang, fallback), 'error');
-    },
-    [notify, lang]
-  );
-
-  /** One page of the audit log (R3.4, GET /api/v1/audit-logs); null after a failure, already reported. */
-  const handleLoadAuditLogs = useCallback(
-    async (query: AuditLogQuery): Promise<AuditLogPage | null> => {
-      const params = new URLSearchParams({ page: String(query.page), pageSize: String(query.pageSize) });
-      if (query.from) params.set('from', query.from);
-      if (query.to) params.set('to', query.to);
-      if (query.userId) params.set('user_id', String(query.userId));
-      if (query.action) params.set('action', query.action);
-      try {
-        const body = await client.request<{ data: AuditLogEntry[]; meta?: { total?: number } }>(`/api/v1/audit-logs?${params.toString()}`);
-        return { rows: body.data, total: body.meta?.total ?? body.data.length };
-      } catch (err) {
-        reportFailure(err, t.auditLoadFailed);
-        return null;
-      }
-    },
-    [client, reportFailure, t.auditLoadFailed]
-  );
+  const { api, client, data, loading, error, reload } = useWorkspace({ userId: authUser.id, lang, notify, onSessionExpired });
+  const sales = salesActions(api, openReceipt);
+  const inventory = inventoryActions(api);
+  const purchases = purchasesActions(api);
+  const accounts = usersActions(api, onAuthUserUpdated);
+  const settingsSaves = settingsActions(api);
 
   const handleLogout = async () => {
     try {
@@ -378,624 +267,6 @@ function PosWorkspace({
       level === 'small' || level === 'large' ? level : 'medium';
   }, [data?.settings.font_size]);
 
-  /**
-   * One contract for every mutation (R1.6, H1): a failure (HTTP error, bad JSON
-   * or no network) is reported here and the caller gets null. Screens rely on
-   * the boolean/number the handlers return and only clear carts, forms or
-   * modals after a confirmed success.
-   */
-  const callApi = async <T extends object>(
-    url: string,
-    init: RequestInit,
-    fallbackError: string
-  ): Promise<T | null> => {
-    try {
-      const body = await client.request<T | null>(url, init);
-      // An answer without a body is a failure for a save (as before R4.1).
-      if (body === null) notify(fallbackError, 'error');
-      return body;
-    } catch (err) {
-      // Known error codes are shown in the user's language (R1.10), in either
-      // error shape (the current routes', API v1's).
-      reportFailure(err, fallbackError);
-      return null;
-    }
-  };
-
-  const handleCheckout = async ({
-    idempotency_key: idempotencyKey,
-    ...payload
-  }: {
-    items: Array<{ product_id: number; qty: number }>;
-    invoice_subtype: InvoiceSubtype;
-    payment_method: PaymentMethod;
-    cash_amount: number;
-    discount_total: number;
-    customer_id: number | null;
-    idempotency_key: string;
-  }): Promise<boolean> => {
-    // R2.5a: the key goes in the Idempotency-Key header, not in the sale itself.
-    const body = await callApi<{
-      invoice?: Invoice;
-      settings?: OrganizationSettings;
-      products?: BootstrapPayload['products'];
-      invoices?: BootstrapPayload['invoices'];
-      movements?: BootstrapPayload['movements'];
-    }>('/api/invoices', jsonRequest('POST', payload, { 'Idempotency-Key': idempotencyKey }), 'Checkout failed');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            settings: body.settings ?? prev.settings,
-            products: body.products ?? prev.products,
-            invoices: body.invoices ?? prev.invoices,
-            movements: body.movements ?? prev.movements,
-          }
-        : prev
-    );
-    if (body.invoice) {
-      const shouldAutoPrint = (body.settings?.auto_print_receipt ?? data?.settings.auto_print_receipt) === 1;
-      setAutoPrintModal(shouldAutoPrint);
-      setReceiptInvoice(body.invoice);
-      notify(
-        isAr
-          ? `تم إصدار الفاتورة ${body.invoice.invoice_number}`
-          : `Issued ${body.invoice.invoice_number}`
-      );
-    }
-    return true;
-  };
-
-  const handleHoldCart = async (payload: {
-    label: string;
-    items: Array<{ product_id: number; qty: number }>;
-    discount: number;
-    customer_id: number | null;
-    invoice_subtype: InvoiceSubtype;
-  }): Promise<boolean> => {
-    const body = await callApi<{ heldCarts?: BootstrapPayload['heldCarts'] }>(
-      '/api/carts/hold',
-      jsonRequest('POST', payload),
-      'Failed to hold the order'
-    );
-    if (!body) return false;
-    if (body.heldCarts) {
-      setData((prev) => (prev ? { ...prev, heldCarts: body.heldCarts! } : prev));
-    }
-    return true;
-  };
-
-  const handleDeleteHeldCart = async (id: number): Promise<boolean> => {
-    const body = await callApi<{ heldCarts?: BootstrapPayload['heldCarts'] }>(
-      `/api/carts/hold/${id}`,
-      { method: 'DELETE' },
-      'Failed to remove the held order'
-    );
-    if (!body) return false;
-    if (body.heldCarts) {
-      setData((prev) => (prev ? { ...prev, heldCarts: body.heldCarts! } : prev));
-    }
-    return true;
-  };
-
-  /** Returns the new customer's id, or 0 when it was not saved. */
-  const handleCreateCustomer = async (payload: {
-    name_ar: string;
-    name_en: string;
-    vat_number: string;
-    cr_number: string;
-    address_ar: string;
-    phone: string;
-  }): Promise<number> => {
-    const body = await callApi<{
-      customerId?: number;
-      customers?: BootstrapPayload['customers'];
-    }>('/api/customers', jsonRequest('POST', payload), 'Failed to add customer');
-    if (!body) return 0;
-    if (body.customers) {
-      setData((prev) => (prev ? { ...prev, customers: body.customers! } : prev));
-    }
-    notify(t.customerAdded);
-    return body.customerId ?? 0;
-  };
-
-  const handleUpdateCustomer = async (
-    id: number,
-    payload: {
-      name_ar: string;
-      name_en: string;
-      vat_number: string;
-      cr_number: string;
-      address_ar: string;
-      phone: string;
-    }
-  ): Promise<boolean> => {
-    const body = await callApi<{ customers?: BootstrapPayload['customers'] }>(
-      `/api/customers/${id}`,
-      jsonRequest('PUT', payload),
-      'Failed to update customer'
-    );
-    if (!body) return false;
-    if (body.customers) {
-      setData((prev) => (prev ? { ...prev, customers: body.customers! } : prev));
-    }
-    notify(t.customerUpdated);
-    return true;
-  };
-
-  /** Product and category responses may carry either list; merge what came back. */
-  const mergeCatalog = (body: {
-    products?: BootstrapPayload['products'];
-    categories?: BootstrapPayload['categories'];
-    movements?: BootstrapPayload['movements'];
-  }) =>
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            products: body.products ?? prev.products,
-            categories: body.categories ?? prev.categories,
-            movements: body.movements ?? prev.movements,
-          }
-        : prev
-    );
-
-  const handleCreateProduct = async (payload: Record<string, unknown>): Promise<boolean> => {
-    const body = await callApi<{
-      products?: BootstrapPayload['products'];
-      categories?: BootstrapPayload['categories'];
-      movements?: BootstrapPayload['movements'];
-    }>('/api/products', jsonRequest('POST', payload), 'Failed to add product');
-    if (!body) return false;
-    mergeCatalog(body);
-    notify(t.productAdded);
-    return true;
-  };
-
-  const handleUpdateProduct = async (
-    id: number,
-    payload: Record<string, unknown>
-  ): Promise<boolean> => {
-    const body = await callApi<{
-      products?: BootstrapPayload['products'];
-      categories?: BootstrapPayload['categories'];
-    }>(`/api/products/${id}`, jsonRequest('PUT', payload), 'Failed to update product');
-    if (!body) return false;
-    mergeCatalog(body);
-    notify(t.productUpdated);
-    return true;
-  };
-
-  /**
-   * CSV import (R2.4a): `dryRun` asks for the preview report; otherwise all rows
-   * are added at once. A rejected file comes back as 400 IMPORT_INVALID.
-   */
-  const handleImportProducts = async (csv: string, dryRun: boolean): Promise<ImportReport | null> => {
-    const body = await callApi<
-      ImportReport & {
-        products?: BootstrapPayload['products'];
-        categories?: BootstrapPayload['categories'];
-        movements?: BootstrapPayload['movements'];
-      }
-    >('/api/products/import', jsonRequest('POST', { csv, dryRun }), 'Import failed');
-    if (!body) return null;
-    if (!dryRun) {
-      mergeCatalog(body);
-      notify(t.productsImported(body.imported));
-    }
-    return body;
-  };
-
-  // Product categories (R1.11c).
-  const handleCreateCategory = async (payload: { name_ar: string; name_en: string }): Promise<number> => {
-    const body = await callApi<{
-      category?: Category;
-      categories?: BootstrapPayload['categories'];
-    }>('/api/categories', jsonRequest('POST', payload), 'Failed to add category');
-    if (!body) return 0;
-    mergeCatalog(body);
-    notify(t.categoryAdded);
-    return body.category?.id ?? 0;
-  };
-
-  const handleUpdateCategory = async (
-    id: number,
-    payload: { name_ar: string; name_en: string }
-  ): Promise<boolean> => {
-    const body = await callApi<{
-      categories?: BootstrapPayload['categories'];
-      products?: BootstrapPayload['products'];
-    }>(`/api/categories/${id}`, jsonRequest('PUT', payload), 'Failed to update category');
-    if (!body) return false;
-    mergeCatalog(body);
-    notify(t.categoryUpdated);
-    return true;
-  };
-
-  const handleDeleteCategory = async (id: number): Promise<boolean> => {
-    const body = await callApi<{ categories?: BootstrapPayload['categories'] }>(
-      `/api/categories/${id}`,
-      { method: 'DELETE' },
-      'Failed to delete category'
-    );
-    if (!body) return false;
-    mergeCatalog(body);
-    notify(t.categoryDeleted);
-    return true;
-  };
-
-  const handleReorderCategories = async (ids: number[]): Promise<boolean> => {
-    const body = await callApi<{ categories?: BootstrapPayload['categories'] }>(
-      '/api/categories/order',
-      jsonRequest('POST', { ids }),
-      'Failed to reorder categories'
-    );
-    if (!body) return false;
-    mergeCatalog(body);
-    return true;
-  };
-
-  const handleStockMovement = async (payload: {
-    product_id: number;
-    type: 'purchase' | 'adjustment' | 'return';
-    qty: number;
-    notes: string;
-    reference_no?: string;
-  }): Promise<boolean> => {
-    const body = await callApi<{
-      products?: BootstrapPayload['products'];
-      movements?: BootstrapPayload['movements'];
-    }>('/api/inventory/movement', jsonRequest('POST', payload), 'Movement failed');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            products: body.products ?? prev.products,
-            movements: body.movements ?? prev.movements,
-          }
-        : prev
-    );
-    notify(t.stockUpdated);
-    return true;
-  };
-
-  /** Returns the new supplier's id, or 0 when it was not saved. */
-  const handleCreateSupplier = async (payload: {
-    name_ar: string;
-    name_en: string;
-    vat_number: string;
-    cr_number: string;
-    phone: string;
-    email: string;
-    address_ar: string;
-  }): Promise<number> => {
-    const body = await callApi<{
-      supplierId?: number;
-      suppliers?: BootstrapPayload['suppliers'];
-    }>('/api/suppliers', jsonRequest('POST', payload), 'Failed to add supplier');
-    if (!body) return 0;
-    if (body.suppliers) {
-      setData((prev) => (prev ? { ...prev, suppliers: body.suppliers! } : prev));
-    }
-    notify(t.supplierAdded);
-    return body.supplierId ?? 0;
-  };
-
-  const handleCreatePurchase = async (payload: {
-    supplier_id: number;
-    supplier_invoice_no: string;
-    payment_status: PurchasePaymentStatus;
-    paid_amount: number;
-    notes: string;
-    items: Array<{ product_id: number; qty: number; unit_cost: number; tax_rate: number }>;
-  }): Promise<boolean> => {
-    const body = await callApi<{
-      purchase?: Purchase;
-      purchases?: BootstrapPayload['purchases'];
-      products?: BootstrapPayload['products'];
-      movements?: BootstrapPayload['movements'];
-    }>('/api/purchases', jsonRequest('POST', payload), 'Failed to record purchase');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            purchases: body.purchases ?? prev.purchases,
-            products: body.products ?? prev.products,
-            movements: body.movements ?? prev.movements,
-          }
-        : prev
-    );
-    notify(
-      isAr
-        ? `تم تسجيل فاتورة المشتريات ${body.purchase?.purchase_number ?? ''} وتحديث المخزون`
-        : `Purchase ${body.purchase?.purchase_number ?? ''} recorded & stock updated`
-    );
-    return true;
-  };
-
-  const handlePayPurchase = async (purchaseId: number, amount: number): Promise<boolean> => {
-    const body = await callApi<{ purchases?: BootstrapPayload['purchases'] }>(
-      `/api/purchases/${purchaseId}/pay`,
-      jsonRequest('POST', { amount }),
-      'Payment failed'
-    );
-    if (!body) return false;
-    if (body.purchases) {
-      setData((prev) => (prev ? { ...prev, purchases: body.purchases! } : prev));
-    }
-    notify(t.supplierPaymentRecorded);
-    return true;
-  };
-
-  const handleCreateVoucher = async (payload: {
-    voucher_type: VoucherType;
-    payment_channel: VoucherChannel;
-    party_name: string;
-    category: string;
-    amount: number;
-    notes: string;
-    voucher_date: string;
-  }): Promise<boolean> => {
-    const body = await callApi<{ vouchers?: Voucher[] }>(
-      '/api/vouchers',
-      jsonRequest('POST', payload),
-      'Failed to save voucher'
-    );
-    if (!body) return false;
-    if (body.vouchers) {
-      setData((prev) => (prev ? { ...prev, vouchers: body.vouchers! } : prev));
-    }
-    notify(t.voucherSaved);
-    return true;
-  };
-
-  // Vouchers are voided with a reason, never deleted (R1.8).
-  const handleVoidVoucher = async (id: number, reason: string): Promise<boolean> => {
-    const body = await callApi<{ vouchers?: Voucher[] }>(
-      `/api/vouchers/${id}/void`,
-      jsonRequest('POST', { reason }),
-      'Failed to void voucher'
-    );
-    if (!body) return false;
-    if (body.vouchers) {
-      setData((prev) => (prev ? { ...prev, vouchers: body.vouchers! } : prev));
-    }
-    notify(t.voucherVoided);
-    return true;
-  };
-
-  const handleUpdateSettings = async (
-    payload: Partial<OrganizationSettings>
-  ): Promise<boolean> => {
-    const body = await callApi<{ settings?: OrganizationSettings }>(
-      '/api/settings',
-      jsonRequest('PUT', payload),
-      'Failed to update settings'
-    );
-    if (!body) return false;
-    if (body.settings) {
-      setData((prev) => (prev ? { ...prev, settings: body.settings! } : prev));
-    }
-    notify(t.settingsSaved);
-    return true;
-  };
-
-  /** The restaurant's logo (owner, 2026-11-30): its own API v1 routes; the answer is the settings. */
-  const handleUploadLogo = async (image: string): Promise<boolean> => {
-    const body = await callApi<{ data?: OrganizationSettings }>(
-      '/api/v1/settings/logo',
-      jsonRequest('PUT', { image }),
-      t.logoSaveFailed
-    );
-    if (!body?.data) return false;
-    const settings = body.data;
-    setData((prev) => (prev ? { ...prev, settings } : prev));
-    notify(t.logoSaved);
-    return true;
-  };
-
-  const handleRemoveLogo = async (): Promise<boolean> => {
-    const body = await callApi<{ data?: OrganizationSettings }>(
-      '/api/v1/settings/logo',
-      { method: 'DELETE' },
-      t.logoRemoveFailed
-    );
-    if (!body?.data) return false;
-    const settings = body.data;
-    setData((prev) => (prev ? { ...prev, settings } : prev));
-    notify(t.logoRemoved);
-    return true;
-  };
-
-  const handleCreditNote = async (invoiceId: number): Promise<boolean> => {
-    const body = await callApi<{
-      invoice?: Invoice;
-      settings?: OrganizationSettings;
-      products?: BootstrapPayload['products'];
-      invoices?: Invoice[];
-      movements?: BootstrapPayload['movements'];
-    }>(`/api/invoices/${invoiceId}/credit-note`, { method: 'POST' }, 'Credit note failed');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            settings: body.settings ?? prev.settings,
-            products: body.products ?? prev.products,
-            invoices: body.invoices ?? prev.invoices,
-            movements: body.movements ?? prev.movements,
-          }
-        : prev
-    );
-    if (body.invoice) {
-      notify(
-        isAr
-          ? `تم إصدار إشعار دائن ${body.invoice.invoice_number}`
-          : `Issued Credit Note ${body.invoice.invoice_number}`
-      );
-      // Show the credit note's receipt; it is printed on demand, never automatically.
-      setAutoPrintModal(false);
-      setReceiptInvoice(body.invoice);
-    }
-    return true;
-  };
-
-  const handleCreateUser = async (payload: {
-    full_name: string;
-    email: string;
-    phone: string;
-    password: string;
-    role_id: number;
-    is_active: boolean;
-  }): Promise<boolean> => {
-    const body = await callApi<{
-      users?: BootstrapPayload['users'];
-      roles?: BootstrapPayload['roles'];
-    }>('/api/users', jsonRequest('POST', payload), 'Failed to create user');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            users: body.users ?? prev.users,
-            roles: body.roles ?? prev.roles,
-          }
-        : prev
-    );
-    notify(t.userCreated);
-    return true;
-  };
-
-  const handleUpdateUser = async (
-    id: number,
-    payload: {
-      full_name: string;
-      email: string;
-      phone: string;
-      password?: string;
-      role_id: number;
-      is_active: boolean;
-    }
-  ): Promise<boolean> => {
-    const body = await callApi<{
-      users?: BootstrapPayload['users'];
-      roles?: BootstrapPayload['roles'];
-      currentUser?: AuthUser;
-    }>(`/api/users/${id}`, jsonRequest('PUT', payload), 'Failed to update user');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            users: body.users ?? prev.users,
-            roles: body.roles ?? prev.roles,
-          }
-        : prev
-    );
-    if (body.currentUser) {
-      onAuthUserUpdated(body.currentUser);
-    }
-    notify(t.userUpdated);
-    return true;
-  };
-
-  const handleDeleteUser = async (id: number): Promise<boolean> => {
-    const body = await callApi<{
-      users?: BootstrapPayload['users'];
-      roles?: BootstrapPayload['roles'];
-    }>(`/api/users/${id}`, { method: 'DELETE' }, 'Failed to delete user');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            users: body.users ?? prev.users,
-            roles: body.roles ?? prev.roles,
-          }
-        : prev
-    );
-    notify(t.userDeleted);
-    return true;
-  };
-
-  const handleCreateRole = async (payload: {
-    name_ar: string;
-    name_en: string;
-    description_ar: string;
-    description_en: string;
-    permissions: PermissionKey[];
-  }): Promise<RoleRecord | null> => {
-    const body = await callApi<{
-      role?: RoleRecord;
-      roles?: BootstrapPayload['roles'];
-    }>('/api/roles', jsonRequest('POST', payload), 'Failed to create role');
-    if (!body) return null;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            roles: body.roles ?? prev.roles,
-          }
-        : prev
-    );
-    notify(t.roleCreated);
-    return body.role ?? null;
-  };
-
-  const handleUpdateRole = async (
-    id: number,
-    payload: {
-      name_ar: string;
-      name_en: string;
-      description_ar: string;
-      description_en: string;
-      permissions: PermissionKey[];
-    }
-  ): Promise<boolean> => {
-    const body = await callApi<{
-      roles?: BootstrapPayload['roles'];
-      users?: BootstrapPayload['users'];
-      currentUser?: AuthUser;
-    }>(`/api/roles/${id}`, jsonRequest('PUT', payload), 'Failed to update role');
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            roles: body.roles ?? prev.roles,
-            users: body.users ?? prev.users,
-          }
-        : prev
-    );
-    if (body.currentUser) {
-      onAuthUserUpdated(body.currentUser);
-    }
-    notify(t.rolePermissionsSaved);
-    return true;
-  };
-
-  const handleDeleteRole = async (id: number): Promise<boolean> => {
-    const body = await callApi<{ roles?: BootstrapPayload['roles'] }>(
-      `/api/roles/${id}`,
-      { method: 'DELETE' },
-      'Failed to delete role'
-    );
-    if (!body) return false;
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            roles: body.roles ?? prev.roles,
-          }
-        : prev
-    );
-    notify(t.roleDeleted);
-    return true;
-  };
-
   return (
     // On the till (large screens) the app is exactly the screen's height and
     // never scrolls as a page: the products and the cart scroll inside their
@@ -1011,7 +282,7 @@ function PosWorkspace({
         <AppNavRail
           brand={t.brand}
           navLabel={t.mainNavigation}
-          items={allowedNavItems}
+          items={navItems}
           active={section}
           onSelect={setSection}
           userName={authUser.full_name}
@@ -1036,7 +307,6 @@ function PosWorkspace({
         />
       )}
 
-      {/* Main Content */}
       <main
         className={
           tillFillsScreen
@@ -1068,7 +338,7 @@ function PosWorkspace({
             </div>
             <button
               type="button"
-              onClick={fetchBootstrap}
+              onClick={reload}
               className="px-4 py-2 text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-lg"
             >
               {t.retry}
@@ -1100,11 +370,11 @@ function PosWorkspace({
                 customers={data.customers ?? []}
                 heldCarts={data.heldCarts ?? []}
                 isFullscreen={isSellOnlyFullscreen}
-                onToggleFullscreen={togglePosFullscreen}
-                onCheckout={handleCheckout}
-                onHoldCart={handleHoldCart}
-                onDeleteHeldCart={handleDeleteHeldCart}
-                onCreateCustomer={handleCreateCustomer}
+                onToggleFullscreen={till.toggle}
+                onCheckout={sales.checkout}
+                onHoldCart={sales.holdCart}
+                onDeleteHeldCart={sales.deleteHeldCart}
+                onCreateCustomer={sales.createCustomer}
                 onNotify={notify}
               />
             )}
@@ -1118,14 +388,11 @@ function PosWorkspace({
                 customers={data.customers ?? []}
                 invoices={data.invoices ?? []}
                 canViewCost={canViewCost(authUser)}
-                onCreateSale={handleCheckout}
-                onCreditNote={handleCreditNote}
-                onCreateCustomer={handleCreateCustomer}
-                onUpdateCustomer={handleUpdateCustomer}
-                onOpenReceipt={(inv) => {
-                  setAutoPrintModal(false);
-                  setReceiptInvoice(inv);
-                }}
+                onCreateSale={sales.checkout}
+                onCreditNote={sales.creditNote}
+                onCreateCustomer={sales.createCustomer}
+                onUpdateCustomer={sales.updateCustomer}
+                onOpenReceipt={(inv) => openReceipt(inv, false)}
                 onNotify={notify}
               />
             )}
@@ -1139,15 +406,15 @@ function PosWorkspace({
                 movements={data.movements ?? []}
                 pageSize={data.settings.table_page_size || 10}
                 canViewCost={canViewCost(authUser)}
-                onCreateProduct={handleCreateProduct}
-                onUpdateProduct={handleUpdateProduct}
-                onStockMovement={handleStockMovement}
-                onCreateCategory={handleCreateCategory}
-                onUpdateCategory={handleUpdateCategory}
-                onDeleteCategory={handleDeleteCategory}
-                onReorderCategories={handleReorderCategories}
-                onPreviewImport={(csv) => handleImportProducts(csv, true)}
-                onImportProducts={(csv) => handleImportProducts(csv, false)}
+                onCreateProduct={inventory.createProduct}
+                onUpdateProduct={inventory.updateProduct}
+                onStockMovement={inventory.stockMovement}
+                onCreateCategory={inventory.createCategory}
+                onUpdateCategory={inventory.updateCategory}
+                onDeleteCategory={inventory.deleteCategory}
+                onReorderCategories={inventory.reorderCategories}
+                onPreviewImport={(csv) => inventory.importProducts(csv, true)}
+                onImportProducts={(csv) => inventory.importProducts(csv, false)}
               />
             )}
 
@@ -1159,9 +426,9 @@ function PosWorkspace({
                 suppliers={data.suppliers ?? []}
                 purchases={data.purchases ?? []}
                 pageSize={data.settings.table_page_size || 10}
-                onCreatePurchase={handleCreatePurchase}
-                onPayPurchase={handlePayPurchase}
-                onCreateSupplier={handleCreateSupplier}
+                onCreatePurchase={purchases.createPurchase}
+                onPayPurchase={purchases.payPurchase}
+                onCreateSupplier={purchases.createSupplier}
                 onNotify={notify}
               />
             )}
@@ -1182,19 +449,19 @@ function PosWorkspace({
                 vouchers={data.vouchers ?? []}
                 users={data.users ?? []}
                 roles={data.roles ?? []}
-                onCreateVoucher={handleCreateVoucher}
-                onVoidVoucher={handleVoidVoucher}
-                onStockMovement={handleStockMovement}
-                onUpdateSettings={handleUpdateSettings}
-                onCreateUser={handleCreateUser}
-                onUpdateUser={handleUpdateUser}
-                onDeleteUser={handleDeleteUser}
-                onCreateRole={handleCreateRole}
-                onUpdateRole={handleUpdateRole}
-                onDeleteRole={handleDeleteRole}
-                onUploadLogo={handleUploadLogo}
-                onRemoveLogo={handleRemoveLogo}
-                onLoadAuditLogs={handleLoadAuditLogs}
+                onCreateVoucher={settingsSaves.createVoucher}
+                onVoidVoucher={settingsSaves.voidVoucher}
+                onStockMovement={inventory.stockMovement}
+                onUpdateSettings={settingsSaves.updateSettings}
+                onCreateUser={accounts.createUser}
+                onUpdateUser={accounts.updateUser}
+                onDeleteUser={accounts.deleteUser}
+                onCreateRole={accounts.createRole}
+                onUpdateRole={accounts.updateRole}
+                onDeleteRole={accounts.deleteRole}
+                onUploadLogo={settingsSaves.uploadLogo}
+                onRemoveLogo={settingsSaves.removeLogo}
+                onLoadAuditLogs={settingsSaves.loadAuditLogs}
                 onNotify={notify}
               />
             )}
@@ -1203,7 +470,7 @@ function PosWorkspace({
         )}
       </main>
 
-      {/* Receipt Print Modal */}
+      {/* The receipt of a sale or a credit note, or one opened from the sales list. */}
       {data && receiptInvoice && (
         <InvoiceReceiptModal
           invoice={receiptInvoice}
@@ -1215,7 +482,7 @@ function PosWorkspace({
             setReceiptInvoice(null);
             setAutoPrintModal(false);
           }}
-          onCreditNote={handleCreditNote}
+          onCreditNote={sales.creditNote}
           onNotify={notify}
         />
       )}

@@ -4,9 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditLogEntry } from '../../shared/types.ts';
-import { AuditLogView, describeDetails, type AuditLogPage, type AuditLogQuery } from '../../src/components/AuditLogView.tsx';
+import { AuditLogView, describeDetails, type AuditLogPage, type AuditLogQuery } from '../../src/features/settings/AuditLogView.tsx';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
-import { LogoSettings } from '../../src/components/LogoSettings.tsx';
+import { LogoSettings } from '../../src/features/settings/LogoSettings.tsx';
 import { admin, callback, INVOICE, resolves, SETTINGS } from './fixtures.ts';
 
 /** Each render with a query client of its own, as App provides one (R4.1). */

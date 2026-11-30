@@ -1,7 +1,7 @@
 import { hasAnyPermission, hasPermission } from '../shared/permissions';
 import type { AuthUser } from '../shared/types';
 import type { NavSection } from './components/AppNavRail';
-import type { ReportsSettingsSubTab } from './components/InvoicesSettingsView';
+import type { ReportsSettingsSubTab } from './features/settings/InvoicesSettingsView';
 
 /**
  * One link per screen (R4.2, owner 2026-11-30: short English paths). The
@@ -40,6 +40,9 @@ export function routeFor(pathname: string): ScreenRoute | undefined {
 
 /** The screens this user may open, in navigation order. */
 export const allowedRoutes = (user: AuthUser): ScreenRoute[] => SCREEN_ROUTES.filter((r) => r.allowed(user));
+
+/** The sections of the side navigation this user may open, in order (one per section, R4.6e). */
+export const allowedSections = (user: AuthUser): NavSection[] => [...new Set(allowedRoutes(user).map((r) => r.section))];
 
 /** Where a section starts for this user: its first screen they may open. */
 export function pathForSection(user: AuthUser, section: NavSection): string | undefined {

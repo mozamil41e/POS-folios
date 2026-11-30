@@ -127,7 +127,7 @@ describe('the app end to end (R4.1 safety net)', () => {
     };
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: 'التقارير والإعدادات' }));
-    fireEvent.click(await screen.findByRole('button', { name: /الإعدادات والطابعة/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /الإعدادات والطابعة/ }));
     const name = screen.getByDisplayValue(SETTINGS.name_ar);
     fireEvent.change(name, { target: { value: 'مطعم جديد' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
@@ -237,7 +237,7 @@ describe('one link per screen (R4.2)', () => {
     routes['GET /api/v1/audit-logs'] = () => ({ status: 200, body: { data: [], meta: { page: 1, pageSize: 10, total: 0 } } });
     window.history.replaceState(null, '', '/reports');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: /سجل التدقيق/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /سجل التدقيق/ }));
     await waitFor(() => expect(window.location.pathname).toBe('/audit'));
     fireEvent.click(screen.getByRole('button', { name: admin().full_name }));
     fireEvent.click(within(screen.getByRole('group', { name: 'الحساب' })).getByRole('button', { name: 'المستخدمون والصلاحيات' }));

@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { ImagePlus, Trash2 } from 'lucide-react';
-import type { Language } from '../../shared/types';
-import { logoUrl, prepareLogo } from '../logo';
-import { useConfirm } from '../ui/ConfirmDialog';
+import type { Language } from '../../../shared/types';
+import { logoUrl, prepareLogo } from '../../logo';
+import { useConfirm } from '../../ui/ConfirmDialog';
 
 interface LogoSettingsProps {
   lang: Language;
