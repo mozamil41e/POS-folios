@@ -678,12 +678,7 @@ export function InvoiceReceiptModal({
               <div className="text-[11px] text-slate-800 font-semibold pt-1">
                 {isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}
               </div>
-              <div dir="ltr" className="font-mono text-[10px] text-slate-500">
-                {publicHostLabel}
-              </div>
-              <div className="text-[11px] text-slate-500 pt-1">
-                {isAr ? 'شكراً لتسوقكم معنا' : 'Thank you for shopping with us'}
-              </div>
+              {/* No address or thank-you line under the QR (owner, 2026-11-30). */}
             </div>
           </div>
         </div>

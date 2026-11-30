@@ -256,12 +256,7 @@ export function PublicInvoicePage({ uuid }: { uuid: string }) {
 
           <div className="pt-2 flex flex-col items-center text-center space-y-2">
             <QrCodeCanvas value={publicUrl} size={140} alt="Public Invoice QR Code" />
-            <div dir="ltr" className="font-mono text-[10px] text-slate-400 break-all">
-              {publicUrl}
-            </div>
-            <div className="text-xs text-slate-500">
-              {isAr ? 'شكراً لتسوقكم معنا' : 'Thank you for shopping with us'}
-            </div>
+            {/* No link or thank-you line under the QR (owner, 2026-11-30). */}
           </div>
         </div>
       </div>
