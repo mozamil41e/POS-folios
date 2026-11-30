@@ -1,0 +1,161 @@
+import { useState } from 'react';
+import { ArrowDownUp, FileSpreadsheet, LayoutList, PackagePlus, Tags, Upload } from 'lucide-react';
+import type { AuthUser, Category, Language, Product, StockMovement } from '../../../shared/types';
+import type { ImportReport } from '../../../shared/schemas/product-import';
+import { hasPermission } from '../../../shared/permissions';
+import { formatMoney } from '../../i18n';
+import { LanguageContext } from '../../i18n-context';
+import { KpiCard, KpiStrip, PRIMARY_BUTTON, SECONDARY_BUTTON, Tabs } from '../../ui';
+import { CategoriesPanel, type CategoryHandlers } from './CategoriesPanel';
+import { inventoryMessages } from './messages';
+import { MovementsTab } from './MovementsTab';
+import { ProductFormModal } from './ProductFormModal';
+import { ProductImport, downloadImportTemplate } from './ProductImport';
+import { ProductsTab } from './ProductsTab';
+import { StockMovementModal } from './StockMovementModal';
+import type { ProductPayload, StockMovementPayload } from './types';
+
+const NO_CATEGORIES: Category[] = [];
+
+export interface InventoryViewProps extends CategoryHandlers {
+  lang: Language;
+  /** Add/edit and restock buttons follow this user's permissions. */
+  currentUser: AuthUser;
+  products: Product[];
+  /** Product categories, in POS tab order (R1.11c). */
+  categories?: Category[];
+  movements: StockMovement[];
+  pageSize?: number;
+  /** False for users without cost permission: cost column and stock value are hidden (D11). */
+  canViewCost: boolean;
+  onCreateProduct: (payload: ProductPayload) => Promise<boolean>;
+  onUpdateProduct: (id: number, payload: ProductPayload) => Promise<boolean>;
+  onStockMovement: (payload: StockMovementPayload) => Promise<boolean>;
+  /** CSV import (R2.4a): preview, then import; the buttons show only when both are given. */
+  onPreviewImport?: (csv: string) => Promise<ImportReport | null>;
+  onImportProducts?: (csv: string) => Promise<ImportReport | null>;
+}
+
+type Section = 'catalog' | 'movements' | 'categories';
+
+/**
+ * Inventory (R4.6b, split from src/components): the products, the stock
+ * ledger and the categories. The screen gives its parts the language it is
+ * shown in; their words are inventoryMessages (useInventoryWords()).
+ */
+export function InventoryView({
+  lang,
+  currentUser,
+  products,
+  categories = NO_CATEGORIES,
+  movements,
+  pageSize = 10,
+  canViewCost,
+  onCreateProduct,
+  onUpdateProduct,
+  onStockMovement,
+  onPreviewImport,
+  onImportProducts,
+  ...categoryHandlers
+}: InventoryViewProps) {
+  const t = inventoryMessages[lang];
+  // Same keys as POST/PUT /api/products and POST /api/inventory/movement.
+  const canManage = hasPermission(currentUser, 'inventory.manage');
+  const canAdjust = hasPermission(currentUser, 'inventory.adjust');
+
+  const [section, setSection] = useState<Section>('catalog');
+  const [importOpen, setImportOpen] = useState(false);
+  /** The product form: null closed, { product: null } a new product. */
+  const [productForm, setProductForm] = useState<{ product: Product | null } | null>(null);
+  const [movementTarget, setMovementTarget] = useState<Product | null>(null);
+
+  const stockValue = products.reduce((sum, p) => sum + (p.cost_price ?? 0) * p.stock_qty, 0);
+  const lowCount = products.filter((p) => p.stock_qty > 0 && p.stock_qty <= p.min_stock_alert).length;
+  const outCount = products.filter((p) => p.stock_qty <= 0).length;
+  const canImport = canManage && onPreviewImport && onImportProducts;
+
+  return (
+    <LanguageContext.Provider value={lang}>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white">{t.title}</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{t.subtitle}</p>
+          </div>
+          {canManage && (
+            <div className="flex flex-wrap items-center gap-2 self-start">
+              {canImport && (
+                <>
+                  <button type="button" onClick={downloadImportTemplate} className={`${SECONDARY_BUTTON} whitespace-nowrap`}>
+                    <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                    {t.csvTemplate}
+                  </button>
+                  <button type="button" onClick={() => setImportOpen(true)} className={`${SECONDARY_BUTTON} whitespace-nowrap`}>
+                    <Upload className="w-4 h-4" aria-hidden="true" />
+                    {t.importCsv}
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={() => setProductForm({ product: null })} className={`${PRIMARY_BUTTON} whitespace-nowrap`}>
+                <PackagePlus className="w-4 h-4" aria-hidden="true" />
+                {t.addProduct}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <KpiStrip columns={canViewCost ? 4 : 3}>
+          <KpiCard label={t.totalSkus} value={String(products.length)} />
+          {canViewCost && <KpiCard label={t.inventoryValue} value={formatMoney(stockValue, lang)} />}
+          <KpiCard label={t.lowStockCount} value={String(lowCount)} tone="warn" />
+          <KpiCard label={t.outOfStockCount} value={String(outCount)} tone="bad" />
+        </KpiStrip>
+
+        <Tabs<Section>
+          label={t.sections}
+          value={section}
+          onChange={setSection}
+          items={[
+            { value: 'catalog', label: t.catalogTab, icon: <LayoutList className="w-3.5 h-3.5" aria-hidden="true" /> },
+            { value: 'movements', label: t.movementsTab, icon: <ArrowDownUp className="w-3.5 h-3.5" aria-hidden="true" /> },
+            { value: 'categories', label: t.categoriesTab, icon: <Tags className="w-3.5 h-3.5" aria-hidden="true" /> },
+          ]}
+        />
+
+        {section === 'catalog' ? (
+          <ProductsTab
+            products={products}
+            pageSize={pageSize}
+            canViewCost={canViewCost}
+            canEdit={canManage}
+            canAdjust={canAdjust}
+            onEdit={(product) => setProductForm({ product })}
+            onAdjust={setMovementTarget}
+          />
+        ) : section === 'movements' ? (
+          <MovementsTab movements={movements} pageSize={pageSize} />
+        ) : (
+          <CategoriesPanel lang={lang} categories={categories} canManage={canManage} {...categoryHandlers} />
+        )}
+
+        {importOpen && onPreviewImport && onImportProducts && (
+          <ProductImport lang={lang} onPreview={onPreviewImport} onImport={onImportProducts} onClose={() => setImportOpen(false)} />
+        )}
+        {productForm && (
+          <ProductFormModal
+            key={productForm.product?.id ?? 'new'}
+            product={productForm.product}
+            categories={categories}
+            onCreateCategory={categoryHandlers.onCreateCategory}
+            onCreate={onCreateProduct}
+            onUpdate={onUpdateProduct}
+            onClose={() => setProductForm(null)}
+          />
+        )}
+        {movementTarget && (
+          <StockMovementModal key={movementTarget.id} product={movementTarget} onSubmit={onStockMovement} onClose={() => setMovementTarget(null)} />
+        )}
+      </div>
+    </LanguageContext.Provider>
+  );
+}

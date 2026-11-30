@@ -1,0 +1,295 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
+import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
+import type { AuthUser, Category, Language, PermissionKey, Product, StockMovement } from '../../shared/types.ts';
+import { CATEGORIES, PRODUCT, admin, makeUser, resolves } from './fixtures.ts';
+
+// R4.6b: what the inventory screen does, written before it was split into
+// src/features/inventory and kept green after.
+
+const LOW: Product = { ...PRODUCT, id: 21, sku: 'RICE-005', name_ar: 'أرز بسمتي', name_en: 'Basmati Rice', cost_price: 30, sell_price: 45, stock_qty: 2, min_stock_alert: 5 };
+const OUT: Product = { ...PRODUCT, id: 22, sku: 'OIL-002', name_ar: 'زيت زيتون', name_en: 'Olive Oil', cost_price: 18, sell_price: 25, stock_qty: 0, min_stock_alert: 3, expiry_date: '2027-06-30' };
+const PRODUCTS = [PRODUCT, LOW, OUT];
+
+const movement = (id: number, type: StockMovement['type'], qty_delta: number, reference_no: string, notes = ''): StockMovement => ({
+  id,
+  product_id: PRODUCT.id,
+  product_name_ar: PRODUCT.name_ar,
+  product_name_en: PRODUCT.name_en,
+  sku: PRODUCT.sku,
+  type,
+  qty_delta,
+  balance_after: 20,
+  reference_no,
+  notes,
+  created_at: '2026-11-30T09:00:00.000Z',
+});
+const MOVEMENTS = [
+  movement(1, 'sale', -2, 'INV-2026-00004'),
+  movement(2, 'purchase', 10, 'PO-2026-00001'),
+  movement(3, 'return', 1, 'RET-1', 'علبة سليمة'),
+  movement(4, 'adjustment', -1, 'ADJ-1', 'جرد'),
+];
+
+function renderInventory(options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean; withImport?: boolean } = {}) {
+  const ok = options.ok ?? true;
+  let categories: Category[] = CATEGORIES;
+  // As in App: the new category is in the list before the save resolves.
+  let refresh = () => {};
+  const handlers = {
+    onCreateProduct: resolves(ok),
+    onUpdateProduct: resolves(ok),
+    onStockMovement: resolves(ok),
+    onCreateCategory: vi.fn<(payload: { name_ar: string; name_en: string }) => Promise<number>>(async (payload) => {
+      categories = [...categories, { ...CATEGORIES[0], id: 9, name_ar: payload.name_ar, name_en: payload.name_ar, product_count: 0 }];
+      refresh();
+      return 9;
+    }),
+    onUpdateCategory: resolves(true),
+    onDeleteCategory: resolves(true),
+    onReorderCategories: resolves(true),
+    onPreviewImport: resolves(null),
+    onImportProducts: resolves(null),
+  };
+  const { onPreviewImport, onImportProducts, ...rest } = handlers;
+  const screenWith = () => (
+    <InventoryView
+      lang={options.lang ?? 'ar'}
+      currentUser={options.user ?? admin()}
+      products={PRODUCTS}
+      categories={categories}
+      movements={MOVEMENTS}
+      canViewCost={options.canViewCost ?? true}
+      {...rest}
+      {...(options.withImport === false ? {} : { onPreviewImport, onImportProducts })}
+    />
+  );
+  const view = render(screenWith());
+  refresh = () => view.rerender(screenWith());
+  return handlers;
+}
+
+const tab = (name: string) => screen.getByText(name).closest('button')!;
+const row = (text: string) => screen.getByText(text).closest('tr')!;
+// The control next to its label (the screen before R4.6b did not link them all).
+const field = (label: string) =>
+  within(screen.getByRole('dialog')).getByText(label, { selector: 'label' }).parentElement!.querySelector('input, select') as HTMLInputElement;
+const figure = (label: string) => screen.getByText(label).parentElement!.textContent ?? '';
+const userWith = (...keys: PermissionKey[]) => makeUser(['inventory.view', ...keys]);
+
+describe('the summary and the list', () => {
+  it('counts products, stock value at cost, low and out of stock', () => {
+    renderInventory();
+    expect(figure('إجمالي الأصناف')).toContain('3');
+    // 20 × 12 + 2 × 30 + 0 × 18 = 300.00
+    expect(figure('قيمة المخزون (بالتكلفة)')).toMatch(/300\.00/);
+    expect(figure('أصناف تحت الحد الأدنى')).toContain('1');
+    expect(figure('أصناف منتهية المخزون')).toContain('1');
+  });
+
+  it('hides the cost column and the stock value from someone without cost permission', () => {
+    renderInventory({ canViewCost: false });
+    expect(screen.queryByText('قيمة المخزون (بالتكلفة)')).toBeNull();
+    expect(row(PRODUCT.sku).textContent).not.toContain('12.00');
+  });
+
+  it('shows each product with its category, price as entered, stock and state', () => {
+    renderInventory();
+    const dish = row(PRODUCT.sku).textContent ?? '';
+    expect(dish).toContain('أطباق');
+    expect(dish).toContain('12.00'); // cost
+    expect(dish).toContain('30.00'); // price, VAT included
+    expect(dish).toContain('متوفر');
+    expect(row(LOW.sku).textContent).toContain('منخفض');
+    expect(row(OUT.sku).textContent).toContain('نفد المخزون');
+    expect(row(OUT.sku).textContent).toContain('2027-06-30');
+  });
+
+  it('searches by name or SKU and filters low or out of stock', () => {
+    renderInventory();
+    const search = screen.getByPlaceholderText('ابحث باسم الصنف أو التصنيف...');
+    fireEvent.change(search, { target: { value: 'rice-005' } });
+    expect(screen.getByText(LOW.sku)).toBeTruthy();
+    expect(screen.queryByText(PRODUCT.sku)).toBeNull();
+    fireEvent.change(search, { target: { value: 'لا شيء' } });
+    expect(screen.getByText('لا توجد أصناف مطابقة للبحث')).toBeTruthy();
+    fireEvent.change(search, { target: { value: '' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'مخزون منخفض' }));
+    expect(screen.getByText(LOW.sku)).toBeTruthy();
+    expect(screen.queryByText(OUT.sku)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'نفد المخزون' }));
+    expect(screen.getByText(OUT.sku)).toBeTruthy();
+    expect(screen.queryByText(LOW.sku)).toBeNull();
+  });
+
+  it('lists the stock movements with their kind, sign and reference', () => {
+    renderInventory();
+    fireEvent.click(tab('سجل حركات المخزون'));
+    const text = (n: number) => screen.getAllByRole('row')[n].textContent ?? '';
+    expect(text(1)).toContain('مبيعات POS');
+    expect(text(1)).toContain('-2');
+    expect(text(2)).toContain('توريد مشتريات');
+    expect(text(2)).toContain('+10');
+    expect(text(3)).toContain('مرتجع');
+    expect(text(3)).toContain('RET-1 · علبة سليمة');
+    expect(text(4)).toContain('تسوية جرد');
+  });
+});
+
+describe('the buttons follow the permissions', () => {
+  it('shows nothing to change to a viewer', () => {
+    renderInventory({ user: userWith() });
+    expect(screen.queryByRole('button', { name: '+ إضافة صنف جديد' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'استيراد من CSV' })).toBeNull();
+    expect(within(row(PRODUCT.sku)).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('lets inventory.adjust restock without editing, and inventory.manage edit without restocking', () => {
+    renderInventory({ user: userWith('inventory.adjust') });
+    expect(within(row(PRODUCT.sku)).getByRole('button', { name: /توريد \/ تعديل/ })).toBeTruthy();
+    expect(within(row(PRODUCT.sku)).queryByRole('button', { name: 'تعديل' })).toBeNull();
+  });
+
+  it('shows the CSV buttons only when the import is offered', () => {
+    renderInventory({ user: makeUser([...ALL_PERMISSION_KEYS]), withImport: false });
+    expect(screen.queryByRole('button', { name: 'استيراد من CSV' })).toBeNull();
+    expect(screen.getByRole('button', { name: '+ إضافة صنف جديد' })).toBeTruthy();
+  });
+});
+
+describe('the product form', () => {
+  const openNew = () => fireEvent.click(screen.getByRole('button', { name: '+ إضافة صنف جديد' }));
+  const save = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'حفظ الصنف' }));
+
+  it('adds a product with the defaults it offers, and closes', async () => {
+    const { onCreateProduct } = renderInventory();
+    openNew();
+    expect(screen.getByRole('dialog', { name: 'إضافة صنف جديد للمخزون' })).toBeTruthy();
+    fireEvent.change(field('الاسم بالعربية'), { target: { value: 'كبسة لحم' } });
+    save();
+    await waitFor(() =>
+      expect(onCreateProduct).toHaveBeenCalledWith({
+        sku: expect.stringMatching(/^6281007\d{6}$/),
+        name_ar: 'كبسة لحم',
+        name_en: '',
+        category_id: CATEGORIES[0].id,
+        unit_ar: 'عبوة',
+        unit_en: 'Pack',
+        cost_price: 10,
+        sell_price: 15,
+        tax_rate: 15,
+        tax_category: 'S',
+        stock_qty: 25,
+        min_stock_alert: 10,
+        expiry_date: null,
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('sends a 0% product as Z, with its expiry date', async () => {
+    const { onCreateProduct } = renderInventory();
+    openNew();
+    fireEvent.change(field('الاسم بالعربية'), { target: { value: 'ماء' } });
+    fireEvent.change(field('نسبة الضريبة %'), { target: { value: '0' } });
+    fireEvent.change(field('تاريخ الانتهاء (اختياري)'), { target: { value: '2027-01-31' } });
+    save();
+    await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ tax_rate: 0, tax_category: 'Z', expiry_date: '2027-01-31' })));
+  });
+
+  it('keeps the form open with what was typed when the save fails', async () => {
+    const { onCreateProduct } = renderInventory({ ok: false });
+    openNew();
+    fireEvent.change(field('الاسم بالعربية'), { target: { value: 'كبسة لحم' } });
+    save();
+    await waitFor(() => expect(onCreateProduct).toHaveBeenCalled());
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(field('الاسم بالعربية').value).toBe('كبسة لحم');
+  });
+
+  it('edits a product without its stock field and sends what it has', async () => {
+    const { onUpdateProduct } = renderInventory();
+    fireEvent.click(within(row(PRODUCT.sku)).getByRole('button', { name: 'تعديل' }));
+    expect(screen.getByRole('dialog', { name: 'تعديل بيانات الصنف' })).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).queryByText('الرصيد الافتتاحي')).toBeNull();
+    fireEvent.change(field('سعر البيع (شامل الضريبة)'), { target: { value: '32.5' } });
+    save();
+    await waitFor(() =>
+      expect(onUpdateProduct).toHaveBeenCalledWith(PRODUCT.id, {
+        sku: PRODUCT.sku,
+        name_ar: PRODUCT.name_ar,
+        name_en: PRODUCT.name_en,
+        category_id: PRODUCT.category_id,
+        unit_ar: PRODUCT.unit_ar,
+        unit_en: PRODUCT.unit_en,
+        cost_price: 12,
+        sell_price: 32.5,
+        tax_rate: 15,
+        tax_category: 'S',
+        stock_qty: 20,
+        min_stock_alert: 2,
+        expiry_date: null,
+      })
+    );
+  });
+
+  it('adds a category from inside the form and files the product under it', async () => {
+    const { onCreateCategory, onCreateProduct } = renderInventory();
+    openNew();
+    fireEvent.change(field('الاسم بالعربية'), { target: { value: 'شاي كرك' } });
+    fireEvent.change(screen.getByLabelText('اسم تصنيف جديد'), { target: { value: 'مشروبات ساخنة' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'إضافة' }));
+    await waitFor(() => expect(onCreateCategory).toHaveBeenCalledWith({ name_ar: 'مشروبات ساخنة', name_en: '' }));
+    save();
+    await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ category_id: 9 })));
+  });
+});
+
+describe('a stock movement', () => {
+  const openMovement = () => fireEvent.click(within(row(PRODUCT.sku)).getByRole('button', { name: /توريد \/ تعديل/ }));
+
+  it('starts as a purchase of 10 and shows the current balance', () => {
+    renderInventory();
+    openMovement();
+    const dialog = screen.getByRole('dialog', { name: `تحديث مخزون: ${PRODUCT.name_ar}` });
+    expect(dialog.textContent).toContain('الرصيد الحالي:20');
+    expect(field('نوع العملية').value).toBe('purchase');
+    expect(field('الكمية').value).toBe('10');
+  });
+
+  it('sends an adjustment with its quantity and notes, then closes', async () => {
+    const { onStockMovement } = renderInventory();
+    openMovement();
+    fireEvent.change(field('نوع العملية'), { target: { value: 'adjustment' } });
+    fireEvent.change(field('الكمية'), { target: { value: '-3' } });
+    fireEvent.change(field('ملاحظات'), { target: { value: 'جرد نهاية الشهر' } });
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحركة' }));
+    await waitFor(() => expect(onStockMovement).toHaveBeenCalledWith({ product_id: PRODUCT.id, type: 'adjustment', qty: -3, notes: 'جرد نهاية الشهر' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('sends nothing for a quantity of 0, and stays open when the server refuses', async () => {
+    const { onStockMovement } = renderInventory({ ok: false });
+    openMovement();
+    fireEvent.change(field('الكمية'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحركة' }));
+    expect(onStockMovement).not.toHaveBeenCalled();
+    fireEvent.change(field('الكمية'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحركة' }));
+    await waitFor(() => expect(onStockMovement).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('in English', () => {
+  it('shows the same screen in English', () => {
+    renderInventory({ lang: 'en' });
+    expect(screen.getByText('Total SKUs')).toBeTruthy();
+    expect(row(PRODUCT.sku).textContent).toContain('In stock');
+    fireEvent.click(tab('Stock Movements'));
+    expect(screen.getByText('POS Sale')).toBeTruthy();
+  });
+});

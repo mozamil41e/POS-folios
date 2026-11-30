@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { InventoryView } from '../../src/components/InventoryView.tsx';
-import { ProductImport, decodeCsvBytes } from '../../src/components/ProductImport.tsx';
+import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
+import { ProductImport, decodeCsvBytes } from '../../src/features/inventory/ProductImport.tsx';
 import { importTemplateCsv, type ImportReport } from '../../shared/schemas/product-import.ts';
 import { PRODUCT, admin, callback, cashier, resolves } from './fixtures.ts';
 

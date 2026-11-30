@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { InventoryView } from '../../src/components/InventoryView.tsx';
+import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PosTerminalView } from '../../src/components/PosTerminalView.tsx';
 import type { AuthUser, Category } from '../../shared/types.ts';
 import { CATEGORIES, CUSTOMER, DRINK, PRODUCT, admin, callback, cashier, makeUser, resolves } from './fixtures.ts';
@@ -48,7 +48,7 @@ const button = (name: string | RegExp) => screen.queryByRole('button', { name })
 describe('Inventory > Categories (R1.11c)', () => {
   it('lists the categories with their product counts for everyone', () => {
     renderInventory(makeUser(['inventory.view']));
-    fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Categories' }));
     expect(screen.getByText('Sweets')).toBeTruthy();
     expect(button('Add Category')).toBeNull();
     expect(button('Edit Drinks')).toBeNull();
@@ -56,7 +56,7 @@ describe('Inventory > Categories (R1.11c)', () => {
 
   it('lets inventory managers add, edit, reorder and delete', async () => {
     const handlers = renderInventory(admin());
-    fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Categories' }));
     expect(button('Add Category')).not.toBeNull();
 
     fireEvent.click(button('Move Dishes up')!);
@@ -73,7 +73,7 @@ describe('Inventory > Categories (R1.11c)', () => {
   it('only allows deleting an empty category, after confirmation', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const handlers = renderInventory(admin());
-    fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Categories' }));
 
     expect(button('Delete Dishes')!.hasAttribute('disabled')).toBe(true); // it has a product
     fireEvent.click(button('Delete Sweets')!);

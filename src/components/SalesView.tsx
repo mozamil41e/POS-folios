@@ -660,7 +660,7 @@ export function SalesView({
       <div
         className={`grid grid-cols-2 ${
           canViewCost ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
-        } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x lg:rtl:divide-x-reverse divide-slate-200 dark:divide-slate-800`}
+        } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800`}
       >
         <div className="p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">{t.netSalesMetric}</div>

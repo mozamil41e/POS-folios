@@ -28,7 +28,7 @@ export function Tabs<T extends string>({
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg self-start">
+    <div role="tablist" aria-label={label} className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg self-start">
       {items.map((item) => {
         const selected = item.value === value;
         return (
@@ -155,11 +155,16 @@ export function MoneyInput({
 
 const STRIP_COLUMNS = { 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' } as const;
 
-/** A screen's summary strip: one card, its figures side by side (two per row on a narrow screen). */
+/**
+ * A screen's summary strip: one card, its figures side by side (two per row on
+ * a narrow screen). Tailwind 4's divide-x already follows the reading
+ * direction (inline-start/end): never add rtl:divide-x-reverse, which put the
+ * lines on the wrong side in Arabic.
+ */
 export function KpiStrip({ columns = 4, children }: { columns?: keyof typeof STRIP_COLUMNS; children: ReactNode }) {
   return (
     <div
-      className={`grid grid-cols-2 ${STRIP_COLUMNS[columns]} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x lg:rtl:divide-x-reverse divide-slate-200 dark:divide-slate-800`}
+      className={`grid grid-cols-2 ${STRIP_COLUMNS[columns]} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800`}
     >
       {children}
     </div>

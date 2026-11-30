@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { InventoryView } from '../../src/components/InventoryView.tsx';
+import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PosTerminalView } from '../../src/components/PosTerminalView.tsx';
 import type { AuthUser } from '../../shared/types.ts';
 import { admin, callback, CATEGORIES, CUSTOMER, PRODUCT, resolves } from './fixtures.ts';

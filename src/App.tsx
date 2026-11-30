@@ -45,7 +45,7 @@ import { lazyScreen } from './stale-build';
  * open across a deploy reloads itself into the new build (src/stale-build.ts).
  */
 const SalesView = lazyScreen(() => import('./components/SalesView').then((m) => m.SalesView));
-const InventoryView = lazyScreen(() => import('./components/InventoryView').then((m) => m.InventoryView));
+const InventoryView = lazyScreen(() => import('./features/inventory/InventoryView').then((m) => m.InventoryView));
 const PurchasesView = lazyScreen(() => import('./components/PurchasesView').then((m) => m.PurchasesView));
 const InvoicesSettingsView = lazyScreen(() => import('./components/InvoicesSettingsView').then((m) => m.InvoicesSettingsView));
 

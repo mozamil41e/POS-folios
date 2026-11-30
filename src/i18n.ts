@@ -47,7 +47,6 @@ export const translations = {
     // A Latin code or a typed label inside Arabic is isolated (FSI/PDI) so it is not reordered.
     confirmCancel: 'إلغاء',
     confirmDelete: 'حذف',
-    deleteCategoryTitle: (name: string) => `حذف التصنيف "${name}"؟`,
     creditNoteTitle: (invoiceNumber: string) => `إصدار إشعار دائن (مرتجع) كامل للفاتورة \u2068${invoiceNumber}\u2069؟`,
     creditNoteMessage: (amount: string) => `بقيمة ${amount}. الأصناف لا تعود إلى المخزون. لا يمكن التراجع عن هذه العملية.`,
     creditNoteConfirm: 'إصدار الإشعار الدائن',
@@ -55,9 +54,6 @@ export const translations = {
     replaceCartMessage: 'السلة الحالية ستُستبدل بالفاتورة المعلقة.',
     replaceCartConfirm: 'استبدال السلة',
     deleteHeldCartTitle: (label: string) => `حذف "\u2068${label}\u2069" نهائياً؟`,
-    // Sell prices include VAT (D5, owner 2026-11-30)
-    sellPriceInclVat: 'سعر البيع (شامل الضريبة)',
-    sellPriceSplit: (net: string, vat: string) => `قبل الضريبة ${net} · الضريبة ${vat}`,
 
     // POS
     barcodePlaceholder: 'امسح الباركود أو اكتب رقم SKU ثم اضغط Enter...',
@@ -67,7 +63,6 @@ export const translations = {
     stockLabel: 'المخزون',
     outOfStock: 'نفد المخزون',
     lowStock: 'منخفض',
-    available: 'متوفر',
     sar: 'ر.س',
     inclVat: 'شامل الضريبة',
 
@@ -98,27 +93,10 @@ export const translations = {
     processing: 'جاري حفظ وإصدار الفاتورة...',
 
     // Inventory
-    invTitle: 'إدارة المخزون والأصناف',
-    invSubtitle: 'تتبع الكميات، حدود إعادة الطلب، تواريخ الصلاحية، وحركات التوريد والبيع',
-    addProduct: '+ إضافة صنف جديد',
-    catalogTab: 'قائمة الأصناف',
-    movementsTab: 'سجل حركات المخزون',
-    totalSkus: 'إجمالي الأصناف',
-    inventoryValue: 'قيمة المخزون (بالتكلفة)',
-    lowStockCount: 'أصناف تحت الحد الأدنى',
-    outOfStockCount: 'أصناف منتهية المخزون',
     filterAll: 'الكل',
-    filterLow: 'مخزون منخفض',
-    filterOut: 'نفد المخزون',
     skuCol: 'الباركود / SKU',
     productCol: 'الصنف',
-    categoryCol: 'التصنيف',
-    costCol: 'التكلفة',
-    priceCol: 'سعر البيع (شامل)',
-    stockCol: 'الرصيد',
-    statusCol: 'الحالة',
     actionsCol: 'إجراءات',
-    restockAction: 'توريد / تعديل',
     editAction: 'تعديل',
 
     // Invoices
@@ -205,7 +183,6 @@ export const translations = {
     // Confirmations (R4.4): the app's own dialog, src/ui/ConfirmDialog.tsx
     confirmCancel: 'Cancel',
     confirmDelete: 'Delete',
-    deleteCategoryTitle: (name: string) => `Delete the category "${name}"?`,
     creditNoteTitle: (invoiceNumber: string) => `Issue a full credit note for ${invoiceNumber}?`,
     creditNoteMessage: (amount: string) => `Amount ${amount}. Items are not returned to stock. This cannot be undone.`,
     creditNoteConfirm: 'Issue credit note',
@@ -213,8 +190,6 @@ export const translations = {
     replaceCartMessage: 'The current cart will be replaced by the held order.',
     replaceCartConfirm: 'Replace cart',
     deleteHeldCartTitle: (label: string) => `Delete "${label}" permanently?`,
-    sellPriceInclVat: 'Sell Price (Incl. VAT)',
-    sellPriceSplit: (net: string, vat: string) => `Excl. VAT ${net} · VAT ${vat}`,
 
     // POS
     barcodePlaceholder: 'Scan barcode or enter SKU then press Enter...',
@@ -224,7 +199,6 @@ export const translations = {
     stockLabel: 'Stock',
     outOfStock: 'Out of stock',
     lowStock: 'Low stock',
-    available: 'In stock',
     sar: 'SAR',
     inclVat: 'Incl. VAT',
 
@@ -255,27 +229,10 @@ export const translations = {
     processing: 'Issuing Invoice...',
 
     // Inventory
-    invTitle: 'Inventory & Stock Control',
-    invSubtitle: 'Monitor stock balances, reorder thresholds, expiry dates, and stock movement audit logs',
-    addProduct: '+ Add Product',
-    catalogTab: 'Product Catalog',
-    movementsTab: 'Stock Movements',
-    totalSkus: 'Total SKUs',
-    inventoryValue: 'Stock Cost Value',
-    lowStockCount: 'Low Stock Alerts',
-    outOfStockCount: 'Out of Stock',
     filterAll: 'All Items',
-    filterLow: 'Low Stock',
-    filterOut: 'Out of Stock',
     skuCol: 'Barcode / SKU',
     productCol: 'Product',
-    categoryCol: 'Category',
-    costCol: 'Cost',
-    priceCol: 'Price (Incl. VAT)',
-    stockCol: 'Balance',
-    statusCol: 'Status',
     actionsCol: 'Actions',
-    restockAction: 'Restock / Adjust',
     editAction: 'Edit',
 
     // Invoices

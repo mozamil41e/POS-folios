@@ -1,0 +1,244 @@
+import { useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
+import type { Category, Product } from '../../../shared/types';
+import { splitVatInclusive } from '../../../shared/money';
+import { formatMoney } from '../../i18n';
+import { useLang } from '../../i18n-context';
+import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
+import { useInventoryWords } from './messages';
+import type { ProductPayload } from './types';
+
+type Form = {
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  category_id: string;
+  unit_ar: string;
+  unit_en: string;
+  cost_price: string;
+  sell_price: string;
+  tax_rate: string;
+  stock_qty: string;
+  min_stock_alert: string;
+  expiry_date: string;
+};
+
+/** The form's starting values: the product's, or a new product's suggestions (as before R4.6b). */
+function initialForm(product: Product | null, categories: Category[]): Form {
+  if (product) {
+    return {
+      sku: product.sku,
+      name_ar: product.name_ar,
+      name_en: product.name_en,
+      category_id: String(product.category_id ?? ''),
+      unit_ar: product.unit_ar,
+      unit_en: product.unit_en,
+      cost_price: String(product.cost_price ?? ''),
+      sell_price: String(product.sell_price),
+      tax_rate: String(product.tax_rate),
+      stock_qty: String(product.stock_qty),
+      min_stock_alert: String(product.min_stock_alert),
+      expiry_date: product.expiry_date ?? '',
+    };
+  }
+  return {
+    // A suggested barcode; the cashier usually scans the real one over it.
+    sku: `6281007${String(Math.floor(100000 + Math.random() * 899999))}`,
+    name_ar: '',
+    name_en: '',
+    category_id: String(categories[0]?.id ?? ''),
+    unit_ar: 'عبوة',
+    unit_en: 'Pack',
+    cost_price: '10.00',
+    sell_price: '15.00',
+    tax_rate: '15',
+    stock_qty: '25',
+    min_stock_alert: '10',
+    expiry_date: '',
+  };
+}
+
+function payloadOf(form: Form): ProductPayload {
+  return {
+    ...form,
+    category_id: Number(form.category_id) || undefined,
+    cost_price: Number(form.cost_price),
+    sell_price: Number(form.sell_price),
+    tax_rate: Number(form.tax_rate),
+    tax_category: Number(form.tax_rate) === 0 ? 'Z' : 'S',
+    stock_qty: Number(form.stock_qty),
+    min_stock_alert: Number(form.min_stock_alert),
+    expiry_date: form.expiry_date || null,
+  };
+}
+
+interface ProductFormModalProps {
+  /** null: a new product. */
+  product: Product | null;
+  categories: Category[];
+  /** Adds a category from the form (Inventory > Categories rights); left out, the form only lists them. */
+  onCreateCategory?: (payload: { name_ar: string; name_en: string }) => Promise<number>;
+  onCreate: (payload: ProductPayload) => Promise<boolean>;
+  onUpdate: (id: number, payload: ProductPayload) => Promise<boolean>;
+  onClose: () => void;
+}
+
+/** Adds or edits a product; stays open with what was typed when the save fails. */
+export function ProductFormModal({ product, categories, onCreateCategory, onCreate, onUpdate, onClose }: ProductFormModalProps) {
+  const t = useInventoryWords();
+  const lang = useLang();
+  const isAr = lang === 'ar';
+  const [form, setForm] = useState(() => initialForm(product, categories));
+  const [saving, setSaving] = useState(false);
+  const [newCategory, setNewCategory] = useState('');
+  const [addingCategory, setAddingCategory] = useState(false);
+  const set = (key: keyof Form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const payload = payloadOf(form);
+      const ok = product ? await onUpdate(product.id, payload) : await onCreate(payload);
+      if (ok) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Adds a category from inside the form and selects it. */
+  const addCategory = async () => {
+    const name = newCategory.trim();
+    if (!name || addingCategory || !onCreateCategory) return;
+    setAddingCategory(true);
+    try {
+      const id = await onCreateCategory({ name_ar: name, name_en: '' });
+      if (id) {
+        set('category_id', String(id));
+        setNewCategory('');
+      }
+    } finally {
+      setAddingCategory(false);
+    }
+  };
+
+  // What the customer pays includes VAT (D5): show what is inside it.
+  const split = splitVatInclusive(Math.max(0, Number(form.sell_price) || 0), Number(form.tax_rate) || 0);
+
+  return (
+    <Modal onClose={onClose}>
+      <form onSubmit={handleSubmit} className={`${MODAL_PANEL} max-w-xl`}>
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+          <h3 className="text-base font-bold">{product ? t.editProductTitle : t.newProductTitle}</h3>
+          <button type="button" onClick={onClose} aria-label={t.close} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <FormField label={t.sku}>
+            {(field) => (
+              <input {...field} required type="text" maxLength={64} value={form.sku} onChange={(e) => set('sku', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+            )}
+          </FormField>
+
+          <FormField label={t.category}>
+            {(field) => (
+              <>
+                {/* A list instead of free text (R1.11c): no misspelled duplicates. */}
+                <select {...field} required value={form.category_id} onChange={(e) => set('category_id', e.target.value)} className={FIELD_CLASS}>
+                  <option value="">{t.chooseCategory}</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {isAr ? c.name_ar : c.name_en}
+                    </option>
+                  ))}
+                </select>
+                {onCreateCategory && (
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void addCategory();
+                        }
+                      }}
+                      placeholder={t.newCategoryPlaceholder}
+                      aria-label={t.newCategoryName}
+                      className="flex-1 min-w-0 h-10 px-2.5 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                    />
+                    <button
+                      type="button"
+                      disabled={addingCategory || !newCategory.trim()}
+                      onClick={() => void addCategory()}
+                      className="h-10 px-3 text-xs rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 font-semibold disabled:opacity-40 whitespace-nowrap"
+                    >
+                      {t.addShort}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </FormField>
+
+          <FormField label={t.nameAr}>
+            {(field) => <input {...field} required type="text" maxLength={120} value={form.name_ar} onChange={(e) => set('name_ar', e.target.value)} className={FIELD_CLASS} />}
+          </FormField>
+          <FormField label={t.nameEn}>
+            {(field) => <input {...field} type="text" maxLength={120} value={form.name_en} onChange={(e) => set('name_en', e.target.value)} className={FIELD_CLASS} />}
+          </FormField>
+
+          <FormField label={t.costPrice}>
+            {(field) => (
+              <input {...field} required type="number" inputMode="decimal" step="0.01" min="0" value={form.cost_price} onChange={(e) => set('cost_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+            )}
+          </FormField>
+          <FormField label={t.sellPriceInclVat} hint={t.sellPriceSplit(formatMoney(split.net, lang), formatMoney(split.vat, lang))}>
+            {(field) => (
+              <input {...field} required type="number" inputMode="decimal" step="0.01" min="0.01" value={form.sell_price} onChange={(e) => set('sell_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+            )}
+          </FormField>
+
+          {!product && (
+            <FormField label={t.initialStock}>
+              {(field) => (
+                <input {...field} required type="number" inputMode="numeric" min="0" step="1" value={form.stock_qty} onChange={(e) => set('stock_qty', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+              )}
+            </FormField>
+          )}
+          <FormField label={t.minStock}>
+            {(field) => (
+              <input {...field} required type="number" inputMode="numeric" min="0" step="1" value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+            )}
+          </FormField>
+
+          <FormField label={t.taxRate}>
+            {(field) => (
+              <select {...field} value={form.tax_rate} onChange={(e) => set('tax_rate', e.target.value)} className={FIELD_CLASS}>
+                <option value="15">15% (S)</option>
+                <option value="0">0% (Z)</option>
+              </select>
+            )}
+          </FormField>
+          <FormField label={t.expiry}>
+            {(field) => <input {...field} type="date" value={form.expiry_date} onChange={(e) => set('expiry_date', e.target.value)} className={`${FIELD_CLASS} font-mono`} />}
+          </FormField>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>
+            {t.cancel}
+          </button>
+          <button type="submit" disabled={saving} className={PRIMARY_BUTTON}>
+            {saving ? t.saving : t.saveProduct}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

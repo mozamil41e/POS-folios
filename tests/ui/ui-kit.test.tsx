@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { CategoriesPanel } from '../../src/components/CategoriesPanel.tsx';
+import { CategoriesPanel } from '../../src/features/inventory/CategoriesPanel.tsx';
 import { ConfirmProvider, DataTable, FormField, KpiCard, Modal, MoneyInput, SearchInput, Tabs, Toast, useConfirm } from '../../src/ui/index.ts';
 import { translations } from '../../src/i18n.ts';
 import type { Category } from '../../shared/types.ts';

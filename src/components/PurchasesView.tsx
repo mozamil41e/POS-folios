@@ -315,7 +315,7 @@ export function PurchasesView({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x lg:rtl:divide-x-reverse divide-slate-200 dark:divide-slate-800">
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
         <div className="p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">{t.totalPurchasesMetric}</div>
           <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-1 tabular-nums">

@@ -6,6 +6,7 @@ import { ErrorBoundary } from '../../src/components/ErrorBoundary.tsx';
 import { formatDateTime, translations } from '../../src/i18n.ts';
 import { LanguageContext, useT } from '../../src/i18n-context.ts';
 import { usersMessages } from '../../src/features/users/messages.ts';
+import { inventoryMessages } from '../../src/features/inventory/messages.ts';
 // Imported for its afterEach(cleanup): Vitest globals are off.
 import './fixtures.ts';
 
@@ -74,7 +75,10 @@ describe('the dictionary (R4.5)', () => {
   });
 
   // A split screen keeps its own words, loaded with it (R4.6): list each one here.
-  it.each([['users', usersMessages]])("has the same words in both languages on the %s screen", (_name, words) => {
+  it.each([
+    ['users', usersMessages],
+    ['inventory', inventoryMessages],
+  ])("has the same words in both languages on the %s screen", (_name, words) => {
     expect(paths(words.en).sort()).toEqual(paths(words.ar).sort());
   });
 

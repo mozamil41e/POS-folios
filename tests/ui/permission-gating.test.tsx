@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { InventoryView } from '../../src/components/InventoryView.tsx';
+import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
 import { PurchasesView } from '../../src/components/PurchasesView.tsx';
 import { SalesView } from '../../src/components/SalesView.tsx';
