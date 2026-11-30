@@ -7,6 +7,7 @@ import { formatDateTime, translations } from '../../src/i18n.ts';
 import { LanguageContext, useT } from '../../src/i18n-context.ts';
 import { usersMessages } from '../../src/features/users/messages.ts';
 import { inventoryMessages } from '../../src/features/inventory/messages.ts';
+import { purchasesMessages } from '../../src/features/purchases/messages.ts';
 // Imported for its afterEach(cleanup): Vitest globals are off.
 import './fixtures.ts';
 
@@ -78,6 +79,7 @@ describe('the dictionary (R4.5)', () => {
   it.each([
     ['users', usersMessages],
     ['inventory', inventoryMessages],
+    ['purchases', purchasesMessages],
   ])("has the same words in both languages on the %s screen", (_name, words) => {
     expect(paths(words.en).sort()).toEqual(paths(words.ar).sort());
   });

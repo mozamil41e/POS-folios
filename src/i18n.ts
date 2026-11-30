@@ -109,20 +109,6 @@ export const translations = {
     copied: 'تم النسخ',
 
     // Purchases
-    purTitle: 'إدارة المشتريات والموردين',
-    purSubtitle: 'تسجيل فواتير المشتريات وتحديث أرصدة وتكاليف المخزون ومتابعة مستحقات الموردين',
-    newPurchaseBtn: '+ فاتورة شراء جديدة',
-    newSupplierBtn: '+ إضافة مورد',
-    purchasesTab: 'فواتير المشتريات',
-    suppliersTab: 'دليل الموردين',
-    totalPurchasesMetric: 'إجمالي المشتريات',
-    inputVatMetric: 'ضريبة المدخلات (15%)',
-    payablesMetric: 'ذمم الموردين المستحقة',
-    suppliersCountMetric: 'الموردون المسجلون',
-    paidLabel: 'مدفوعة',
-    creditLabel: 'آجل',
-    partialLabel: 'جزئي',
-    settlePayment: 'تسديد دفعة',
 
     // Sales
     salesTitle: 'إدارة المبيعات والعملاء',
@@ -245,20 +231,6 @@ export const translations = {
     copied: 'Copied',
 
     // Purchases
-    purTitle: 'Purchases & Suppliers',
-    purSubtitle: 'Record supplier purchase invoices, auto-restock inventory costs, and manage supplier payables',
-    newPurchaseBtn: '+ New Purchase Invoice',
-    newSupplierBtn: '+ Add Supplier',
-    purchasesTab: 'Purchase Invoices',
-    suppliersTab: 'Suppliers Directory',
-    totalPurchasesMetric: 'Total Purchases',
-    inputVatMetric: 'Input VAT (15%)',
-    payablesMetric: 'Accounts Payable',
-    suppliersCountMetric: 'Registered Suppliers',
-    paidLabel: 'Paid',
-    creditLabel: 'Credit',
-    partialLabel: 'Partial',
-    settlePayment: 'Record Payment',
 
     // Sales
     salesTitle: 'Sales & Customers Management',

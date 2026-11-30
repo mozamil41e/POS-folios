@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PosTerminalView } from '../../src/components/PosTerminalView.tsx';
-import { PurchasesView } from '../../src/components/PurchasesView.tsx';
+import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
 import { SalesView } from '../../src/components/SalesView.tsx';
 import type { OrganizationSettings } from '../../shared/types.ts';

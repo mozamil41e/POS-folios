@@ -1,0 +1,213 @@
+import { useState, type FormEvent } from 'react';
+import { Plus, X } from 'lucide-react';
+import type { Product, PurchasePaymentStatus, Supplier } from '../../../shared/types';
+import { roundMoney } from '../../../shared/money';
+import { formatMoney } from '../../i18n';
+import { useLang } from '../../i18n-context';
+import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
+import { usePurchasesWords } from './messages';
+import { PurchaseLines } from './PurchaseLines';
+import { isPaymentStatus, type DraftLine, type PurchasePayload } from './types';
+
+/** A product is added 10 at a time, at its current cost. */
+const ADD_QTY = 10;
+
+interface PurchaseFormModalProps {
+  suppliers: Supplier[];
+  products: Product[];
+  /** The supplier chosen first (the one just added, if any). */
+  initialSupplierId: number;
+  onCreate: (payload: PurchasePayload) => Promise<boolean>;
+  onNotify: (msg: string, tone?: 'success' | 'error') => void;
+  onClose: () => void;
+}
+
+/**
+ * Records a supplier's invoice; saving adds the stock and updates the costs
+ * (server). Costs exclude VAT. Stays open with what was typed when refused.
+ */
+export function PurchaseFormModal({ suppliers, products, initialSupplierId, onCreate, onNotify, onClose }: PurchaseFormModalProps) {
+  const t = usePurchasesWords();
+  const lang = useLang();
+  const isAr = lang === 'ar';
+  const [supplierId, setSupplierId] = useState(initialSupplierId);
+  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState<PurchasePaymentStatus>('paid');
+  const [paidUpFront, setPaidUpFront] = useState('0');
+  const [notes, setNotes] = useState('');
+  const [lines, setLines] = useState<DraftLine[]>([]);
+  const [pickedProductId, setPickedProductId] = useState(products[0]?.id ?? 0);
+  const [saving, setSaving] = useState(false);
+
+  // The estimate shown while typing; the server computes the stored amounts.
+  const net = lines.reduce((s, l) => s + l.qty * l.unit_cost, 0);
+  const vat = lines.reduce((s, l) => s + l.qty * l.unit_cost * (l.tax_rate / 100), 0);
+
+  const addLine = () => {
+    const product = products.find((p) => p.id === pickedProductId);
+    if (!product) return;
+    setLines((prev) =>
+      prev.some((l) => l.product_id === product.id)
+        ? prev.map((l) => (l.product_id === product.id ? { ...l, qty: l.qty + ADD_QTY } : l))
+        : [
+            ...prev,
+            {
+              product_id: product.id,
+              sku: product.sku,
+              name_ar: product.name_ar,
+              name_en: product.name_en,
+              qty: ADD_QTY,
+              unit_cost: product.cost_price ?? 0,
+              tax_rate: product.tax_rate,
+            },
+          ]
+    );
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!supplierId || lines.length === 0) {
+      onNotify(t.needSupplierAndLine, 'error');
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      const ok = await onCreate({
+        supplier_id: supplierId,
+        supplier_invoice_no: supplierInvoiceNo,
+        payment_status: paymentStatus,
+        paid_amount: Number(paidUpFront) || 0,
+        notes,
+        items: lines.map((l) => ({
+          product_id: l.product_id,
+          qty: Math.max(1, Math.floor(l.qty)),
+          unit_cost: Math.max(0, l.unit_cost),
+          tax_rate: l.tax_rate,
+        })),
+      });
+      if (ok) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose}>
+      <form onSubmit={handleSubmit} className={`${MODAL_PANEL} max-w-3xl space-y-5`}>
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+          <h3 className="text-base font-bold">{t.newPurchase}</h3>
+          <button type="button" onClick={onClose} aria-label={t.close} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <FormField label={t.supplier}>
+            {(field) => (
+              <select {...field} required value={supplierId} onChange={(e) => setSupplierId(Number(e.target.value))} className={FIELD_CLASS}>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {isAr ? s.name_ar : s.name_en}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FormField>
+          <FormField label={t.supplierInvoiceNo}>
+            {(field) => (
+              <input {...field} type="text" value={supplierInvoiceNo} onChange={(e) => setSupplierInvoiceNo(e.target.value)} placeholder="SUP-2026-001" className={`${FIELD_CLASS} font-mono`} />
+            )}
+          </FormField>
+          <FormField label={t.paymentStatus}>
+            {(field) => (
+              <select {...field} value={paymentStatus} onChange={(e) => isPaymentStatus(e.target.value) && setPaymentStatus(e.target.value)} className={FIELD_CLASS}>
+                <option value="paid">{t.paid}</option>
+                <option value="credit">{t.credit}</option>
+                <option value="partial">{t.partial}</option>
+              </select>
+            )}
+          </FormField>
+        </div>
+
+        {paymentStatus === 'partial' && (
+          <label className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-xs">
+            <span>{t.paidUpFront}</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={paidUpFront}
+              onChange={(e) => setPaidUpFront(e.target.value)}
+              className="w-32 h-10 text-end font-mono px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+            />
+          </label>
+        )}
+
+        <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+          <select
+            aria-label={t.receivedProduct}
+            value={pickedProductId}
+            onChange={(e) => setPickedProductId(Number(e.target.value))}
+            className={`${FIELD_CLASS} flex-1 bg-white dark:bg-slate-900`}
+          >
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {t.productOption(isAr ? p.name_ar : p.name_en, p.sku, p.stock_qty)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={addLine}
+            className="inline-flex items-center gap-1 min-h-11 px-3.5 text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-lg whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            {t.addItem}
+          </button>
+        </div>
+
+        <PurchaseLines
+          lines={lines}
+          onChange={(productId, key, value) => setLines((prev) => prev.map((l) => (l.product_id === productId ? { ...l, [key]: value } : l)))}
+          onRemove={(productId) => setLines((prev) => prev.filter((l) => l.product_id !== productId))}
+        />
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <input
+            type="text"
+            aria-label={t.notes}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t.notesPlaceholder}
+            className={`${FIELD_CLASS} flex-1`}
+          />
+          <div className="flex items-center gap-5 text-xs tabular-nums">
+            <div>
+              <span className="text-slate-500 me-1">{t.net}</span>
+              <span className="font-mono font-semibold">{formatMoney(roundMoney(net), lang)}</span>
+            </div>
+            <div>
+              <span className="text-slate-500 me-1">{t.vat}</span>
+              <span className="font-mono font-semibold">{formatMoney(roundMoney(vat), lang)}</span>
+            </div>
+            <div className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+              <span className="me-1">{t.total}</span>
+              <span className="font-mono">{formatMoney(roundMoney(net + vat), lang)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>
+            {t.cancel}
+          </button>
+          <button type="submit" disabled={saving || lines.length === 0} className={PRIMARY_BUTTON}>
+            {t.savePurchase}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -1,0 +1,290 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
+import type { AuthUser, Language, Product, Purchase, Supplier } from '../../shared/types.ts';
+import { PRODUCT, admin, callback, makeUser, resolves } from './fixtures.ts';
+
+// R4.6c: what the purchases screen does, written before it was split into
+// src/features/purchases and kept green after.
+
+const supplier = (id: number, name_ar: string, extra: Partial<Supplier> = {}): Supplier => ({
+  id,
+  name_ar,
+  name_en: `${name_ar} EN`,
+  vat_number: '',
+  cr_number: '',
+  phone: '',
+  email: '',
+  address_ar: '',
+  created_at: '2026-11-01T08:00:00.000Z',
+  ...extra,
+});
+const MEAT = supplier(1, 'ملحمة الرياض', { vat_number: '300000000000011', phone: '0501111111', email: 'meat@example.test', address_ar: 'الرياض' });
+const VEG = supplier(2, 'خضار الشمال');
+const SUPPLIERS = [MEAT, VEG];
+
+const RICE: Product = { ...PRODUCT, id: 31, sku: 'RICE-10', name_ar: 'أرز 10 كجم', name_en: 'Rice 10kg', cost_price: 40, tax_rate: 15, stock_qty: 6 };
+const WATER: Product = { ...PRODUCT, id: 32, sku: 'WATER-1', name_ar: 'ماء', name_en: 'Water', cost_price: 1.25, tax_rate: 0, stock_qty: 100 };
+const PRODUCTS = [RICE, WATER];
+
+const purchase = (id: number, extra: Partial<Purchase>): Purchase => ({
+  id,
+  purchase_number: `PO-2026-0000${id}`,
+  supplier_id: MEAT.id,
+  supplier_name: MEAT.name_ar,
+  supplier_vat: MEAT.vat_number,
+  supplier_invoice_no: `S-${id}`,
+  payment_status: 'paid',
+  paid_amount: 115,
+  subtotal: 100,
+  vat_total: 15,
+  grand_total: 115,
+  notes: '',
+  received_at: '2026-11-29T08:00:00.000Z',
+  created_at: '2026-11-29T08:00:00.000Z',
+  items: [{ product_id: RICE.id, sku: RICE.sku, name_ar: RICE.name_ar, name_en: RICE.name_en, qty: 2.5, unit_cost: 40, tax_rate: 15, line_subtotal: 100, line_vat: 15, line_total: 115 }],
+  ...extra,
+});
+const PAID = purchase(1, {});
+const CREDIT = purchase(2, { supplier_id: VEG.id, supplier_name: VEG.name_ar, supplier_vat: '', supplier_invoice_no: '', payment_status: 'credit', paid_amount: 0, subtotal: 200, vat_total: 30, grand_total: 230 });
+const PARTIAL = purchase(3, { payment_status: 'partial', paid_amount: 50, subtotal: 80, vat_total: 12, grand_total: 92 });
+const PURCHASES = [PAID, CREDIT, PARTIAL];
+
+function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boolean; suppliers?: Supplier[] } = {}) {
+  const ok = options.ok ?? true;
+  const handlers = {
+    onCreatePurchase: resolves(ok),
+    onPayPurchase: resolves(ok),
+    onCreateSupplier: resolves(ok ? 7 : 0),
+    onNotify: callback(),
+  };
+  render(
+    <PurchasesView
+      lang={options.lang ?? 'ar'}
+      currentUser={options.user ?? admin()}
+      products={PRODUCTS}
+      suppliers={options.suppliers ?? SUPPLIERS}
+      purchases={PURCHASES}
+      {...handlers}
+    />
+  );
+  return handlers;
+}
+
+const tab = (name: string) => screen.getByText(name).closest('button')!;
+const row = (text: string) => screen.getByText(text).closest('tr')!;
+// The control next to its label (the screen before R4.6c did not link them all).
+const field = (label: string) =>
+  within(screen.getByRole('dialog')).getByText(label, { selector: 'label' }).parentElement!.querySelector('input, select') as HTMLInputElement;
+const figure = (label: string) => screen.getByText(label).parentElement!.textContent ?? '';
+const dialog = () => screen.getByRole('dialog');
+
+describe('the summary and the invoices', () => {
+  it('adds up the purchases, the input VAT, what is still owed, and the suppliers', () => {
+    renderPurchases();
+    // 115 + 230 + 92 = 437; VAT 15 + 30 + 12 = 57; owed 0 + 230 + 42 = 272
+    expect(figure('إجمالي المشتريات')).toMatch(/437\.00/);
+    expect(figure('ضريبة المدخلات (15%)')).toMatch(/57\.00/);
+    expect(figure('ذمم الموردين المستحقة')).toMatch(/272\.00/);
+    expect(figure('الموردون المسجلون')).toContain('2');
+  });
+
+  it('shows each invoice with its supplier, totals, what is due and its state', () => {
+    renderPurchases();
+    const partial = row(PARTIAL.purchase_number).textContent ?? '';
+    expect(partial).toContain(MEAT.name_ar);
+    expect(partial).toContain('S-3');
+    expect(partial).toMatch(/92\.00/);
+    expect(partial).toMatch(/42\.00/); // still due
+    expect(partial).toContain('جزئي');
+    expect(row(CREDIT.purchase_number).textContent).toContain('—'); // no supplier invoice number
+    expect(row(CREDIT.purchase_number).textContent).toContain('آجل');
+    expect(row(PAID.purchase_number).textContent).toContain('مدفوعة');
+  });
+
+  it('searches by PO number, supplier or supplier invoice, and filters by payment state', () => {
+    renderPurchases();
+    const search = screen.getByPlaceholderText('ابحث برقم أمر الشراء أو المورد...');
+    fireEvent.change(search, { target: { value: 'خضار' } });
+    expect(screen.getByText(CREDIT.purchase_number)).toBeTruthy();
+    expect(screen.queryByText(PAID.purchase_number)).toBeNull();
+    fireEvent.change(search, { target: { value: 'لا شيء' } });
+    expect(screen.getByText('لا توجد فواتير مشتريات مطابقة')).toBeTruthy();
+    fireEvent.change(search, { target: { value: '' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'آجل' }));
+    expect(screen.getByText(CREDIT.purchase_number)).toBeTruthy();
+    expect(screen.queryByText(PARTIAL.purchase_number)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'جزئي' }));
+    expect(screen.getByText(PARTIAL.purchase_number)).toBeTruthy();
+    expect(screen.queryByText(CREDIT.purchase_number)).toBeNull();
+  });
+
+  it('lists the suppliers with what each supplied', () => {
+    renderPurchases();
+    fireEvent.click(tab('دليل الموردين'));
+    const meat = row(MEAT.name_ar).textContent ?? '';
+    expect(meat).toContain(MEAT.vat_number);
+    expect(meat).toContain(MEAT.email);
+    expect(meat).toMatch(/207\.00/); // 115 + 92
+    expect(row(VEG.name_ar).textContent).toContain('—');
+  });
+});
+
+describe('the buttons follow the permissions', () => {
+  it('lets purchases.view look at an invoice but not pay it', () => {
+    renderPurchases({ user: makeUser(['purchases.view']) });
+    expect(screen.queryByRole('button', { name: '+ فاتورة شراء جديدة' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ إضافة مورد' })).toBeNull();
+    fireEvent.click(within(row(CREDIT.purchase_number)).getByRole('button', { name: /التفاصيل/ }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'تأكيد السداد' })).toBeNull();
+  });
+});
+
+describe('a new purchase invoice', () => {
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
+  const addItem = () => fireEvent.click(within(dialog()).getByRole('button', { name: /إضافة صنف/ }));
+  const save = () => fireEvent.click(within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }));
+  const lineRow = (name: string) => within(dialog()).getByText(name).closest('tr')!;
+
+  it('cannot be saved without a line', () => {
+    renderPurchases();
+    open();
+    expect(within(dialog()).getByText('أضف الأصناف المستلمة لتسجيل فاتورة الشراء')).toBeTruthy();
+    expect((within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('adds 10 of a product at its cost, and 10 more when added again', () => {
+    renderPurchases();
+    open();
+    addItem();
+    const inputs = () => within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
+    expect(inputs()[0].value).toBe('10');
+    expect(inputs()[1].value).toBe('40');
+    // 10 × 40 × 1.15 = 460.00
+    expect(lineRow(RICE.name_ar).textContent).toContain('460.00');
+    addItem();
+    expect(inputs()[0].value).toBe('20');
+    expect(dialog().textContent).toMatch(/920\.00/);
+  });
+
+  it('sends the supplier, the payment state and every line as typed, then closes', async () => {
+    const { onCreatePurchase } = renderPurchases();
+    open();
+    fireEvent.change(field('المورد'), { target: { value: String(VEG.id) } });
+    fireEvent.change(field('رقم فاتورة المورد'), { target: { value: 'VEG-77' } });
+    addItem(); // rice
+    fireEvent.change(within(dialog()).getAllByRole('combobox')[2], { target: { value: String(WATER.id) } }); // the product picker
+    addItem(); // water
+    const rice = within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
+    fireEvent.change(rice[0], { target: { value: '3' } });
+    fireEvent.change(rice[1], { target: { value: '38.5' } });
+    fireEvent.change(within(dialog()).getByPlaceholderText('ملاحظات التوريد (اختياري)...'), { target: { value: 'تسليم صباحي' } });
+    // 3 × 38.5 = 115.50 and 10 × 1.25 = 12.50: net 128.00, VAT 17.33 (15% on the rice only), total 145.33
+    expect(dialog().textContent).toMatch(/128\.00/);
+    expect(dialog().textContent).toMatch(/17\.33/);
+    expect(dialog().textContent).toMatch(/145\.33/);
+    save();
+    await waitFor(() =>
+      expect(onCreatePurchase).toHaveBeenCalledWith({
+        supplier_id: VEG.id,
+        supplier_invoice_no: 'VEG-77',
+        payment_status: 'paid',
+        paid_amount: 0,
+        notes: 'تسليم صباحي',
+        items: [
+          { product_id: RICE.id, qty: 3, unit_cost: 38.5, tax_rate: 15 },
+          { product_id: WATER.id, qty: 10, unit_cost: 1.25, tax_rate: 0 },
+        ],
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('sends the amount paid up front for a partial payment, and stays open when refused', async () => {
+    const { onCreatePurchase } = renderPurchases({ ok: false });
+    open();
+    addItem();
+    fireEvent.change(field('حالة السداد'), { target: { value: 'partial' } });
+    const upFront = within(dialog()).getByText('المبلغ المدفوع مقدماً (ر.س):').parentElement!.querySelector('input')!;
+    fireEvent.change(upFront, { target: { value: '100' } });
+    save();
+    await waitFor(() => expect(onCreatePurchase).toHaveBeenCalledWith(expect.objectContaining({ payment_status: 'partial', paid_amount: 100 })));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('removes a line', () => {
+    renderPurchases();
+    open();
+    addItem();
+    fireEvent.click(within(lineRow(RICE.name_ar)).getByRole('button'));
+    expect(within(dialog()).getByText('أضف الأصناف المستلمة لتسجيل فاتورة الشراء')).toBeTruthy();
+  });
+});
+
+describe('paying a supplier', () => {
+  const openDetails = (po: Purchase) => fireEvent.click(within(row(po.purchase_number)).getByRole('button', { name: /التفاصيل/ }));
+
+  it('shows the lines and the totals, and offers what is still due', () => {
+    renderPurchases();
+    openDetails(PARTIAL);
+    expect(dialog().textContent).toContain(PARTIAL.purchase_number);
+    expect(dialog().textContent).toContain(RICE.name_ar);
+    expect(dialog().textContent).toMatch(/92\.00/);
+    expect(dialog().textContent).toMatch(/50\.00/);
+    expect((within(dialog()).getByRole('spinbutton') as HTMLInputElement).value).toBe('42.00');
+  });
+
+  it('records the payment and closes', async () => {
+    const { onPayPurchase } = renderPurchases();
+    openDetails(CREDIT);
+    fireEvent.change(within(dialog()).getByRole('spinbutton'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد السداد' }));
+    await waitFor(() => expect(onPayPurchase).toHaveBeenCalledWith(CREDIT.id, 100));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('offers no payment on a paid invoice', () => {
+    renderPurchases();
+    openDetails(PAID);
+    expect(screen.queryByRole('button', { name: 'تأكيد السداد' })).toBeNull();
+  });
+});
+
+describe('a new supplier', () => {
+  it('sends the supplier as typed, then the next purchase starts with it', async () => {
+    const { onCreateSupplier } = renderPurchases({ suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
+    fireEvent.click(screen.getByRole('button', { name: '+ إضافة مورد' }));
+    fireEvent.change(field('اسم المورد (عربي)'), { target: { value: 'مخبز الحي' } });
+    fireEvent.change(field('الرقم الضريبي'), { target: { value: '300000000000099' } });
+    fireEvent.change(field('رقم الهاتف'), { target: { value: '0509999999' } });
+    fireEvent.change(field('العنوان'), { target: { value: 'جدة' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'حفظ المورد' }));
+    await waitFor(() =>
+      expect(onCreateSupplier).toHaveBeenCalledWith({
+        name_ar: 'مخبز الحي',
+        name_en: '',
+        vat_number: '300000000000099',
+        cr_number: '',
+        phone: '0509999999',
+        email: '',
+        address_ar: 'جدة',
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
+    expect(field('المورد').value).toBe('7');
+  });
+});
+
+describe('in English', () => {
+  it('shows the same screen in English', () => {
+    renderPurchases({ lang: 'en' });
+    expect(screen.getByText('Total Purchases')).toBeTruthy();
+    expect(row(CREDIT.purchase_number).textContent).toContain('Credit');
+    fireEvent.click(tab('Suppliers Directory'));
+    expect(screen.getByText('Supplier Name')).toBeTruthy();
+  });
+});
