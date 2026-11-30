@@ -241,6 +241,16 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       await expect(product('X'.repeat(65))).rejects.toThrow(/Data too long/i);
     });
 
+    // GHSA-f763-mv98-7rv9 (mysql2 <= 3.24.6, fixed in 3.25.0): Kysely sends values through
+    // mysql2's client-side escaping, which a session in NO_BACKSLASH_ESCAPES breaks. Ours never is.
+    it('never run in NO_BACKSLASH_ESCAPES, and keep a quoted value a value', async () => {
+      const { rows } = await sql<{ mode: string }>`SELECT @@SESSION.sql_mode AS mode`.execute(t.kysely);
+      expect(rows[0].mode.split(',')).not.toContain('NO_BACKSLASH_ESCAPES');
+      const tricky = "x\\' OR '1'='1";
+      const echoed = await sql<{ v: string }>`SELECT ${tricky} AS v`.execute(t.kysely);
+      expect(echoed.rows).toEqual([{ v: tricky }]);
+    });
+
     it('compare SKUs exactly: ABC and abc are two products, ABC twice is refused', async () => {
       await product('ABC-1');
       await product('abc-1');
