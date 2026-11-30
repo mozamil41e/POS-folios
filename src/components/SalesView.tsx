@@ -31,7 +31,7 @@ import { hasPermission } from '../../shared/permissions';
 import { buildPublicInvoiceUrl } from './InvoiceReceiptModal';
 import { isValidVatNumber } from '../../shared/validation';
 import { TablePagination, useTablePagination } from './TablePagination';
-import { roundMoney } from '../../shared/money';
+import { roundMoney, saleLineAmounts, saleTotals } from '../../shared/money';
 import { newIdempotencyKey } from '../idempotency';
 import { Modal } from '../ui/Modal';
 import { useConfirm } from '../ui/ConfirmDialog';
@@ -380,19 +380,14 @@ export function SalesView({
 
   // Draft Sale Totals
   const draftTotals = useMemo(() => {
-    const rawSub = draftLines.reduce((s, l) => s + l.qty * l.sell_price, 0);
-    const rawVat = draftLines.reduce(
-      (s, l) => s + l.qty * l.sell_price * (l.tax_rate / 100),
-      0
+    // The server's arithmetic: prices include VAT, the discount comes off the total.
+    const sale = saleTotals(
+      draftLines.map((l) => saleLineAmounts(l.sell_price, l.qty, l.tax_rate)),
+      Number(saleDiscount) || 0
     );
     const rawCogs = draftLines.reduce((s, l) => s + l.qty * l.cost_price, 0);
-    const disc = Math.min(Math.max(0, Number(saleDiscount) || 0), rawSub);
-    const ratio = rawSub > 0 ? (rawSub - disc) / rawSub : 1;
-    const subtotal = roundMoney(rawSub - disc);
-    const vat = roundMoney(rawVat * ratio);
-    const grandTotal = roundMoney(subtotal + vat);
-    const estProfit = roundMoney(subtotal - rawCogs);
-    return { subtotal, vat, grandTotal, estProfit };
+    const estProfit = roundMoney(sale.subtotal - rawCogs);
+    return { subtotal: sale.subtotal, vat: sale.vat, grandTotal: sale.total, estProfit };
   }, [draftLines, saleDiscount]);
 
   const handleCopyLink = async (inv: Invoice) => {
@@ -1446,8 +1441,7 @@ export function SalesView({
                     </tr>
                   ) : (
                     draftLines.map((line) => {
-                      const lSub = line.qty * line.sell_price;
-                      const lVat = lSub * (line.tax_rate / 100);
+                      const amounts = saleLineAmounts(line.sell_price, line.qty, line.tax_rate);
                       return (
                         <tr key={line.product_id}>
                           <td className="py-2.5 px-3 font-medium">
@@ -1477,10 +1471,10 @@ export function SalesView({
                             {line.sell_price.toFixed(2)}
                           </td>
                           <td className="py-2.5 px-3 text-end font-mono tabular-nums text-slate-500">
-                            {lVat.toFixed(2)}
+                            {amounts.vat.toFixed(2)}
                           </td>
                           <td className="py-2.5 px-3 text-end font-mono font-bold tabular-nums">
-                            {(lSub + lVat).toFixed(2)}
+                            {amounts.total.toFixed(2)}
                           </td>
                           <td className="py-2.5 px-3 text-end">
                             <button

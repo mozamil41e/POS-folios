@@ -16,7 +16,7 @@ beforeAll(async () => {
   adminToken = await registerFirstAdmin(t.app);
   const product = async (sku: string, price: number, stock: number) =>
     (await request(t.app).post('/api/products').set(bearer(adminToken)).send({ sku, name_ar: sku === 'TEA' ? 'شاي' : 'رز', sell_price: price, tax_rate: 15, stock_qty: stock })).body.product.id as number;
-  tea = await product('TEA', 10, 50); // 11.50 with VAT
+  tea = await product('TEA', 11.5, 50); // 11.50, VAT included (D5): the customer pays 11.50
   rice = await product('RICE', 20, 3);
 });
 afterAll(() => t.cleanup());

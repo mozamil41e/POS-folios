@@ -166,7 +166,7 @@ describe('two requests at the same moment (R3.3)', () => {
 describe('amounts (R3.3, owner option a: 10,000,000 per line and per document)', () => {
   it('refuse a sale line above the limit, naming the line', async () => {
     const id = await newProduct(20, { sell_price: 1_000_000 });
-    const res = await api('post', '/api/invoices', saleBody(id, 9)); // 9,000,000 + VAT
+    const res = await api('post', '/api/invoices', saleBody(id, 11)); // 11,000,000, VAT included (D5)
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'AMOUNT_TOO_LARGE', line: 1, max: 10_000_000 });
     expect(await t.one('SELECT stock_qty FROM products WHERE id = ?', [id])).toEqual({ stock_qty: 20 });
@@ -174,7 +174,8 @@ describe('amounts (R3.3, owner option a: 10,000,000 per line and per document)',
 
   it('refuse a sale whose lines fit but whose total does not', async () => {
     const id = await newProduct(20, { sell_price: 1_000_000 });
-    const res = await api('post', '/api/invoices', { ...saleBody(id, 5), items: [{ product_id: id, qty: 5 }, { product_id: id, qty: 4 }] });
+    // 6,000,000 and 5,000,000 each fit; together 11,000,000 (VAT included) does not.
+    const res = await api('post', '/api/invoices', { ...saleBody(id, 6), items: [{ product_id: id, qty: 6 }, { product_id: id, qty: 5 }] });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'AMOUNT_TOO_LARGE', field: 'items' });
   });

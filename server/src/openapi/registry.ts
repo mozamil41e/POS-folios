@@ -141,7 +141,7 @@ const productBody = (update: boolean) =>
       sku: `Barcode / SKU, unique; ${len(INPUT_LIMITS.sku)}`,
       name_ar: len(INPUT_LIMITS.name),
       cost_price: `0 to ${INPUT_LIMITS.maxAmount}; hidden from users without cost permission.`,
-      sell_price: `Above 0, at most ${INPUT_LIMITS.maxAmount}; VAT-exclusive.`,
+      sell_price: `Above 0, at most ${INPUT_LIMITS.maxAmount}; VAT included: what the customer pays (VAT is taken out of it at checkout).`,
       min_stock_alert: 'Whole number.',
       expiry_date: 'YYYY-MM-DD or null.',
     },
@@ -214,7 +214,7 @@ const checkoutBody = fromZod(checkoutFields, {
   pick: ['items', 'invoice_subtype', 'payment_method', 'discount_total', 'cash_amount', 'customer_id'],
   required: ['items'],
   describe: {
-    discount_total: 'Needs pos.discount; at most the subtotal; VAT shrinks in proportion.',
+    discount_total: 'Needs pos.discount; comes off what the customer pays (prices include VAT), at most the total; the VAT shrinks in proportion.',
     cash_amount: 'Split only: above 0 and below the total; the card part is the rest.',
   },
   override: {

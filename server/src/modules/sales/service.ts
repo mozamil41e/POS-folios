@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_KINDS } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
-import { discountedTotals, lineAmounts } from '../../../../shared/money.ts';
+import { saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import {
   CART_EMPTY_ERROR,
@@ -158,7 +158,8 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
       }
       await issueStock(trx, { product_id: product.id, qty }, invoiceNumber, 'بيع عبر نقطة البيع', createdAt, actor.user.id);
 
-      const amounts = lineAmounts(product.sell_price, qty, product.tax_rate);
+      // The sell price includes VAT (D5): the customer pays price × qty, VAT taken out of it.
+      const amounts = saleLineAmounts(product.sell_price, qty, product.tax_rate);
       if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line, field: 'qty' });
       // The sold quantity is now off this row's balance (read it again if listed twice).
       locked.set(product.id, { ...product, stock_qty: product.stock_qty - qty });
@@ -169,6 +170,7 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
         name_en: product.name_en,
         unit_ar: product.unit_ar,
         qty,
+        // VAT included (since 2026-11-30), so the receipt reads price × qty = line total.
         unit_price: product.sell_price,
         discount: 0,
         tax_rate: product.tax_rate,
@@ -181,8 +183,9 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
       });
     }
 
-    const totals = discountedTotals(
-      lines.map((l) => ({ subtotal: l.line_subtotal, vat: l.line_vat })),
+    // The discount comes off what the customer pays (owner 2026-11-30).
+    const totals = saleTotals(
+      lines.map((l) => ({ subtotal: l.line_subtotal, vat: l.line_vat, total: l.line_total })),
       header.discount_total
     );
     if (totals.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ field: 'items' });

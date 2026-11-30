@@ -28,7 +28,7 @@ import type {
 import { formatMoney, translations } from '../i18n';
 import { hasPermission } from '../../shared/permissions';
 import { isValidVatNumber } from '../../shared/validation';
-import { roundMoney } from '../../shared/money';
+import { roundMoney, saleLineAmounts, saleTotals } from '../../shared/money';
 import { newIdempotencyKey } from '../idempotency';
 import { useConfirm } from '../ui/ConfirmDialog';
 
@@ -316,27 +316,14 @@ export function PosTerminalView({
     }
   };
 
+  // The server's own arithmetic (prices include VAT, the discount comes off the
+  // total), so the till shows exactly what the invoice will say.
   const totals = useMemo(() => {
-    const rawSubtotal = cart.reduce(
-      (sum, line) => sum + line.product.sell_price * line.qty,
-      0
-    );
-    const rawVat = cart.reduce(
-      (sum, line) =>
-        sum + line.product.sell_price * line.qty * (line.product.tax_rate / 100),
-      0
-    );
+    const lines = cart.map((line) => saleLineAmounts(line.product.sell_price, line.qty, line.product.tax_rate));
     // Without pos.discount the server refuses any discount, so none is applied
     // here either (e.g. a held cart that someone else discounted).
-    const discount = canDiscount
-      ? Math.min(rawSubtotal, Math.max(0, Number(discountInput) || 0))
-      : 0;
-    const ratio = rawSubtotal > 0 ? (rawSubtotal - discount) / rawSubtotal : 1;
-    const subtotal = roundMoney(rawSubtotal - discount);
-    const vat = roundMoney(rawVat * ratio);
-    const grandTotal = roundMoney(subtotal + vat);
-
-    return { subtotal, discount, vat, grandTotal };
+    const sale = saleTotals(lines, canDiscount ? Number(discountInput) || 0 : 0);
+    return { subtotal: sale.subtotal, discount: sale.discount, vat: sale.vat, grandTotal: sale.total };
   }, [cart, discountInput, canDiscount]);
 
   const cashReceivedNum = Number(cashTendered) || 0;
@@ -632,7 +619,7 @@ export function PosTerminalView({
             // As many columns as fit (about 7 beside the cart at 1920px).
             <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
               {filteredProducts.map((product) => {
-                const priceInclVat = roundMoney(product.sell_price * (1 + product.tax_rate / 100));
+                const priceInclVat = product.sell_price; // the sell price includes VAT (D5)
                 const isOut = product.stock_qty <= 0;
                 const isLow =
                   product.stock_qty > 0 &&
@@ -882,10 +869,7 @@ export function PosTerminalView({
               </div>
             ) : (
               cart.map((line) => {
-                const lineTotalInclVat =
-                  line.product.sell_price *
-                  line.qty *
-                  (1 + line.product.tax_rate / 100);
+                const lineTotalInclVat = roundMoney(line.product.sell_price * line.qty);
                 return (
                   <div
                     key={line.product.id}

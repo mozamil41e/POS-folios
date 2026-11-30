@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DOCUMENT_TYPES, INVOICE_KINDS } from '../../shared/constants.ts';
-import { lineAmounts, roundMoney, splitVatInclusive, sumMoney, vatOf } from '../../shared/money.ts';
+import { lineAmounts, roundMoney, saleLineAmounts, splitVatInclusive, sumMoney, vatOf } from '../../shared/money.ts';
 
 // R2.2: one rounding rule for every amount, shared by the server and the UI.
 describe('roundMoney (R2.2)', () => {
@@ -49,12 +49,20 @@ describe('VAT and line helpers (R2.2)', () => {
     expect(vatOf(100, 0)).toBe(0);
   });
 
-  it('builds a line like the checkout does: rounded subtotal, VAT on it, total', () => {
+  it('builds a purchase line from a VAT-exclusive cost: rounded subtotal, VAT on it, total', () => {
     expect(lineAmounts(11.74, 2, 15)).toEqual({ subtotal: 23.48, vat: 3.52, total: 27 });
     expect(lineAmounts(0.1, 1, 15)).toEqual({ subtotal: 0.1, vat: 0.02, total: 0.12 });
   });
 
-  it('splits a VAT-inclusive price so that net + VAT equals it exactly (for R5)', () => {
+  it('builds a sale line from a VAT-inclusive price: the customer pays price × qty (D5)', () => {
+    expect(saleLineAmounts(20, 1, 15)).toEqual({ subtotal: 17.39, vat: 2.61, total: 20 });
+    // The line is split once, on its total: 3 × 20.00 = 60.00 → VAT 60 × 15/115 = 7.83
+    expect(saleLineAmounts(20, 3, 15)).toEqual({ subtotal: 52.17, vat: 7.83, total: 60 });
+    expect(saleLineAmounts(0.1, 1, 15)).toEqual({ subtotal: 0.09, vat: 0.01, total: 0.1 });
+    expect(saleLineAmounts(4, 2, 0)).toEqual({ subtotal: 8, vat: 0, total: 8 });
+  });
+
+  it('splits a VAT-inclusive price so that net + VAT equals it exactly (D5)', () => {
     expect(splitVatInclusive(115, 15)).toEqual({ net: 100, vat: 15 });
     const thirty = splitVatInclusive(30, 15);
     expect(thirty).toEqual({ net: 26.09, vat: 3.91 });

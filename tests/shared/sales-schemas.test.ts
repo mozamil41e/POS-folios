@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { discountedTotals, lineAmounts } from '../../shared/money.ts';
+import { saleLineAmounts, saleTotals } from '../../shared/money.ts';
 import { parseCheckoutHeader, parseHeldCart, parseSaleLine, paymentAmounts } from '../../shared/schemas/sales.ts';
 
 // R2.4b: the sale rules shared by the server and the UI.
@@ -16,19 +16,26 @@ describe('paymentAmounts', () => {
   });
 });
 
-describe('discountedTotals', () => {
-  it('takes the discount off the subtotal and shrinks the VAT in proportion', () => {
-    const lines = [lineAmounts(11.74, 2, 15)]; // 23.48 + 3.52
-    expect(discountedTotals(lines, 3.48)).toEqual({ subtotal: 20, vat: 3, total: 23, discount: 3.48 });
+// Prices include VAT and the discount comes off what the customer pays (owner, 2026-11-30).
+// Every figure below is worked out by hand.
+describe('saleTotals', () => {
+  it('sells at the price as entered: 20.00 is 17.39 + 2.61 VAT', () => {
+    expect(saleTotals([saleLineAmounts(20, 1, 15)], 0)).toEqual({ subtotal: 17.39, vat: 2.61, total: 20, discount: 0 });
   });
 
-  it('caps the discount at the subtotal', () => {
-    expect(discountedTotals([lineAmounts(10, 1, 15)], 25)).toEqual({ subtotal: 0, vat: 0, total: 0, discount: 10 });
+  it('takes the discount off the total and shrinks the VAT in proportion', () => {
+    // 20.00 − 5.00 = 15.00; VAT 2.61 × 15/20 = 1.9575 → 1.96; net 15.00 − 1.96 = 13.04
+    expect(saleTotals([saleLineAmounts(20, 1, 15)], 5)).toEqual({ subtotal: 13.04, vat: 1.96, total: 15, discount: 5 });
+  });
+
+  it('caps the discount at the total', () => {
+    expect(saleTotals([saleLineAmounts(10, 1, 15)], 25)).toEqual({ subtotal: 0, vat: 0, total: 0, discount: 10 });
   });
 
   it('adds lines with different VAT rates', () => {
-    const totals = discountedTotals([lineAmounts(10, 3, 15), lineAmounts(4, 2, 0)], 0);
-    expect(totals).toEqual({ subtotal: 38, vat: 4.5, total: 42.5, discount: 0 });
+    // 3 × 20.00 = 60.00 (52.17 + 7.83) and 2 × 4.00 = 8.00 at 0%
+    const totals = saleTotals([saleLineAmounts(20, 3, 15), saleLineAmounts(4, 2, 0)], 0);
+    expect(totals).toEqual({ subtotal: 60.17, vat: 7.83, total: 68, discount: 0 });
   });
 });
 

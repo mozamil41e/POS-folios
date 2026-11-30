@@ -7,7 +7,7 @@ import { hasPermission } from '../../shared/permissions';
 import { CategoriesPanel, type CategoryHandlers } from './CategoriesPanel';
 import { ProductImport, downloadImportTemplate } from './ProductImport';
 import { TablePagination, useTablePagination } from './TablePagination';
-import { roundMoney } from '../../shared/money';
+import { splitVatInclusive } from '../../shared/money';
 import { Modal } from '../ui/Modal';
 
 const NO_CATEGORIES: Category[] = [];
@@ -82,7 +82,7 @@ export function InventoryView({
     unit_ar: 'حبة',
     unit_en: 'Pcs',
     cost_price: '10',
-    sell_price: '13.04',
+    sell_price: '15.00',
     tax_rate: '15',
     stock_qty: '25',
     min_stock_alert: '10',
@@ -137,7 +137,7 @@ export function InventoryView({
       unit_ar: 'عبوة',
       unit_en: 'Pack',
       cost_price: '10.00',
-      sell_price: '13.04',
+      sell_price: '15.00',
       tax_rate: '15',
       stock_qty: '25',
       min_stock_alert: '10',
@@ -423,7 +423,7 @@ export function InventoryView({
                 </tr>
               ) : (
                 catalogPagination.pagedItems.map((p) => {
-                const priceIncl = roundMoney(p.sell_price * (1 + p.tax_rate / 100));
+                const priceIncl = p.sell_price; // includes VAT (D5)
                 const isOut = p.stock_qty <= 0;
                 const isLow = p.stock_qty > 0 && p.stock_qty <= p.min_stock_alert;
 
@@ -700,18 +700,27 @@ export function InventoryView({
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">
-                  {isAr ? 'سعر البيع (قبل الضريبة)' : 'Sell Price (Excl. VAT)'}
+                <label htmlFor="product-sell-price" className="block text-slate-500 mb-1">
+                  {t.sellPriceInclVat}
                 </label>
                 <input
+                  id="product-sell-price"
                   required
                   type="number"
                   step="0.01"
                   min="0.01"
+                  aria-describedby="product-sell-price-split"
                   value={formState.sell_price}
                   onChange={(e) => setFormState({ ...formState, sell_price: e.target.value })}
                   className="w-full font-mono px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
                 />
+                {/* What the customer pays includes VAT (D5): show what is inside it. */}
+                <p id="product-sell-price-split" className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  {(() => {
+                    const split = splitVatInclusive(Math.max(0, Number(formState.sell_price) || 0), Number(formState.tax_rate) || 0);
+                    return t.sellPriceSplit(formatMoney(split.net, lang), formatMoney(split.vat, lang));
+                  })()}
+                </p>
               </div>
               {!editingProduct && (
                 <div>

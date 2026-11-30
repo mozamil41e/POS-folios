@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { riyadhDate } from '../../../../shared/dates.ts';
-import { roundMoney } from '../../../../shared/money.ts';
+import { roundMoney, saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
 import { categories } from '../../modules/inventory/repository.ts';
 import { settings } from '../../modules/settings/repository.ts';
 import type { Executor } from '../kysely.ts';
@@ -266,14 +266,15 @@ async function seedInitialInvoices(trx: Executor, products: SeededProduct[], cus
   for (const s of samples) {
     const createdAtDate = new Date(Date.now() - s.offsetMinutes * 60_000);
     const invoiceNumber = await nextDocumentNumber(trx, 'INV');
+    // As the checkout computes it: prices include VAT (D5).
     const items = s.lines.map((l) => {
-      const lineSub = roundMoney(l.product.sell_price * l.qty);
-      const lineVat = roundMoney(lineSub * (l.product.tax_rate / 100));
-      return { product: l.product, qty: l.qty, lineSub, lineVat, lineTotal: roundMoney(lineSub + lineVat) };
+      const amounts = saleLineAmounts(l.product.sell_price, l.qty, l.product.tax_rate);
+      return { product: l.product, qty: l.qty, lineSub: amounts.subtotal, lineVat: amounts.vat, lineTotal: amounts.total };
     });
-    const subtotal = roundMoney(items.reduce((a, b) => a + b.lineSub, 0));
-    const vatTotal = roundMoney(items.reduce((a, b) => a + b.lineVat, 0));
-    const grandTotal = roundMoney(subtotal + vatTotal);
+    const totals = saleTotals(items.map((i) => ({ subtotal: i.lineSub, vat: i.lineVat, total: i.lineTotal })), 0);
+    const subtotal = totals.subtotal;
+    const vatTotal = totals.vat;
+    const grandTotal = totals.total;
 
     const result = await trx
       .insertInto('invoices')

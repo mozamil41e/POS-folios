@@ -49,11 +49,13 @@ describe('POST /api/invoices — checkout (characterization)', () => {
     expect(inv.payment_method).toBe('cash');
     expect(inv.items).toHaveLength(1);
     expect(inv.items[0].unit_price).toBe(SEED.milk.price);
-    // 2 × 11.74 = 23.48; VAT 15% = 3.522 → 3.52; total 27.00
-    expect(inv.subtotal).toBe(23.48);
-    expect(inv.vat_total).toBe(3.52);
-    expect(inv.grand_total).toBe(27);
-    expect(inv.cash_amount).toBe(27);
+    // The price includes VAT (D5, owner 2026-11-30): 2 × 11.74 = 23.48 is what the customer pays;
+    // VAT 23.48 × 15 / 115 = 3.0626 → 3.06; net 23.48 − 3.06 = 20.42
+    expect(inv.subtotal).toBe(20.42);
+    expect(inv.vat_total).toBe(3.06);
+    expect(inv.grand_total).toBe(23.48);
+    expect(inv.cash_amount).toBe(23.48);
+    expect(inv.items[0]).toMatchObject({ unit_price: 11.74, line_subtotal: 20.42, line_vat: 3.06, line_total: 23.48 });
     expect(inv.card_amount).toBe(0);
     for (const field of ['xml_content', 'invoice_hash', 'previous_hash', 'qr_tlv_base64', 'icv', 'zatca_status']) {
       expect(inv).not.toHaveProperty(field); // ZATCA removed (R1.4)
@@ -70,15 +72,15 @@ describe('POST /api/invoices — checkout (characterization)', () => {
     });
   });
 
-  it('spreads an invoice discount proportionally over VAT', async () => {
+  it('takes an invoice discount off what the customer pays and shrinks the VAT in proportion', async () => {
     const res = await sell(adminToken, cashSale([{ product_id: SEED.milk.id, qty: 2 }], { discount_total: 3.48 }));
     expect(res.status).toBe(201);
     const inv = res.body.invoice;
-    // subtotal 23.48 - 3.48 = 20.00; VAT 3.52 × (20 / 23.48) = 2.998 → 3.00
-    expect(inv.subtotal).toBe(20);
+    // 23.48 − 3.48 = 20.00 to pay; VAT 3.06 × (20 / 23.48) = 2.6065 → 2.61; net 20.00 − 2.61 = 17.39
+    expect(inv.grand_total).toBe(20);
     expect(inv.discount_total).toBe(3.48);
-    expect(inv.vat_total).toBe(3);
-    expect(inv.grand_total).toBe(23);
+    expect(inv.vat_total).toBe(2.61);
+    expect(inv.subtotal).toBe(17.39);
   });
 
   it('splits cash and card for a split payment', async () => {
@@ -93,9 +95,9 @@ describe('POST /api/invoices — checkout (characterization)', () => {
     expect(inv.card_amount).toBe(Number((inv.grand_total - 5).toFixed(2)));
   });
 
-  // R2.2: amounts use roundMoney (half away from zero). With toFixed the VAT on
-  // 0.10 at 15% (0.015) came out as 0.01; it is 0.02.
-  it('rounds VAT half up at the halala boundary', async () => {
+  // Prices include VAT: the VAT inside 0.10 at 15% is 0.10 × 15 / 115 = 0.013 → 0.01, the net
+  // the rest, and the customer pays exactly 0.10. (roundMoney's halala boundary: tests/shared/money.test.ts.)
+  it('takes the VAT out of a tiny price, to the halala', async () => {
     const created = await request(t.app)
       .post('/api/products')
       .set(bearer(adminToken))
@@ -103,8 +105,8 @@ describe('POST /api/invoices — checkout (characterization)', () => {
     expect(created.status).toBe(201);
     const res = await sell(adminToken, cashSale([{ product_id: created.body.product.id, qty: 1 }]));
     expect(res.status).toBe(201);
-    expect(res.body.invoice).toMatchObject({ subtotal: 0.1, vat_total: 0.02, grand_total: 0.12, cash_amount: 0.12 });
-    expect(res.body.invoice.items[0]).toMatchObject({ line_subtotal: 0.1, line_vat: 0.02, line_total: 0.12 });
+    expect(res.body.invoice).toMatchObject({ subtotal: 0.09, vat_total: 0.01, grand_total: 0.1, cash_amount: 0.1 });
+    expect(res.body.invoice.items[0]).toMatchObject({ line_subtotal: 0.09, line_vat: 0.01, line_total: 0.1 });
   });
 
   it('forbids a discount for a user without pos.discount', async () => {

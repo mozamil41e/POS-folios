@@ -55,6 +55,9 @@ export const translations = {
     replaceCartMessage: 'السلة الحالية ستُستبدل بالفاتورة المعلقة.',
     replaceCartConfirm: 'استبدال السلة',
     deleteHeldCartTitle: (label: string) => `حذف "\u2068${label}\u2069" نهائياً؟`,
+    // Sell prices include VAT (D5, owner 2026-11-30)
+    sellPriceInclVat: 'سعر البيع (شامل الضريبة)',
+    sellPriceSplit: (net: string, vat: string) => `قبل الضريبة ${net} · الضريبة ${vat}`,
 
     // POS
     barcodePlaceholder: 'امسح الباركود أو اكتب رقم SKU ثم اضغط Enter...',
@@ -210,6 +213,8 @@ export const translations = {
     replaceCartMessage: 'The current cart will be replaced by the held order.',
     replaceCartConfirm: 'Replace cart',
     deleteHeldCartTitle: (label: string) => `Delete "${label}" permanently?`,
+    sellPriceInclVat: 'Sell Price (Incl. VAT)',
+    sellPriceSplit: (net: string, vat: string) => `Excl. VAT ${net} · VAT ${vat}`,
 
     // POS
     barcodePlaceholder: 'Scan barcode or enter SKU then press Enter...',

@@ -2583,7 +2583,7 @@
                   },
                   "sell_price": {
                     "type": "number",
-                    "description": "Above 0, at most 1000000; VAT-exclusive."
+                    "description": "Above 0, at most 1000000; VAT included: what the customer pays (VAT is taken out of it at checkout)."
                   },
                   "tax_rate": {
                     "enum": [
@@ -2899,7 +2899,7 @@
                   },
                   "sell_price": {
                     "type": "number",
-                    "description": "Above 0, at most 1000000; VAT-exclusive."
+                    "description": "Above 0, at most 1000000; VAT included: what the customer pays (VAT is taken out of it at checkout)."
                   },
                   "tax_rate": {
                     "enum": [
@@ -4785,7 +4785,7 @@
                   },
                   "discount_total": {
                     "type": "number",
-                    "description": "Needs pos.discount; at most the subtotal; VAT shrinks in proportion."
+                    "description": "Needs pos.discount; comes off what the customer pays (prices include VAT), at most the total; the VAT shrinks in proportion."
                   },
                   "cash_amount": {
                     "type": "number",

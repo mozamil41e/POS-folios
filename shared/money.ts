@@ -43,8 +43,9 @@ export interface LineAmounts {
 }
 
 /**
- * Amounts of one invoice or purchase line from a VAT-exclusive unit price:
- * subtotal rounded, VAT on the rounded subtotal, total = subtotal + VAT.
+ * Amounts of one purchase line from a VAT-exclusive unit cost (suppliers'
+ * prices exclude VAT): subtotal rounded, VAT on the rounded subtotal,
+ * total = subtotal + VAT. Sales use saleLineAmounts (prices include VAT).
  */
 export function lineAmounts(unitPrice: number, qty: number, ratePercent: number): LineAmounts {
   const subtotal = roundMoney(unitPrice * qty);
@@ -55,7 +56,7 @@ export function lineAmounts(unitPrice: number, qty: number, ratePercent: number)
 /**
  * Splits a VAT-inclusive amount into net and VAT so that net + VAT equals the
  * gross exactly: VAT = gross × rate / (100 + rate), rounded; net = the rest.
- * For menu prices that include VAT (D5, used from R5).
+ * For menu prices, which include VAT (D5).
  */
 export function splitVatInclusive(grossAmount: number, ratePercent: number): { net: number; vat: number } {
   const gross = roundMoney(grossAmount);
@@ -63,27 +64,40 @@ export function splitVatInclusive(grossAmount: number, ratePercent: number): { n
   return { net: roundMoney(gross - vat), vat };
 }
 
-export interface DiscountedTotals {
+/**
+ * One sale line. A product's sell price includes VAT (D5, owner 2026-11-30):
+ * the line total is what the customer pays (price × qty) and the VAT is taken
+ * out of it, so subtotal + VAT = total exactly. 20.00 sells for 20.00
+ * (17.39 + 2.61), never 23.00.
+ */
+export function saleLineAmounts(unitPriceInclVat: number, qty: number, ratePercent: number): LineAmounts {
+  const total = roundMoney(unitPriceInclVat * qty);
+  const { net, vat } = splitVatInclusive(total, ratePercent);
+  return { subtotal: net, vat, total };
+}
+
+export interface SaleTotals {
+  /** Net of VAT, after the discount. */
   subtotal: number;
   vat: number;
+  /** What the customer pays. */
   total: number;
-  /** The discount applied: what was asked, at most the subtotal. */
+  /** The discount applied: what was asked, at most the lines' total (VAT included). */
   discount: number;
 }
 
 /**
- * Totals of a sale with one discount on the whole invoice (R1, moved here in
- * R2.4b with exactly the same arithmetic): the discount, at most the
- * subtotal, comes off the subtotal, and the VAT shrinks in the same
- * proportion. The lines keep their own amounts; the receipt shows the
- * discount as its own line.
+ * Totals of a sale with one discount on the whole invoice (owner 2026-11-30):
+ * the discount comes off what the customer pays (5.00 off makes the total
+ * 5.00 lower), the VAT shrinks in the same proportion, and the net is the
+ * rest. The lines keep their own amounts; the receipt shows the discount as
+ * its own line.
  */
-export function discountedTotals(lines: ReadonlyArray<{ subtotal: number; vat: number }>, discount: number): DiscountedTotals {
-  let rawSubtotal = 0;
-  for (const line of lines) rawSubtotal += line.subtotal;
-  const applied = Math.min(discount, rawSubtotal);
-  const ratio = rawSubtotal > 0 ? (rawSubtotal - applied) / rawSubtotal : 1;
-  const subtotal = roundMoney(rawSubtotal - applied);
+export function saleTotals(lines: ReadonlyArray<LineAmounts>, discount: number): SaleTotals {
+  const gross = sumMoney(lines.map((line) => line.total));
+  const applied = roundMoney(Math.min(Math.max(0, discount), gross));
+  const ratio = gross > 0 ? (gross - applied) / gross : 1;
+  const total = roundMoney(gross - applied);
   const vat = roundMoney(lines.reduce((sum, line) => sum + line.vat, 0) * ratio);
-  return { subtotal, vat, total: roundMoney(subtotal + vat), discount: applied };
+  return { subtotal: roundMoney(total - vat), vat, total, discount: applied };
 }
