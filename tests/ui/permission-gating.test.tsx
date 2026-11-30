@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
-import { SalesView } from '../../src/components/SalesView.tsx';
+import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { AuthUser } from '../../shared/types.ts';
 import { admin, callback, cashier, INVOICE, makeUser, PRODUCT, resolves, SETTINGS } from './fixtures.ts';
 

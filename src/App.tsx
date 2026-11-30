@@ -44,7 +44,7 @@ import { lazyScreen } from './stale-build';
  * purchases screens, which matters on the SUNMI's older Chrome. A page left
  * open across a deploy reloads itself into the new build (src/stale-build.ts).
  */
-const SalesView = lazyScreen(() => import('./components/SalesView').then((m) => m.SalesView));
+const SalesView = lazyScreen(() => import('./features/sales/SalesView').then((m) => m.SalesView));
 const InventoryView = lazyScreen(() => import('./features/inventory/InventoryView').then((m) => m.InventoryView));
 const PurchasesView = lazyScreen(() => import('./features/purchases/PurchasesView').then((m) => m.PurchasesView));
 const InvoicesSettingsView = lazyScreen(() => import('./components/InvoicesSettingsView').then((m) => m.InvoicesSettingsView));

@@ -5,7 +5,7 @@ import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PosTerminalView } from '../../src/components/PosTerminalView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
-import { SalesView } from '../../src/components/SalesView.tsx';
+import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { OrganizationSettings } from '../../shared/types.ts';
 import { SETTINGS, admin, callback, resolves } from './fixtures.ts';
 

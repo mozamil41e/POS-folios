@@ -1,0 +1,225 @@
+import { useMemo, useRef, useState } from 'react';
+import { BarChart3, Download, FilePlus2, ReceiptText, UserPlus, Users } from 'lucide-react';
+import type { AuthUser, Customer, Invoice, Language, OrganizationSettings, Product } from '../../../shared/types';
+import { riyadhToday } from '../../../shared/dates';
+import { hasPermission } from '../../../shared/permissions';
+import { formatMoney, translations } from '../../i18n';
+import { LanguageContext } from '../../i18n-context';
+import { KpiCard, KpiStrip, PRIMARY_BUTTON, SECONDARY_BUTTON, Tabs, useConfirm } from '../../ui';
+import { AnalyticsTab } from './AnalyticsTab';
+import { CustomerFormModal } from './CustomerFormModal';
+import { CustomersTab } from './CustomersTab';
+import { filterInvoices, ledgerCsv, returnedBy, salesAnalytics, salesMetrics, type LedgerFilters } from './figures';
+import { InvoiceDetailsModal } from './InvoiceDetailsModal';
+import { LedgerTab } from './LedgerTab';
+import { salesMessages } from './messages';
+import { SaleFormModal } from './SaleFormModal';
+import type { CustomerPayload, PendingSale, SalePayload } from './types';
+
+export interface SalesViewProps {
+  lang: Language;
+  /** Sale, return and customer buttons follow this user's permissions. */
+  currentUser: AuthUser;
+  settings: OrganizationSettings;
+  products: Product[];
+  customers: Customer[];
+  invoices: Invoice[];
+  onCreateSale: (payload: SalePayload) => Promise<boolean>;
+  onCreditNote: (invoiceId: number) => Promise<boolean>;
+  onCreateCustomer: (payload: CustomerPayload) => Promise<number>;
+  onUpdateCustomer: (id: number, payload: CustomerPayload) => Promise<boolean>;
+  onOpenReceipt: (invoice: Invoice) => void;
+  onNotify: (msg: string, tone?: 'success' | 'error') => void;
+  /** False for users without cost permission: cost, profit and margin are hidden (D11). */
+  canViewCost: boolean;
+}
+
+type Section = 'ledger' | 'analytics' | 'customers';
+
+const NO_FILTERS: LedgerFilters = { search: '', period: 'all', type: 'all', payment: 'all' };
+
+/**
+ * Sales (R4.6d, split from src/components): the ledger, the analytics, the
+ * customers, the back-office sale and the credit note. The screen gives its
+ * parts the language it is shown in; their words are salesMessages.
+ */
+export function SalesView(props: SalesViewProps) {
+  const { lang, currentUser, settings, products, customers, invoices, onCreateSale, onCreditNote, onCreateCustomer, onUpdateCustomer, onOpenReceipt, onNotify, canViewCost } =
+    props;
+  const t = salesMessages[lang];
+  const common = translations[lang];
+  const confirm = useConfirm();
+  // Same keys the server checks on each route; hidden buttons avoid dead ends.
+  const canSell = hasPermission(currentUser, 'pos.access');
+  const canDiscount = hasPermission(currentUser, 'pos.discount');
+  const canReturn = hasPermission(currentUser, 'sales.return');
+  const canManageCustomers = hasPermission(currentUser, 'customers.manage');
+
+  const [section, setSection] = useState<Section>('ledger');
+  const [filters, setFilters] = useState<LedgerFilters>(NO_FILTERS);
+  const [details, setDetails] = useState<Invoice | null>(null);
+  const [saleOpen, setSaleOpen] = useState(false);
+  const [saleCustomerId, setSaleCustomerId] = useState<number | ''>('');
+  /** The customer form: null closed, { customer: null } a new one. */
+  const [customerForm, setCustomerForm] = useState<{ customer: Customer | null } | null>(null);
+  const [returningId, setReturningId] = useState<number | null>(null);
+  // R2.5a: the Idempotency-Key of the sale being sent, kept while the same sale is retried.
+  const pendingSale = useRef<PendingSale | null>(null);
+
+  const costOf = useMemo(() => {
+    // cost_price is absent for users without cost permission; profit is hidden for them.
+    const costs = new Map(products.map((p) => [p.id, p.cost_price ?? 0]));
+    return (productId: number) => costs.get(productId) ?? 0;
+  }, [products]);
+  const returned = useMemo(() => returnedBy(invoices), [invoices]);
+  const metrics = useMemo(() => salesMetrics(invoices, costOf), [invoices, costOf]);
+  const analytics = useMemo(() => salesAnalytics(invoices, costOf), [invoices, costOf]);
+  const ledgerRows = useMemo(() => filterInvoices(invoices, filters), [invoices, filters]);
+  const pageSize = settings.table_page_size || 10;
+
+  const exportCsv = () => {
+    const url = URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mizan-sales-${riyadhToday()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const issueReturn = async (inv: Invoice) => {
+    if (returningId !== null) return;
+    // A credit note is a permanent financial document: ask first.
+    const confirmed = await confirm({
+      title: common.creditNoteTitle(inv.invoice_number),
+      message: common.creditNoteMessage(formatMoney(inv.grand_total, lang)),
+      confirmLabel: common.creditNoteConfirm,
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    setReturningId(inv.id);
+    try {
+      if (await onCreditNote(inv.id)) setDetails(null);
+    } finally {
+      setReturningId(null);
+    }
+  };
+
+  const openSale = () => {
+    setSaleCustomerId('');
+    setSaleOpen(true);
+  };
+
+  return (
+    <LanguageContext.Provider value={lang}>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white">{t.title}</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{t.subtitle}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button type="button" onClick={exportCsv} className={`${SECONDARY_BUTTON} whitespace-nowrap`}>
+              <Download className="w-4 h-4" aria-hidden="true" />
+              {t.exportCsv}
+            </button>
+            {canManageCustomers && (
+              <button type="button" onClick={() => setCustomerForm({ customer: null })} className={`${SECONDARY_BUTTON} whitespace-nowrap`}>
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
+                {t.newCustomer}
+              </button>
+            )}
+            {canSell && (
+              <button type="button" onClick={openSale} className={`${PRIMARY_BUTTON} whitespace-nowrap`}>
+                <FilePlus2 className="w-4 h-4" aria-hidden="true" />
+                {t.newSale}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <KpiStrip columns={canViewCost ? 4 : 3}>
+          <KpiCard label={t.netSales} value={formatMoney(metrics.netSales, lang)} sub={t.salesAndReturns(metrics.salesCount, metrics.returnsCount)} tone="good" />
+          {canViewCost && <KpiCard label={t.grossProfit} value={formatMoney(metrics.grossProfit, lang)} sub={t.margin(metrics.profitMargin)} />}
+          <KpiCard label={t.cashVsCard} value={formatMoney(metrics.cashTotal, lang)} sub={`${t.cardShort} ${formatMoney(metrics.cardTotal, lang)}`} />
+          <KpiCard label={t.netOutputVat} value={formatMoney(metrics.netVat, lang)} sub={`${t.returnsShort} ${formatMoney(metrics.returnsTotal, lang)}`} />
+        </KpiStrip>
+
+        <Tabs<Section>
+          label={t.sections}
+          value={section}
+          onChange={setSection}
+          items={[
+            { value: 'ledger', label: t.ledgerTab, icon: <ReceiptText className="w-3.5 h-3.5" aria-hidden="true" /> },
+            { value: 'analytics', label: t.analyticsTab, icon: <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" /> },
+            { value: 'customers', label: t.customersTab, icon: <Users className="w-3.5 h-3.5" aria-hidden="true" /> },
+          ]}
+        />
+
+        {section === 'ledger' ? (
+          <LedgerTab
+            rows={ledgerRows}
+            filters={filters}
+            onFilters={setFilters}
+            returned={returned}
+            pageSize={pageSize}
+            publicBaseUrl={settings.public_base_url}
+            canReturn={canReturn}
+            busyReturning={returningId !== null}
+            onDetails={setDetails}
+            onPrint={onOpenReceipt}
+            onReturn={(inv) => void issueReturn(inv)}
+            onNotify={onNotify}
+          />
+        ) : section === 'analytics' ? (
+          <AnalyticsTab metrics={metrics} dailyRows={analytics.dailyRows} topProducts={analytics.topProducts} pageSize={pageSize} canViewCost={canViewCost} />
+        ) : (
+          <CustomersTab customers={customers} invoices={invoices} pageSize={pageSize} canEdit={canManageCustomers} onEdit={(customer) => setCustomerForm({ customer })} />
+        )}
+
+        {saleOpen && (
+          <SaleFormModal
+            products={products}
+            customers={customers}
+            customerId={saleCustomerId}
+            onCustomerId={setSaleCustomerId}
+            pendingSale={pendingSale}
+            canDiscount={canDiscount}
+            canViewCost={canViewCost}
+            onAddCustomer={canManageCustomers ? () => setCustomerForm({ customer: null }) : undefined}
+            onCreate={onCreateSale}
+            onNotify={onNotify}
+            onClose={() => setSaleOpen(false)}
+          />
+        )}
+        {details && (
+          <InvoiceDetailsModal
+            key={details.id}
+            invoice={details}
+            canReturn={canReturn && details.invoice_type_code === '388' && !returned.get(details.invoice_number)}
+            busyReturning={returningId !== null}
+            onReturn={(inv) => void issueReturn(inv)}
+            onPrint={(inv) => {
+              setDetails(null);
+              onOpenReceipt(inv);
+            }}
+            onClose={() => setDetails(null)}
+          />
+        )}
+        {customerForm && (
+          <CustomerFormModal
+            key={customerForm.customer?.id ?? 'new'}
+            customer={customerForm.customer}
+            onCreate={onCreateCustomer}
+            onUpdate={onUpdateCustomer}
+            onCreated={(id) => {
+              // A customer added while typing a sale is chosen for it.
+              if (saleOpen) setSaleCustomerId(id);
+              setCustomerForm(null);
+            }}
+            onClose={() => setCustomerForm(null)}
+          />
+        )}
+      </div>
+    </LanguageContext.Provider>
+  );
+}
