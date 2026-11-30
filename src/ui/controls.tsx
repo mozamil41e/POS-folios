@@ -55,8 +55,10 @@ export function Tabs<T extends string>({
 
 // ------------------------------------------------------------------ fields
 
-const FIELD =
-  'w-full h-11 px-3 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700';
+/** The look of a text field or a select (44px high for touch); `FormField` gives it its label. */
+export const FIELD_CLASS =
+  'w-full h-11 px-3 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700 disabled:opacity-60';
+const FIELD = FIELD_CLASS;
 
 /** A search box with its magnifier; the placeholder doubles as its name. */
 export function SearchInput({
@@ -151,10 +153,30 @@ export function MoneyInput({
 
 // ------------------------------------------------------------------ figures
 
+const STRIP_COLUMNS = { 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' } as const;
+
+/** A screen's summary strip: one card, its figures side by side (two per row on a narrow screen). */
+export function KpiStrip({ columns = 4, children }: { columns?: keyof typeof STRIP_COLUMNS; children: ReactNode }) {
+  return (
+    <div
+      className={`grid grid-cols-2 ${STRIP_COLUMNS[columns]} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x lg:rtl:divide-x-reverse divide-slate-200 dark:divide-slate-800`}
+    >
+      {children}
+    </div>
+  );
+}
+
+const KPI_TONES = {
+  default: 'text-slate-900 dark:text-white',
+  good: 'text-emerald-700 dark:text-emerald-400',
+  warn: 'text-amber-600 dark:text-amber-400',
+  bad: 'text-red-600 dark:text-red-400',
+  muted: 'text-slate-700 dark:text-slate-300',
+} as const;
+
 /** One figure of a screen's summary strip (sales today, profit...). */
-export function KpiCard({ label, value, sub, tone = 'default' }: { label: string; value: string; sub?: string; tone?: 'default' | 'good' | 'bad' }) {
-  const toneClass =
-    tone === 'good' ? 'text-emerald-700 dark:text-emerald-400' : tone === 'bad' ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white';
+export function KpiCard({ label, value, sub, tone = 'default' }: { label: string; value: string; sub?: string; tone?: keyof typeof KPI_TONES }) {
+  const toneClass = KPI_TONES[tone];
   return (
     <div className="p-4 space-y-1">
       <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>

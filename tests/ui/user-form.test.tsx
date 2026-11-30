@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { UsersPermissionsView } from '../../src/components/UsersPermissionsView.tsx';
+import { UsersPermissionsView } from '../../src/features/users/UsersPermissionsView.tsx';
 import type { RoleRecord } from '../../shared/types.ts';
 import { CASHIER_PERMISSIONS, admin, resolves } from './fixtures.ts';
 

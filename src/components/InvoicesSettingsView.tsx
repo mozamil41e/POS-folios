@@ -22,7 +22,7 @@ import { hasPermission } from '../../shared/permissions';
 import { AuditLogView, type AuditLogPage, type AuditLogQuery } from './AuditLogView';
 import { LogoSettings } from './LogoSettings';
 import { ReportsCenterView } from './ReportsCenterView';
-import { UsersPermissionsView } from './UsersPermissionsView';
+import { UsersPermissionsView } from '../features/users/UsersPermissionsView';
 
 export type ReportsSettingsSubTab = 'reports' | 'settings' | 'users' | 'audit';
 

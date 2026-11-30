@@ -5,6 +5,7 @@ import { riyadhDayOf } from '../../shared/dates.ts';
 import { ErrorBoundary } from '../../src/components/ErrorBoundary.tsx';
 import { formatDateTime, translations } from '../../src/i18n.ts';
 import { LanguageContext, useT } from '../../src/i18n-context.ts';
+import { usersMessages } from '../../src/features/users/messages.ts';
 // Imported for its afterEach(cleanup): Vitest globals are off.
 import './fixtures.ts';
 
@@ -62,8 +63,19 @@ describe('a screen that fails (R4.5)', () => {
 });
 
 describe('the dictionary (R4.5)', () => {
+  // Every word and its kind (text or a function that builds the text).
+  const paths = (words: object, prefix = ''): string[] =>
+    Object.entries(words).flatMap(([key, value]) =>
+      typeof value === 'object' && value !== null ? paths(value, `${prefix}${key}.`) : [`${prefix}${key}:${typeof value}`]
+    );
+
   it('has the same words in Arabic and English', () => {
-    expect(Object.keys(translations.en).sort()).toEqual(Object.keys(translations.ar).sort());
+    expect(paths(translations.en).sort()).toEqual(paths(translations.ar).sort());
+  });
+
+  // A split screen keeps its own words, loaded with it (R4.6): list each one here.
+  it.each([['users', usersMessages]])("has the same words in both languages on the %s screen", (_name, words) => {
+    expect(paths(words.en).sort()).toEqual(paths(words.ar).sort());
   });
 
   it("gives a screen the provider's language", () => {

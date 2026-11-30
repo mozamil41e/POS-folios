@@ -25,7 +25,9 @@ export function DataTable<T>({
   rowKey,
   emptyText,
   pageSize,
+  resetKey,
   caption,
+  toolbar,
 }: {
   lang: Language;
   columns: ReadonlyArray<Column<T>>;
@@ -34,13 +36,18 @@ export function DataTable<T>({
   emptyText: string;
   /** Rows per page; none: every row on one page. */
   pageSize?: number;
+  /** Back to the first page when it changes (the search and the filters). */
+  resetKey?: string;
   /** What the table lists, for screen readers. */
   caption?: string;
+  /** Search and filters, in the same card above the table. */
+  toolbar?: ReactNode;
 }) {
-  const pages = useTablePagination([...rows], pageSize ?? Math.max(rows.length, 1));
+  const pages = useTablePagination([...rows], pageSize ?? Math.max(rows.length, 1), resetKey);
   const shown = pageSize ? pages.pagedItems : rows;
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      {toolbar && <div className="p-4 border-b border-slate-100 dark:border-slate-800">{toolbar}</div>}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           {caption && <caption className="sr-only">{caption}</caption>}
