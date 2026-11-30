@@ -82,15 +82,6 @@ export function InvoiceReceiptModal({
   // (A ZATCA Phase-1 TLV QR may be added later, once the accountant confirms it — D7/D8.)
   const qrValue = publicUrl;
 
-  const publicHostLabel = useMemo(() => {
-    if (!publicUrl) return '';
-    try {
-      return new URL(publicUrl).host;
-    } catch {
-      return publicUrl;
-    }
-  }, [publicUrl]);
-
   const paymentLabel = useMemo(() => {
     if (!invoice) return '';
     if (invoice.payment_method === 'card') {
@@ -250,11 +241,6 @@ export function InvoiceReceiptModal({
       display: block;
       margin: 0 auto 4px;
     }
-    .footer-note {
-      margin-top: 6px;
-      font-size: 0.86em;
-      text-align: center;
-    }
   </style>
 </head>
 <body>
@@ -302,12 +288,8 @@ export function InvoiceReceiptModal({
     <div class="qr-wrap">
       <img src="${qrDataUrl}" alt="QR Code" />
       <div class="bold">${isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}</div>
-      <div class="mono muted">${escapeHtml(publicHostLabel)}</div>
     </div>
-
-    <div class="footer-note">
-      ${isAr ? 'شكراً لتسوقكم معنا' : 'Thank you for shopping with us'}
-    </div>
+    <!-- No address or thank-you line under the QR, as on the screen (owner, 2026-11-30). -->
   </div>
 </body>
 </html>`;
@@ -356,7 +338,7 @@ export function InvoiceReceiptModal({
     } finally {
       setPrinting(false);
     }
-  }, [invoice, qrValue, format, isAr, lang, settings, paymentLabel, publicHostLabel]);
+  }, [invoice, qrValue, format, isAr, lang, settings, paymentLabel]);
 
   useEffect(() => {
     if (invoice && autoPrint && autoPrintedIdRef.current !== invoice.id) {

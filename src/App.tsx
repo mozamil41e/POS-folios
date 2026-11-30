@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -36,18 +36,18 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmProvider } from './ui/ConfirmDialog';
 import { Toast, type ToastMessage } from './ui/controls';
 import { LanguageContext } from './i18n-context';
+import { lazyScreen } from './stale-build';
 
 /**
  * Screens loaded when first opened (R4.2, owner's option): the till starts
  * without the code of the reports (over 3,000 lines), sales, stock and
- * purchases screens, which matters on the SUNMI's older Chrome.
+ * purchases screens, which matters on the SUNMI's older Chrome. A page left
+ * open across a deploy reloads itself into the new build (src/stale-build.ts).
  */
-const SalesView = lazy(() => import('./components/SalesView').then((m) => ({ default: m.SalesView })));
-const InventoryView = lazy(() => import('./components/InventoryView').then((m) => ({ default: m.InventoryView })));
-const PurchasesView = lazy(() => import('./components/PurchasesView').then((m) => ({ default: m.PurchasesView })));
-const InvoicesSettingsView = lazy(() =>
-  import('./components/InvoicesSettingsView').then((m) => ({ default: m.InvoicesSettingsView }))
-);
+const SalesView = lazyScreen(() => import('./components/SalesView').then((m) => m.SalesView));
+const InventoryView = lazyScreen(() => import('./components/InventoryView').then((m) => m.InventoryView));
+const PurchasesView = lazyScreen(() => import('./components/PurchasesView').then((m) => m.PurchasesView));
+const InvoicesSettingsView = lazyScreen(() => import('./components/InvoicesSettingsView').then((m) => m.InvoicesSettingsView));
 
 type ActiveSection = NavSection;
 

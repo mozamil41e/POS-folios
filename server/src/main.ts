@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express from 'express';
-import { contentSecurityPolicy, noIndex } from '../../src/server/security.ts';
 import { ConfigError, loadConfig, type AppConfig } from './config/env.ts';
+import { serveBuiltUi } from './ui.ts';
 
 /**
  * Server entry point (R2.1). `npm run dev` runs this file with tsx (Vite dev
@@ -56,20 +55,7 @@ async function main(): Promise<void> {
   } else {
     const candidates = [path.resolve(path.dirname(currentFile), 'dist'), path.resolve(process.cwd(), 'dist')];
     const distDir = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? candidates[0];
-
-    // R1.9 (SEC-11): CSP for the built UI only; Vite's dev server needs inline scripts.
-    app.use(contentSecurityPolicy);
-    app.use('/i', noIndex); // public invoice pages opened from the receipt QR
-    app.use(express.static(distDir));
-    app.use('/api', (_req, res) => {
-      res.status(404).json({ error: 'API route not found.', code: 'NOT_FOUND' });
-    });
-    // Express 5 path syntax: a named wildcard instead of '*'.
-    app.get('/{*path}', (_req, res) => {
-      const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) res.sendFile(indexFile);
-      else res.status(404).send('Build output not found.');
-    });
+    serveBuiltUi(app, distDir);
   }
 
   // Also covers the UI routes registered above.

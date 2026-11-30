@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import type { Language } from '../../shared/types';
+import { isMissingBuildFile, page } from '../stale-build';
 
 interface ErrorBoundaryProps {
   lang: Language;
@@ -10,6 +11,8 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   failed: boolean;
+  /** The screen's file is gone after a deploy: "Try again" reloads into the new build. */
+  staleBuild: boolean;
 }
 
 const TEXT = {
@@ -29,10 +32,10 @@ const TEXT = {
  * side navigation and the receipt stay outside it.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  override state: ErrorBoundaryState = { failed: false };
+  override state: ErrorBoundaryState = { failed: false, staleBuild: false };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    return { failed: true, staleBuild: isMissingBuildFile(error) };
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -50,7 +53,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <div className="flex flex-wrap justify-center gap-2 pt-1">
           <button
             type="button"
-            onClick={() => this.setState({ failed: false })}
+            onClick={() => (this.state.staleBuild ? page.reload() : this.setState({ failed: false, staleBuild: false }))}
             className="min-h-11 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white text-sm font-semibold"
           >
             {TEXT.retry[lang]}
@@ -59,7 +62,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={() => {
-                this.setState({ failed: false });
+                this.setState({ failed: false, staleBuild: false });
                 onGoHome();
               }}
               className="min-h-11 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 text-sm font-semibold"
