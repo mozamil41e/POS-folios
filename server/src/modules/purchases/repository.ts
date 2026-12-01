@@ -1,3 +1,4 @@
+import { WORKSPACE_LIST_LIMIT } from '../../../../shared/constants.ts';
 import { PAYMENT_STATUSES } from '../../../../shared/schemas/purchases.ts';
 import type { Purchase, PurchaseItem, PurchasePaymentStatus } from '../../../../shared/types.ts';
 import type { Executor } from '../../db/kysely.ts';
@@ -73,7 +74,7 @@ export type NewPurchaseItem = Omit<PurchaseItem, 'id'> & { purchase_id: number }
 
 export const purchases = {
   /** The latest purchases with their lines, newest first (the limit goes with server-side reports in R6). */
-  async list(q: Executor, limit = 100, offset = 0): Promise<Purchase[]> {
+  async list(q: Executor, limit = WORKSPACE_LIST_LIMIT, offset = 0): Promise<Purchase[]> {
     const rows = await q.selectFrom('purchases').select(PURCHASE_COLUMNS).orderBy('id', 'desc').limit(limit).offset(offset).execute();
     if (rows.length === 0) return [];
     const items = await q

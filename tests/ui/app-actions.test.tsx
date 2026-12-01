@@ -260,6 +260,22 @@ describe('the audit log and the session', () => {
     expect(screen.getByRole('alert').textContent).not.toBe('');
   });
 
+  // R6.1 (2026-12-01): the sales summary computed by the server.
+  it('reads the sales summary of a period', async () => {
+    routes['GET /api/v1/reports/sales-summary'] = () => ({ status: 200, body: { data: { from: '2026-11-01', to: '2026-11-30', vat_due: 12 } } });
+    await open('settings');
+    expect(await save('settings', 'onLoadSalesSummary', { from: '2026-11-01', to: '2026-11-30' })).toEqual({ from: '2026-11-01', to: '2026-11-30', vat_due: 12 });
+    expect(lastSent().query).toBe('?from=2026-11-01&to=2026-11-30');
+  });
+
+  it('says when the sales summary cannot be read', async () => {
+    routes['GET /api/v1/reports/sales-summary'] = () => ({ status: 500, body: { error: 'boom' } });
+    await open('settings');
+    expect(await save('settings', 'onLoadSalesSummary', { from: '2026-11-01', to: '2026-11-01' })).toBeNull();
+    // The server's own message when it sends one; the fallback words otherwise.
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
   it('ends the session on a 401 without a message', async () => {
     routes['POST /api/products'] = () => ({ status: 401, body: { error: 'Authentication required.' } });
     await open('inventory');

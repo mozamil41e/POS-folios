@@ -1,3 +1,4 @@
+import { WORKSPACE_LIST_LIMIT } from '../../../../shared/constants.ts';
 import { INVOICE_SUBTYPES, SALE_PAYMENT_METHODS, type HeldCartInput } from '../../../../shared/schemas/sales.ts';
 import type { HeldCart, Invoice, InvoiceItem, InvoiceTypeCode } from '../../../../shared/types.ts';
 import type { Executor } from '../../db/kysely.ts';
@@ -108,7 +109,7 @@ export interface ReadOptions {
 
 export const invoices = {
   /** The latest invoices and credit notes with their lines, newest first (the limit goes with server-side reports in R6). */
-  async list(q: Executor, limit = 100, offset = 0): Promise<Invoice[]> {
+  async list(q: Executor, limit = WORKSPACE_LIST_LIMIT, offset = 0): Promise<Invoice[]> {
     const rows = await readInvoices(q).orderBy('i.id', 'desc').limit(limit).offset(offset).execute();
     if (rows.length === 0) return [];
     const items = await q

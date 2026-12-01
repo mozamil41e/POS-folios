@@ -44,6 +44,13 @@ export const isSellable = (product: { kind: ProductKind }): boolean => product.k
 /** Holds a stock balance (bought, counted, sold from stock): everything but dishes. */
 export const holdsStock = (product: { kind: ProductKind }): boolean => product.kind !== PRODUCT_KINDS.DISH;
 
+/**
+ * How many of the latest invoices, and of the latest purchases, the workspace
+ * (GET /api/bootstrap) loads. The reports computed in the browser see no more;
+ * the sales summary computed by the server sees everything (R6.1, 2026-12-01).
+ */
+export const WORKSPACE_LIST_LIMIT = 100;
+
 export const VOUCHER_TYPES = {
   RECEIPT: 'receipt',
   PAYMENT: 'payment',

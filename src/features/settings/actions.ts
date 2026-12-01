@@ -1,4 +1,5 @@
-import type { AuditLogEntry, OrganizationSettings, Voucher, VoucherChannel, VoucherType } from '../../../shared/types';
+import type { ReportRange } from '../../../shared/schemas/reports';
+import type { AuditLogEntry, OrganizationSettings, SalesSummary, Voucher, VoucherChannel, VoucherType } from '../../../shared/types';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
@@ -72,6 +73,13 @@ export function settingsActions(api: WorkspaceApi) {
       if (query.action) params.set('action', query.action);
       const body = await api.call<{ data: AuditLogEntry[]; meta?: { total?: number } }>(`/api/v1/audit-logs?${params.toString()}`, {}, t.auditLoadFailed);
       return body ? { rows: body.data, total: body.meta?.total ?? body.data.length } : null;
+    },
+
+    /** The sales summary of a period, computed by the server (R6.1, GET /api/v1/reports/sales-summary); null after a failure, already reported. */
+    loadSalesSummary: async (range: ReportRange): Promise<SalesSummary | null> => {
+      const params = new URLSearchParams({ from: range.from, to: range.to });
+      const body = await api.call<{ data: SalesSummary }>(`/api/v1/reports/sales-summary?${params.toString()}`, {}, t.summaryLoadFailed);
+      return body?.data ?? null;
     },
   };
 }

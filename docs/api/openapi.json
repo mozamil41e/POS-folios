@@ -35,6 +35,9 @@
       "name": "Audit"
     },
     {
+      "name": "Reports"
+    },
+    {
       "name": "Users"
     },
     {
@@ -1147,6 +1150,68 @@
                     },
                     "meta": {
                       "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/sales-summary": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The sales summary of a period, from every document: sales, returns, payments, profit (cost permission), purchases, vouchers, VAT due, best sellers, days. from and to are Riyadh dates (default today), at most 366 days",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsSalesSummary",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "SalesSummary (see shared/types.ts)"
                     }
                   }
                 }

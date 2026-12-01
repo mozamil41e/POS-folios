@@ -32,7 +32,8 @@ import type {
   VoucherType,
 } from '../../shared/types';
 import { formatDateTime, formatMoney } from '../i18n';
-import { holdsStock } from '../../shared/constants';
+import { WORKSPACE_LIST_LIMIT, holdsStock } from '../../shared/constants';
+import { reportsMessages } from '../features/reports/messages';
 import { hasPermission } from '../../shared/permissions';
 import { riyadhDate, riyadhDayOf, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
@@ -2596,9 +2597,18 @@ export function ReportsCenterView({
   };
 
   // Directory View (Accordion Matching Reference Layout)
+  // These reports see only the latest invoices and purchases the workspace loads (R6.1, 2026-12-01).
+  const partial = invoices.length >= WORKSPACE_LIST_LIMIT || purchases.length >= WORKSPACE_LIST_LIMIT;
+  const partialNotice = partial && (
+    <p role="note" className="text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2">
+      {reportsMessages[lang].partialNotice(WORKSPACE_LIST_LIMIT)}
+    </p>
+  );
+
   if (!activeReport || !dataset) {
     return (
       <div className="space-y-3">
+        {partialNotice}
         {categories.map((cat) => {
           const isOpen = openCategories[cat.id];
           const Icon = cat.icon;
@@ -2676,6 +2686,7 @@ export function ReportsCenterView({
   // Active Report Viewer
   return (
     <div className="space-y-4">
+      {partialNotice}
       {/* Report Header & Actions */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3">

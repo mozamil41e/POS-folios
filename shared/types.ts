@@ -337,3 +337,32 @@ export interface BootstrapPayload {
   users?: ManagedUser[];
   roles?: RoleRecord[];
 }
+
+/**
+ * The sales summary of a period (R6.1, first step, 2026-12-01): computed by the
+ * server from every document of the period, so it is right whatever the
+ * number of invoices (the screens only load the latest 100). Dates are Riyadh
+ * business days, both included. Amounts in SAR.
+ */
+export interface SalesSummary {
+  from: string;
+  to: string;
+  /** Sales invoices: what the customers paid (VAT included), the discounts given, the VAT, and the rest. */
+  sales: { count: number; total: number; discount: number; vat: number; net: number };
+  /** Credit notes issued in the period (counted on the day they are issued). */
+  returns: { count: number; total: number; vat: number; net: number };
+  after_returns: { total: number; vat: number; net: number };
+  /** Cash and card after returns; a split sale counts in both. */
+  payments: { cash: number; card: number };
+  /** The cost of what was sold (each line's cost when sold) and the gross profit; only for users who may see costs. */
+  profit?: { cost: number; gross_profit: number };
+  purchases: { count: number; net: number; vat: number; total: number; unpaid: number };
+  /** Active vouchers only: a void one counts nowhere. */
+  vouchers: { receipts: number; payments: number };
+  /** VAT on sales after returns, less the VAT paid on the period's purchases. */
+  vat_due: number;
+  /** The best sellers, returns taken off; amounts before the invoice discount. */
+  top_items: Array<{ product_id: number; name_ar: string; name_en: string; qty: number; total: number }>;
+  /** Each day with sales or returns. */
+  days: Array<{ date: string; invoices: number; sales: number; returns: number; net: number }>;
+}

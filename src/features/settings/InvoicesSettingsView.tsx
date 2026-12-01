@@ -15,6 +15,9 @@ import type {
 } from '../../../shared/types';
 import { hasPermission } from '../../../shared/permissions';
 import { ReportsCenterView } from '../../components/ReportsCenterView';
+import type { ReportRange } from '../../../shared/schemas/reports';
+import type { SalesSummary } from '../../../shared/types';
+import { SalesSummaryPanel } from '../reports/SalesSummaryPanel';
 import { LanguageContext } from '../../i18n-context';
 import { Tabs, type TabItem } from '../../ui';
 import type { StockMovementPayload } from '../inventory/types';
@@ -57,6 +60,8 @@ interface InvoicesSettingsViewProps {
   onRemoveLogo: () => Promise<boolean>;
   /** One page of the audit log (R3.4); null when the request failed. */
   onLoadAuditLogs: (query: AuditLogQuery) => Promise<AuditLogPage | null>;
+  /** The sales summary computed by the server (R6.1); shown above the reports when given. */
+  onLoadSalesSummary?: (range: ReportRange) => Promise<SalesSummary | null>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -104,6 +109,8 @@ export function InvoicesSettingsView(props: InvoicesSettingsViewProps) {
         </div>
 
         {tab === 'reports' && canReports ? (
+          <div className="space-y-6">
+          {props.onLoadSalesSummary && <SalesSummaryPanel pageSize={pageSize} onLoad={props.onLoadSalesSummary} />}
           <ReportsCenterView
             lang={lang}
             currentUser={currentUser}
@@ -120,6 +127,7 @@ export function InvoicesSettingsView(props: InvoicesSettingsViewProps) {
             onStockMovement={props.onStockMovement}
             onNotify={props.onNotify}
           />
+          </div>
         ) : tab === 'audit' && canAudit ? (
           <AuditLogView lang={lang} users={users} pageSize={pageSize} onLoad={props.onLoadAuditLogs} />
         ) : tab === 'users' && canUsers ? (

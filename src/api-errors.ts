@@ -40,6 +40,8 @@ const FIELD_LABELS: Record<string, Bilingual> = {
   stock_qty: { ar: 'الكمية الافتتاحية', en: 'Opening stock' },
   min_stock_alert: { ar: 'حد التنبيه', en: 'Low-stock alert' },
   kind: { ar: 'نوع الصنف', en: 'Kind' },
+  from: { ar: 'من تاريخ', en: 'From' },
+  to: { ar: 'إلى تاريخ', en: 'To' },
   expiry_date: { ar: 'تاريخ الانتهاء', en: 'Expiry date' },
   vat_number: { ar: 'الرقم الضريبي', en: 'VAT number' },
   cr_number: { ar: 'السجل التجاري', en: 'CR number' },
