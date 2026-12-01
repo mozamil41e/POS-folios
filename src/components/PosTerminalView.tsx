@@ -26,6 +26,7 @@ import type {
   Product,
 } from '../../shared/types';
 import { formatMoney, translations } from '../i18n';
+import { holdsStock, isSellable } from '../../shared/constants';
 import { hasPermission } from '../../shared/permissions';
 import { isValidVatNumber } from '../../shared/validation';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../shared/money';
@@ -69,6 +70,12 @@ export interface CartLine {
 type HeldCartItem = { product_id: number; qty: number };
 
 const NO_CATEGORIES: Category[] = [];
+
+/**
+ * How many of a product the till may put in the cart (owner, 2026-12-01):
+ * its stock, or no limit for a dish, which holds none (made to order).
+ */
+const availableOf = (product: Product) => (holdsStock(product) ? product.stock_qty : Number.POSITIVE_INFINITY);
 
 /** Held carts are stored as JSON text; a damaged one must not crash the POS screen. */
 function parseHeldCartItems(itemsJson: string): HeldCartItem[] | null {
@@ -204,9 +211,13 @@ export function PosTerminalView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isFullscreen, onToggleFullscreen, showNewCustomer, showHeldDrawer]);
 
+  // Raw materials are bought and counted, never sold (owner, 2026-12-01): the
+  // till never shows them, nor a category that holds nothing else.
+  const sellable = useMemo(() => products.filter(isSellable), [products]);
+
   const categories = useMemo(() => {
     const map = new Map<string, { ar: string; en: string }>();
-    for (const p of products) {
+    for (const p of sellable) {
       if (!map.has(p.category_ar)) {
         map.set(p.category_ar, { ar: p.category_ar, en: p.category_en });
       }
@@ -224,7 +235,7 @@ export function PosTerminalView({
         key,
         label: isAr ? val.ar : val.en,
       }));
-  }, [products, categoryList, isAr]);
+  }, [sellable, categoryList, isAr]);
 
   const tileColourOf = useMemo(() => {
     const byCategory = new Map(categories.map((cat, index) => [cat.key, tileColourAt(index)]));
@@ -233,7 +244,7 @@ export function PosTerminalView({
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((p) => {
+    return sellable.filter((p) => {
       const catMatch =
         selectedCategory === 'all' || p.category_ar === selectedCategory;
       if (!catMatch) return false;
@@ -245,10 +256,10 @@ export function PosTerminalView({
         p.category_ar.toLowerCase().includes(q)
       );
     });
-  }, [products, search, selectedCategory]);
+  }, [sellable, search, selectedCategory]);
 
   const addProductToCart = (product: Product) => {
-    if (product.stock_qty <= 0) {
+    if (availableOf(product) <= 0) {
       onNotify(
         isAr
           ? `الصنف "${product.name_ar}" غير متوفر في المخزون`
@@ -261,7 +272,7 @@ export function PosTerminalView({
     setCart((prev) => {
       const existing = prev.find((l) => l.product.id === product.id);
       if (existing) {
-        if (existing.qty + 1 > product.stock_qty) {
+        if (existing.qty + 1 > availableOf(product)) {
           onNotify(
             isAr
               ? `الحد الأقصى المتوفر في المخزون هو ${product.stock_qty}`
@@ -285,7 +296,7 @@ export function PosTerminalView({
           if (line.product.id !== productId) return line;
           const nextQty = line.qty + delta;
           if (nextQty <= 0) return null;
-          if (nextQty > line.product.stock_qty) {
+          if (nextQty > availableOf(line.product)) {
             onNotify(
               isAr
                 ? `المخزون المتاح ${line.product.stock_qty} فقط`
@@ -304,7 +315,7 @@ export function PosTerminalView({
     e.preventDefault();
     const code = barcodeInput.trim();
     if (!code) return;
-    const match = products.find((p) => p.sku === code);
+    const match = sellable.find((p) => p.sku === code);
     if (match) {
       addProductToCart(match);
       setBarcodeInput('');
@@ -434,11 +445,11 @@ export function PosTerminalView({
       if (!(await onDeleteHeldCart(hc.id))) return;
       const restored: CartLine[] = [];
       for (const item of items) {
-        const prod = products.find((p) => p.id === item.product_id);
-        if (prod && prod.stock_qty > 0) {
+        const prod = sellable.find((p) => p.id === item.product_id);
+        if (prod && availableOf(prod) > 0) {
           restored.push({
             product: prod,
-            qty: Math.min(item.qty, prod.stock_qty),
+            qty: Math.min(item.qty, availableOf(prod)),
           });
         }
       }
@@ -620,8 +631,9 @@ export function PosTerminalView({
             <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
               {filteredProducts.map((product) => {
                 const priceInclVat = product.sell_price; // the sell price includes VAT (D5)
-                const isOut = product.stock_qty <= 0;
+                const isOut = availableOf(product) <= 0;
                 const isLow =
+                  holdsStock(product) &&
                   product.stock_qty > 0 &&
                   product.stock_qty <= product.min_stock_alert;
 
@@ -657,7 +669,10 @@ export function PosTerminalView({
                     >
                       {isOut
                         ? t.outOfStock
-                        : `${t.stockLabel} ${product.stock_qty} ${isAr ? product.unit_ar : product.unit_en}${isLow ? ` (${t.lowStock})` : ''}`}
+                        : holdsStock(product)
+                        ? `${t.stockLabel} ${product.stock_qty} ${isAr ? product.unit_ar : product.unit_en}${isLow ? ` (${t.lowStock})` : ''}`
+                        : // A dish holds no stock: the line stays, empty, so the cards keep one height.
+                          '\u00a0'}
                     </div>
                     <div className="mt-auto text-lg font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
                       {formatMoney(priceInclVat, lang)}

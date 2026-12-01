@@ -2583,7 +2583,7 @@
                   },
                   "sell_price": {
                     "type": "number",
-                    "description": "Above 0, at most 1000000; VAT included: what the customer pays (VAT is taken out of it at checkout)."
+                    "description": "Above 0 (0 allowed for a raw material), at most 1000000; VAT included: what the customer pays (VAT is taken out of it at checkout)."
                   },
                   "tax_rate": {
                     "enum": [
@@ -2603,9 +2603,17 @@
                     ],
                     "description": "YYYY-MM-DD or null."
                   },
+                  "kind": {
+                    "enum": [
+                      "stocked",
+                      "dish",
+                      "raw"
+                    ],
+                    "description": "stocked (the default): sold, holds stock. dish: sold, holds no stock (never bought or moved). raw: bought and counted, never sold. Not sent on a change: kept."
+                  },
                   "stock_qty": {
                     "type": "integer",
-                    "description": "Opening stock (recorded as a movement); later changes only through stock movements."
+                    "description": "Opening stock (recorded as a movement); later changes only through stock movements. None for a dish."
                   },
                   "category_id": {
                     "type": "integer",
@@ -2899,7 +2907,7 @@
                   },
                   "sell_price": {
                     "type": "number",
-                    "description": "Above 0, at most 1000000; VAT included: what the customer pays (VAT is taken out of it at checkout)."
+                    "description": "Above 0 (0 allowed for a raw material), at most 1000000; VAT included: what the customer pays (VAT is taken out of it at checkout)."
                   },
                   "tax_rate": {
                     "enum": [
@@ -2918,6 +2926,14 @@
                       "null"
                     ],
                     "description": "YYYY-MM-DD or null."
+                  },
+                  "kind": {
+                    "enum": [
+                      "stocked",
+                      "dish",
+                      "raw"
+                    ],
+                    "description": "stocked (the default): sold, holds stock. dish: sold, holds no stock (never bought or moved). raw: bought and counted, never sold. Not sent on a change: kept."
                   },
                   "category_id": {
                     "type": "integer",
@@ -3429,7 +3445,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: VALIDATION_FAILED, PRODUCT_NOT_FOUND, INSUFFICIENT_STOCK.",
+            "description": "Error codes: VALIDATION_FAILED, PRODUCT_NOT_FOUND, PRODUCT_NOT_STOCKED, INSUFFICIENT_STOCK.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3628,7 +3644,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: VALIDATION_FAILED, SUPPLIER_NOT_FOUND, PRODUCT_NOT_FOUND, INVALID_PURCHASE_LINE, AMOUNT_TOO_LARGE.",
+            "description": "Error codes: VALIDATION_FAILED, SUPPLIER_NOT_FOUND, PRODUCT_NOT_FOUND, PRODUCT_NOT_STOCKED, INVALID_PURCHASE_LINE, AMOUNT_TOO_LARGE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4730,7 +4746,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: IDEMPOTENCY_KEY_REQUIRED, INVALID_IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED, INVALID_DOCUMENT_TYPE, VALIDATION_FAILED, DISCOUNT_NOT_ALLOWED, CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, CUSTOMER_VAT_INVALID, INVALID_QTY, PRODUCT_NOT_FOUND, INSUFFICIENT_STOCK, INVALID_SPLIT, AMOUNT_TOO_LARGE.",
+            "description": "Error codes: IDEMPOTENCY_KEY_REQUIRED, INVALID_IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED, INVALID_DOCUMENT_TYPE, VALIDATION_FAILED, DISCOUNT_NOT_ALLOWED, CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, CUSTOMER_VAT_INVALID, INVALID_QTY, PRODUCT_NOT_FOUND, PRODUCT_NOT_SELLABLE, INSUFFICIENT_STOCK, INVALID_SPLIT, AMOUNT_TOO_LARGE.",
             "content": {
               "application/json": {
                 "schema": {

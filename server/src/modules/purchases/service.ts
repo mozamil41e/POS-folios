@@ -1,4 +1,4 @@
-import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, holdsStock } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { lineAmounts, roundMoney, sumMoney } from '../../../../shared/money.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
@@ -19,7 +19,7 @@ import { withTransaction } from '../../db/transaction.ts';
 import { amountTooLarge, AppError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { recordAudit, type Actor } from '../audit/service.ts';
-import { lockProducts, receiveStock } from '../inventory/service.ts';
+import { lockProducts, productNotStocked, receiveStock } from '../inventory/service.ts';
 import { suppliers } from '../suppliers/repository.ts';
 import * as repo from './repository.ts';
 
@@ -74,6 +74,8 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
       if (!parsed.ok) throw invalidLine(index + 1, parsed.problems[0]);
       const product = locked.get(parsed.value.product_id);
       if (!product || product.active !== 1) throw productNotFound(index + 1);
+      // A dish holds no stock, so it is never bought (owner, 2026-12-01): its ingredients are.
+      if (!holdsStock(product)) throw productNotStocked(index + 1);
       const { unit_cost, qty, tax_rate } = parsed.value;
       const amounts = lineAmounts(unit_cost, qty, tax_rate);
       if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line: index + 1, field: 'qty' });

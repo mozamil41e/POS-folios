@@ -1,3 +1,5 @@
+import type { ProductKind } from '../../../shared/types';
+
 /** What the product form sends (App's onCreateProduct / onUpdateProduct; the same fields as before R4.6b). */
 export type ProductPayload = {
   sku: string;
@@ -15,6 +17,8 @@ export type ProductPayload = {
   stock_qty: number;
   min_stock_alert: number;
   expiry_date: string | null;
+  /** stocked | dish | raw (owner, 2026-12-01). */
+  kind: ProductKind;
 };
 
 export type MovementType = 'purchase' | 'adjustment' | 'return';

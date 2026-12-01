@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { PRODUCT_KINDS, PRODUCT_KIND_VALUES } from '../constants';
+import type { ProductKind } from '../types';
 import {
   INPUT_LIMITS,
   amountField,
@@ -42,6 +44,7 @@ export interface ProductDefaults {
   tax_category: string;
   min_stock_alert: number;
   expiry_date: string | null;
+  kind?: ProductKind;
 }
 
 export interface ProductInput {
@@ -56,6 +59,7 @@ export interface ProductInput {
   tax_category: 'S' | 'Z' | 'E';
   min_stock_alert: number;
   expiry_date: string | null;
+  kind: ProductKind;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -66,15 +70,20 @@ function isRealDate(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-// Field order = the order problems are reported in.
-export const productFields = z.object({
+/**
+ * The product's fields for a kind (owner, 2026-12-01): a raw material is
+ * never sold, so its sell price may be 0; everything sold costs above 0.
+ * Field order = the order problems are reported in.
+ */
+const productFieldsFor = (kind: ProductKind) =>
+  z.object({
   name_ar: requiredTextField('name_ar', INPUT_LIMITS.name),
   sku: requiredTextField('sku', INPUT_LIMITS.sku),
   name_en: textField('name_en', INPUT_LIMITS.name),
   unit_ar: textField('unit_ar', INPUT_LIMITS.unit),
   unit_en: textField('unit_en', INPUT_LIMITS.unit),
   cost_price: amountField('cost_price', false),
-  sell_price: amountField('sell_price', true),
+  sell_price: amountField('sell_price', kind !== PRODUCT_KINDS.RAW),
   tax_rate: z.preprocess(
     toNumberInput,
     z
@@ -85,7 +94,12 @@ export const productFields = z.object({
   expiry_date: z
     .union([z.string(), z.null()])
     .refine((v) => v === null || isRealDate(v), rule('INVALID_DATE', 'Expiry date must be a valid YYYY-MM-DD date.')),
-});
+  });
+
+/** The fields of a product that is sold (the API documentation's shape; `kind` is described beside it). */
+export const productFields = productFieldsFor(PRODUCT_KINDS.STOCKED);
+
+const isProductKind = (value: string): value is ProductKind => (PRODUCT_KIND_VALUES as readonly string[]).includes(value);
 
 /**
  * A new product, or an update of `existing`: fields not sent keep their value
@@ -95,12 +109,17 @@ export function parseProduct(raw: Raw, existing?: ProductDefaults): Parsed<Produ
   const text = (key: keyof ProductDefaults, fallback: string) => (isMissing(raw[key]) ? fallback : raw[key]);
   const number = (key: keyof ProductDefaults, fallback: number) => (isBlankNumber(raw[key]) ? fallback : raw[key]);
 
+  // The kind first: it decides the price rule. Not sent: the current one, or a stocked product.
+  const sentKind = isMissing(raw.kind) || raw.kind === '' ? null : String(raw.kind).trim();
+  const kindProblem = sentKind !== null && !isProductKind(sentKind);
+  const kind: ProductKind = sentKind !== null && isProductKind(sentKind) ? sentKind : (existing?.kind ?? PRODUCT_KINDS.STOCKED);
+
   let expiry: unknown;
   if (raw.expiry_date === undefined) expiry = existing ? existing.expiry_date || null : null;
   else if (raw.expiry_date === null || raw.expiry_date === '') expiry = null;
   else expiry = String(raw.expiry_date).trim();
 
-  const parsed = productFields.safeParse({
+  const parsed = productFieldsFor(kind).safeParse({
     name_ar: text('name_ar', existing?.name_ar ?? ''),
     sku: text('sku', existing?.sku ?? ''),
     name_en: text('name_en', existing?.name_en ?? ''),
@@ -109,7 +128,8 @@ export function parseProduct(raw: Raw, existing?: ProductDefaults): Parsed<Produ
     cost_price: number('cost_price', existing?.cost_price ?? 0),
     sell_price: number('sell_price', existing?.sell_price ?? 0),
     tax_rate: number('tax_rate', existing?.tax_rate ?? 15),
-    min_stock_alert: number('min_stock_alert', existing?.min_stock_alert ?? 10),
+    // A dish holds no stock, so it has nothing to warn about.
+    min_stock_alert: number('min_stock_alert', existing?.min_stock_alert ?? (kind === PRODUCT_KINDS.DISH ? 0 : 10)),
     expiry_date: expiry,
   });
   const problems = parsed.success ? [] : problemsOf(parsed.error);
@@ -123,6 +143,7 @@ export function parseProduct(raw: Raw, existing?: ProductDefaults): Parsed<Produ
   if (!problems.some((p) => p.field === 'tax_rate') && !taxOk) {
     problems.push({ field: 'tax_category', reason: 'INVALID_TAX', message: 'Tax category S needs 15%; Z or E need 0%.' });
   }
+  if (kindProblem) problems.push({ field: 'kind', reason: 'INVALID_CHOICE', message: 'kind must be stocked, dish or raw.' });
   if (!parsed.success || problems.length > 0) return fail(problems);
 
   const v = parsed.data;
@@ -140,16 +161,22 @@ export function parseProduct(raw: Raw, existing?: ProductDefaults): Parsed<Produ
       tax_category: taxCategory as 'S' | 'Z' | 'E',
       min_stock_alert: v.min_stock_alert,
       expiry_date: v.expiry_date,
+      kind,
     },
   };
 }
 
-/** Opening stock of a new product: whole number, 0 when not sent. */
-export function parseOpeningStock(raw: Raw): Parsed<number> {
+/** Opening stock of a new product: whole number, 0 when not sent; none for a dish, which holds no stock. */
+export function parseOpeningStock(raw: Raw, kind: ProductKind = PRODUCT_KINDS.STOCKED): Parsed<number> {
   const parsed = z
     .object({ stock_qty: wholeNumberField('stock_qty') })
     .safeParse({ stock_qty: isBlankNumber(raw.stock_qty) ? 0 : raw.stock_qty });
-  return parsed.success ? { ok: true, value: parsed.data.stock_qty as number } : fail(problemsOf(parsed.error));
+  if (!parsed.success) return fail(problemsOf(parsed.error));
+  const qty = parsed.data.stock_qty as number;
+  if (qty !== 0 && kind === PRODUCT_KINDS.DISH) {
+    return fail([{ field: 'stock_qty', reason: 'NOT_STOCKED', message: 'A dish holds no stock.' }]);
+  }
+  return { ok: true, value: qty };
 }
 
 // --------------------------------------------------------------- categories

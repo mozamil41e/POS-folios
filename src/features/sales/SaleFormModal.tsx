@@ -1,7 +1,9 @@
 import { useState, type FormEvent, type MutableRefObject } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { Customer, InvoiceSubtype, PaymentMethod, Product } from '../../../shared/types';
+import { holdsStock } from '../../../shared/constants';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../../shared/money';
+import { INPUT_LIMITS } from '../../../shared/schemas/common';
 import { isValidVatNumber } from '../../../shared/validation';
 import { formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
@@ -28,6 +30,12 @@ interface SaleFormModalProps {
   onClose: () => void;
 }
 
+/**
+ * How many of a product a sale may hold: its stock, or for a dish (which holds
+ * none, owner 2026-12-01) the largest quantity the server takes.
+ */
+const availableOf = (product: Product) => (holdsStock(product) ? product.stock_qty : INPUT_LIMITS.maxQty);
+
 /** A sale typed in the back office: the server prices it, as at the till (prices include VAT). */
 export function SaleFormModal(props: SaleFormModalProps) {
   const { products, customers, customerId, onCustomerId, pendingSale, canDiscount, canViewCost, onAddCustomer, onCreate, onNotify, onClose } = props;
@@ -40,7 +48,7 @@ export function SaleFormModal(props: SaleFormModalProps) {
   const [cashPart, setCashPart] = useState('');
   const [discount, setDiscount] = useState('0');
   const [lines, setLines] = useState<DraftSaleLine[]>([]);
-  const [pickedId, setPickedId] = useState(() => products.find((p) => p.stock_qty > 0)?.id ?? products[0]?.id ?? 0);
+  const [pickedId, setPickedId] = useState(() => products.find((p) => availableOf(p) > 0)?.id ?? products[0]?.id ?? 0);
   const [saving, setSaving] = useState(false);
 
   // The server's arithmetic: prices include VAT, the discount comes off the total.
@@ -53,12 +61,12 @@ export function SaleFormModal(props: SaleFormModalProps) {
   const addLine = () => {
     const product = products.find((p) => p.id === pickedId);
     if (!product) return;
-    if (product.stock_qty <= 0) {
+    if (availableOf(product) <= 0) {
       onNotify(t.outOfStock, 'error');
       return;
     }
     const existing = lines.find((l) => l.product_id === product.id);
-    if (existing && existing.qty >= product.stock_qty) {
+    if (existing && existing.qty >= availableOf(product)) {
       onNotify(t.maxStock, 'error');
       return;
     }
@@ -76,7 +84,7 @@ export function SaleFormModal(props: SaleFormModalProps) {
               sell_price: product.sell_price,
               cost_price: product.cost_price ?? 0,
               tax_rate: product.tax_rate,
-              max_stock: product.stock_qty,
+              max_stock: availableOf(product),
             },
           ]
     );
@@ -197,8 +205,8 @@ export function SaleFormModal(props: SaleFormModalProps) {
         <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
           <select aria-label={t.product} value={pickedId} onChange={(e) => setPickedId(Number(e.target.value))} className={`${FIELD_CLASS} flex-1 bg-white dark:bg-slate-900`}>
             {products.map((p) => (
-              <option key={p.id} value={p.id} disabled={p.stock_qty <= 0}>
-                {t.productOption(isAr ? p.name_ar : p.name_en, p.sku, formatMoney(p.sell_price, lang), p.stock_qty)}
+              <option key={p.id} value={p.id} disabled={availableOf(p) <= 0}>
+                {t.productOption(isAr ? p.name_ar : p.name_en, p.sku, formatMoney(p.sell_price, lang), holdsStock(p) ? p.stock_qty : null)}
               </option>
             ))}
           </select>

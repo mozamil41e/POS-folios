@@ -1,4 +1,4 @@
-import { AUDIT_ACTIONS, MOVEMENT_TYPES } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, MOVEMENT_TYPES, holdsStock } from '../../../../shared/constants.ts';
 import type { Category, Product } from '../../../../shared/types.ts';
 import {
   parseCategory,
@@ -31,6 +31,15 @@ export { valueOrThrow };
 const skuExists = () => new ConflictError('SKU_EXISTS', 'SKU/Barcode already exists.', { field: 'sku' });
 const productNotFound = () => new NotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
 const categoryNotFound = () => new NotFoundError('CATEGORY_NOT_FOUND', 'Category not found.');
+/**
+ * A dish holds no stock (owner, 2026-12-01): it is never bought, counted or
+ * adjusted. `line` names the document line when there is one.
+ */
+export const productNotStocked = (line?: number) =>
+  new AppError(400, 'PRODUCT_NOT_STOCKED', 'This product is a dish: it holds no stock.', {
+    ...(line === undefined ? {} : { line }),
+    field: 'product_id',
+  });
 // Two requests saving the same SKU at once: the unique index decides (R3.3: MySQL's key name).
 const isUniqueViolation = (err: unknown) => isDuplicateKey(err, 'uq_products_sku');
 const timestamp = () => new Date().toISOString();
@@ -73,13 +82,14 @@ const PRODUCT_FIELDS = [
   'tax_category',
   'min_stock_alert',
   'expiry_date',
+  'kind',
 ] as const;
 
 // ------------------------------------------------------------------ products
 
 export async function createProduct(raw: Raw, actor: Actor): Promise<number> {
   const input = valueOrThrow(parseProduct(raw));
-  const stockQty = valueOrThrow(parseOpeningStock(raw));
+  const stockQty = valueOrThrow(parseOpeningStock(raw, input.kind));
   const ref = valueOrThrow(parseCategoryRef(raw));
   if (await repo.products.skuTaken(kysely, input.sku)) throw skuExists();
 
@@ -125,6 +135,7 @@ export async function createProduct(raw: Raw, actor: Actor): Promise<number> {
             sell_price: input.sell_price,
             cost_price: input.cost_price,
             tax_rate: input.tax_rate,
+            kind: input.kind,
             opening_stock: stockQty,
           },
         },
@@ -202,6 +213,7 @@ export async function recordMovement(raw: Raw, actor: Actor): Promise<number> {
   return withTransaction(async (trx) => {
     const product = await repo.products.findActiveById(trx, movement.product_id, { forUpdate: true });
     if (!product) throw productNotFound();
+    if (!holdsStock(product)) throw productNotStocked();
     const delta = movement.type === 'purchase' || movement.type === 'return' ? Math.abs(movement.qty) : movement.qty;
     const balance = product.stock_qty + delta;
     if (balance < 0) {
@@ -287,6 +299,8 @@ export async function receiveStock(
   for (const line of lines) {
     const product = await repo.products.findById(trx, line.product_id, { forUpdate: true });
     if (!product) throw productNotFound();
+    // The purchases module refuses a dish first, naming the line; this is the last guard.
+    if (!holdsStock(product)) throw productNotStocked();
     const balance = product.stock_qty + line.qty;
     await repo.products.update(trx, product.id, { stock_qty: balance, cost_price: line.unit_cost, updated_at: at });
     await repo.movements.insert(trx, {
@@ -318,6 +332,8 @@ export async function issueStock(
 ): Promise<number> {
   const product = await repo.products.findById(trx, line.product_id, { forUpdate: true });
   if (!product) throw productNotFound();
+  // The sales module sells a dish without calling this; a dish has no balance to take from.
+  if (!holdsStock(product)) throw productNotStocked();
   const balance = product.stock_qty - line.qty;
   if (balance < 0) {
     throw new AppError(400, 'INSUFFICIENT_STOCK', `Not enough stock: only ${product.stock_qty} available.`, {

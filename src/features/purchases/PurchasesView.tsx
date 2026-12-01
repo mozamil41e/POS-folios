@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Building2, FilePlus2, ReceiptText, Users } from 'lucide-react';
 import type { AuthUser, Language, Product, Purchase, Supplier } from '../../../shared/types';
+import { holdsStock } from '../../../shared/constants';
 import { hasPermission } from '../../../shared/permissions';
 import { formatMoney } from '../../i18n';
 import { LanguageContext } from '../../i18n-context';
@@ -109,7 +110,8 @@ export function PurchasesView({
         {purchaseFormOpen && (
           <PurchaseFormModal
             suppliers={suppliers}
-            products={products}
+            // A dish holds no stock, so it is never bought (owner, 2026-12-01): its ingredients are.
+            products={products.filter(holdsStock)}
             initialSupplierId={lastSupplierId || suppliers[0]?.id || 0}
             onCreate={onCreatePurchase}
             onNotify={onNotify}

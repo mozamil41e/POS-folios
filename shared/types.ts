@@ -5,6 +5,13 @@ export type InvoiceTypeCode = '388' | '381' | '383';
 export type InvoiceSubtype = '0200000' | '0100000';
 export type PaymentMethod = 'cash' | 'card' | 'split';
 export type FontSizeLevel = 'small' | 'medium' | 'large';
+/**
+ * What a product is (owner, 2026-12-01): `stocked` is sold and holds stock
+ * (canned drinks, water); `dish` is sold and holds none (made to order; R5
+ * will take its recipe's ingredients off stock); `raw` is bought and counted,
+ * never sold (meat, rice, bread).
+ */
+export type ProductKind = 'stocked' | 'dish' | 'raw';
 export type TablePageSize = 5 | 10 | 20 | 50;
 
 export interface OrganizationSettings {
@@ -56,12 +63,14 @@ export interface Product {
   sell_price: number;
   tax_rate: number;
   tax_category: 'S' | 'Z' | 'E';
+  /** A dish's balance is never used (it holds no stock). */
   stock_qty: number;
   min_stock_alert: number;
   expiry_date: string | null;
   active: number;
   created_at: string;
   updated_at: string;
+  kind: ProductKind;
 }
 
 export interface StockMovement {

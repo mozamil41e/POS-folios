@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { BarChart3, Download, FilePlus2, ReceiptText, UserPlus, Users } from 'lucide-react';
 import type { AuthUser, Customer, Invoice, Language, OrganizationSettings, Product } from '../../../shared/types';
+import { isSellable } from '../../../shared/constants';
 import { riyadhToday } from '../../../shared/dates';
 import { hasPermission } from '../../../shared/permissions';
 import { formatMoney, translations } from '../../i18n';
@@ -178,7 +179,8 @@ export function SalesView(props: SalesViewProps) {
 
         {saleOpen && (
           <SaleFormModal
-            products={products}
+            // Raw materials are never sold (owner, 2026-12-01).
+            products={products.filter(isSellable)}
             customers={customers}
             customerId={saleCustomerId}
             onCustomerId={setSaleCustomerId}

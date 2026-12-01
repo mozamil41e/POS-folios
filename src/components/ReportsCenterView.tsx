@@ -32,6 +32,7 @@ import type {
   VoucherType,
 } from '../../shared/types';
 import { formatDateTime, formatMoney } from '../i18n';
+import { holdsStock } from '../../shared/constants';
 import { hasPermission } from '../../shared/permissions';
 import { riyadhDate, riyadhDayOf, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
@@ -219,7 +220,7 @@ export function ReportsCenterView({
     qty: string;
     notes: string;
   }>({
-    product_id: products[0] ? String(products[0].id) : '',
+    product_id: String(products.find(holdsStock)?.id ?? ''),
     qty: '1',
     notes: '',
   });
@@ -494,11 +495,11 @@ export function ReportsCenterView({
     const bankNet =
       cardInSales - cardOutReturns + bankInVouchers - bankOutVouchers - purchasesPaid;
 
-    const inventoryCostValue = products.reduce(
+    const inventoryCostValue = products.filter(holdsStock).reduce(
       (s, p) => s + (p.cost_price ?? 0) * Math.max(0, p.stock_qty),
       0
     );
-    const inventoryRetailValue = products.reduce(
+    const inventoryRetailValue = products.filter(holdsStock).reduce(
       (s, p) => s + p.sell_price * Math.max(0, p.stock_qty),
       0
     );
@@ -1430,7 +1431,8 @@ export function ReportsCenterView({
       }
 
       case 'warehouse_stocktake': {
-        const totalUnits = products.reduce((s, p) => s + Math.max(0, p.stock_qty), 0);
+        const counted = products.filter(holdsStock);
+        const totalUnits = counted.reduce((s, p) => s + Math.max(0, p.stock_qty), 0);
         const expectedProfit = inventoryRetailValue - inventoryCostValue;
         return {
           title: isAr ? 'تقرير جرد المخازن' : 'Warehouse Stocktake Report',
@@ -1441,7 +1443,7 @@ export function ReportsCenterView({
           supportsSearch: true,
           supportsVoucherCreate: false,
           kpis: [
-            { label: isAr ? 'إجمالي الأصناف' : 'Total SKUs', value: String(products.length), tone: 'slate' },
+            { label: isAr ? 'إجمالي الأصناف' : 'Total SKUs', value: String(counted.length), tone: 'slate' },
             { label: isAr ? 'إجمالي الوحدات' : 'Total Units', value: String(totalUnits), tone: 'slate' },
             { label: isAr ? 'قيمة الجرد (بالتكلفة)' : 'Stocktake Cost Value', value: money(inventoryCostValue), tone: 'emerald' },
             { label: isAr ? 'الربح المتوقع' : 'Projected Margin', value: money(expectedProfit), tone: 'emerald' },
@@ -1456,7 +1458,7 @@ export function ReportsCenterView({
             { key: 'costVal', label: isAr ? 'قيمة الجرد' : 'Cost Value', align: 'end', mono: true },
             { key: 'expiry', label: isAr ? 'الصلاحية' : 'Expiry', align: 'center', mono: true },
           ],
-          rows: products.map((p) => ({
+          rows: counted.map((p) => ({
             id: `inv-p-${p.id}`,
             searchBlob: `${p.sku} ${p.name_ar} ${p.name_en} ${p.category_ar}`,
             tone: p.stock_qty <= 0 ? 'negative' : p.stock_qty <= p.min_stock_alert ? 'warning' : 'positive',
@@ -1614,7 +1616,7 @@ export function ReportsCenterView({
       case 'expiring_products': {
         const nowMs = Date.now();
         const withExpiry = products
-          .filter((p) => Boolean(p.expiry_date))
+          .filter((p) => holdsStock(p) && Boolean(p.expiry_date))
           .map((p) => {
             const expMs = new Date(`${p.expiry_date}T00:00:00`).getTime();
             const daysLeft = Math.ceil((expMs - nowMs) / 86_400_000);
@@ -1697,7 +1699,7 @@ export function ReportsCenterView({
         }
 
         const stagnantList = products
-          .filter((p) => p.stock_qty > 0 && (soldQtyByProduct.get(p.id) ?? 0) <= 2)
+          .filter((p) => holdsStock(p) && p.stock_qty > 0 && (soldQtyByProduct.get(p.id) ?? 0) <= 2)
           .map((p) => {
             const sold = soldQtyByProduct.get(p.id) ?? 0;
             const tiedCapital = p.stock_qty * (p.cost_price ?? 0);
@@ -1770,7 +1772,7 @@ export function ReportsCenterView({
       }
 
       case 'low_stock': {
-        const lowItems = products.filter((p) => p.stock_qty <= p.min_stock_alert);
+        const lowItems = products.filter((p) => holdsStock(p) && p.stock_qty <= p.min_stock_alert);
         const outCount = lowItems.filter((p) => p.stock_qty <= 0).length;
         const reorderCost = lowItems.reduce(
           (s, p) => s + Math.max(0, p.min_stock_alert * 2 - p.stock_qty) * (p.cost_price ?? 0),
@@ -3186,7 +3188,7 @@ export function ReportsCenterView({
                   }
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 >
-                  {products.map((p) => (
+                  {products.filter(holdsStock).map((p) => (
                     <option key={p.id} value={String(p.id)}>
                       {isAr ? p.name_ar : p.name_en} ({isAr ? 'المتاح:' : 'Stock:'} {p.stock_qty})
                     </option>

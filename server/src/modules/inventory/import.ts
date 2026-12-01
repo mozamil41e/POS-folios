@@ -1,10 +1,11 @@
-import { AUDIT_ACTIONS } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, PRODUCT_KINDS } from '../../../../shared/constants.ts';
 import { isBlankRow, parseCsv } from '../../../../shared/csv.ts';
 import type { Category } from '../../../../shared/types.ts';
 import { parseCategoryRef, parseOpeningStock, parseProduct, type ProductInput } from '../../../../shared/schemas/inventory.ts';
 import {
   IMPORT_MAX_ROWS,
   columnHeading,
+  kindFromCell,
   mapImportHeader,
   type ImportColumn,
   type ImportReport,
@@ -95,6 +96,7 @@ export async function importProducts(body: Record<string, unknown>, actor: Actor
       name_ar: cell(cells, 'name_ar'),
       name_en: cell(cells, 'name_en'),
       category_ar: cell(cells, 'category_ar'),
+      kind: kindFromCell(cell(cells, 'kind')),
       unit_ar: cell(cells, 'unit_ar'),
       cost_price: cell(cells, 'cost_price'),
       sell_price: cell(cells, 'sell_price'),
@@ -104,7 +106,8 @@ export async function importProducts(body: Record<string, unknown>, actor: Actor
       expiry_date: cell(cells, 'expiry_date'),
     };
     const product = parseProduct(raw);
-    const stock = parseOpeningStock(raw);
+    // A dish holds no stock: an opening balance on its row is a problem of that row.
+    const stock = parseOpeningStock(raw, raw.kind === PRODUCT_KINDS.DISH ? PRODUCT_KINDS.DISH : undefined);
     const category = parseCategoryRef({ category_ar: raw.category_ar });
     const rowProblems: ImportRowProblem[] = [];
     for (const parsed of [product, stock, category]) {

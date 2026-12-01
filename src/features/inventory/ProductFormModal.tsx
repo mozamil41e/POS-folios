@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import type { Category, Product } from '../../../shared/types';
+import type { Category, Product, ProductKind } from '../../../shared/types';
 import { splitVatInclusive } from '../../../shared/money';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
@@ -21,6 +21,7 @@ type Form = {
   stock_qty: string;
   min_stock_alert: string;
   expiry_date: string;
+  kind: ProductKind;
 };
 
 /** The form's starting values: the product's, or a new product's suggestions (as before R4.6b). */
@@ -39,6 +40,7 @@ function initialForm(product: Product | null, categories: Category[]): Form {
       stock_qty: String(product.stock_qty),
       min_stock_alert: String(product.min_stock_alert),
       expiry_date: product.expiry_date ?? '',
+      kind: product.kind,
     };
   }
   return {
@@ -55,22 +57,38 @@ function initialForm(product: Product | null, categories: Category[]): Form {
     stock_qty: '25',
     min_stock_alert: '10',
     expiry_date: '',
+    // Stocked, as every new product was before kinds (owner, 2026-12-01).
+    kind: 'stocked',
   };
 }
 
+/**
+ * What the form sends. A dish holds no stock, so it has no opening stock and
+ * nothing to warn about; a raw material is never sold, so it has no price.
+ */
 function payloadOf(form: Form): ProductPayload {
+  const dish = form.kind === 'dish';
   return {
     ...form,
     category_id: Number(form.category_id) || undefined,
     cost_price: Number(form.cost_price),
-    sell_price: Number(form.sell_price),
+    sell_price: form.kind === 'raw' ? 0 : Number(form.sell_price),
     tax_rate: Number(form.tax_rate),
     tax_category: Number(form.tax_rate) === 0 ? 'Z' : 'S',
-    stock_qty: Number(form.stock_qty),
-    min_stock_alert: Number(form.min_stock_alert),
+    stock_qty: dish ? 0 : Number(form.stock_qty),
+    min_stock_alert: dish ? 0 : Number(form.min_stock_alert),
     expiry_date: form.expiry_date || null,
   };
 }
+
+const KINDS: readonly ProductKind[] = ['stocked', 'dish', 'raw'];
+
+const kindChoiceClass = (on: boolean) =>
+  `min-h-11 px-2 text-sm font-semibold rounded-xl border transition-colors ${
+    on
+      ? 'bg-emerald-700 text-white border-emerald-700'
+      : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200'
+  }`;
 
 interface ProductFormModalProps {
   /** null: a new product. */
@@ -92,7 +110,9 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
   const [saving, setSaving] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
-  const set = (key: keyof Form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+  const set = (key: Exclude<keyof Form, 'kind'>, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+  const kindLabel: Record<ProductKind, string> = { stocked: t.kindStocked, dish: t.kindDish, raw: t.kindRaw };
+  const kindHint: Record<ProductKind, string> = { stocked: t.kindStockedHint, dish: t.kindDishHint, raw: t.kindRawHint };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -135,6 +155,18 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        <fieldset className="space-y-1.5">
+          <legend className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">{t.kind}</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {KINDS.map((kind) => (
+              <button key={kind} type="button" aria-pressed={form.kind === kind} onClick={() => setForm((prev) => ({ ...prev, kind }))} className={kindChoiceClass(form.kind === kind)}>
+                {kindLabel[kind]}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{kindHint[form.kind]}</p>
+        </fieldset>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <FormField label={t.sku}>
@@ -198,24 +230,28 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
               <input {...field} required type="number" inputMode="decimal" step="0.01" min="0" value={form.cost_price} onChange={(e) => set('cost_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             )}
           </FormField>
-          <FormField label={t.sellPriceInclVat} hint={t.sellPriceSplit(formatMoney(split.net, lang), formatMoney(split.vat, lang))}>
-            {(field) => (
-              <input {...field} required type="number" inputMode="decimal" step="0.01" min="0.01" value={form.sell_price} onChange={(e) => set('sell_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
-            )}
-          </FormField>
+          {form.kind !== 'raw' && (
+            <FormField label={t.sellPriceInclVat} hint={t.sellPriceSplit(formatMoney(split.net, lang), formatMoney(split.vat, lang))}>
+              {(field) => (
+                <input {...field} required type="number" inputMode="decimal" step="0.01" min="0.01" value={form.sell_price} onChange={(e) => set('sell_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+              )}
+            </FormField>
+          )}
 
-          {!product && (
+          {!product && form.kind !== 'dish' && (
             <FormField label={t.initialStock}>
               {(field) => (
                 <input {...field} required type="number" inputMode="numeric" min="0" step="1" value={form.stock_qty} onChange={(e) => set('stock_qty', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
             </FormField>
           )}
-          <FormField label={t.minStock}>
-            {(field) => (
-              <input {...field} required type="number" inputMode="numeric" min="0" step="1" value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
-            )}
-          </FormField>
+          {form.kind !== 'dish' && (
+            <FormField label={t.minStock}>
+              {(field) => (
+                <input {...field} required type="number" inputMode="numeric" min="0" step="1" value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+              )}
+            </FormField>
+          )}
 
           <FormField label={t.taxRate}>
             {(field) => (

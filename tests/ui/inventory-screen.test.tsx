@@ -185,6 +185,8 @@ describe('the product form', () => {
         stock_qty: 25,
         min_stock_alert: 10,
         expiry_date: null,
+        // Product kinds (owner, 2026-12-01): a new product starts as a stocked item, as before.
+        kind: 'stocked',
       })
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -232,6 +234,8 @@ describe('the product form', () => {
         stock_qty: 20,
         min_stock_alert: 2,
         expiry_date: null,
+        // Product kinds (owner, 2026-12-01): its kind goes back unchanged.
+        kind: 'stocked',
       })
     );
   });

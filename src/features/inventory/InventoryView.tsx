@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowDownUp, FileSpreadsheet, LayoutList, PackagePlus, Tags, Upload } from 'lucide-react';
 import type { AuthUser, Category, Language, Product, StockMovement } from '../../../shared/types';
 import type { ImportReport } from '../../../shared/schemas/product-import';
+import { holdsStock } from '../../../shared/constants';
 import { hasPermission } from '../../../shared/permissions';
 import { formatMoney } from '../../i18n';
 import { LanguageContext } from '../../i18n-context';
@@ -69,9 +70,11 @@ export function InventoryView({
   const [productForm, setProductForm] = useState<{ product: Product | null } | null>(null);
   const [movementTarget, setMovementTarget] = useState<Product | null>(null);
 
-  const stockValue = products.reduce((sum, p) => sum + (p.cost_price ?? 0) * p.stock_qty, 0);
-  const lowCount = products.filter((p) => p.stock_qty > 0 && p.stock_qty <= p.min_stock_alert).length;
-  const outCount = products.filter((p) => p.stock_qty <= 0).length;
+  // Only what holds stock counts here: a dish has none (owner, 2026-12-01).
+  const stocked = products.filter(holdsStock);
+  const stockValue = stocked.reduce((sum, p) => sum + (p.cost_price ?? 0) * p.stock_qty, 0);
+  const lowCount = stocked.filter((p) => p.stock_qty > 0 && p.stock_qty <= p.min_stock_alert).length;
+  const outCount = stocked.filter((p) => p.stock_qty <= 0).length;
   const canImport = canManage && onPreviewImport && onImportProducts;
 
   return (

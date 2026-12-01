@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_KINDS } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_KINDS, holdsStock, isSellable } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import { saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
@@ -148,15 +148,27 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
       if (!product || product.active !== 1) {
         throw new AppError(400, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_FOUND', { line, field: 'product_id' });
       }
-      if (product.stock_qty < qty) {
-        throw new AppError(400, 'INSUFFICIENT_STOCK', `INSUFFICIENT_STOCK:${product.name_ar}`, {
+      // A raw material is bought and counted, never sold (owner, 2026-12-01).
+      if (!isSellable(product)) {
+        throw new AppError(400, 'PRODUCT_NOT_SELLABLE', `PRODUCT_NOT_SELLABLE:${product.name_ar}`, {
           line,
-          field: 'qty',
+          field: 'product_id',
           product_id: product.id,
-          available: product.stock_qty,
         });
       }
-      await issueStock(trx, { product_id: product.id, qty }, invoiceNumber, 'بيع عبر نقطة البيع', createdAt, actor.user.id);
+      // A dish holds no stock: it is sold without a balance or a movement (R5
+      // will take its recipe's ingredients off stock here, short ones blocking the sale).
+      if (holdsStock(product)) {
+        if (product.stock_qty < qty) {
+          throw new AppError(400, 'INSUFFICIENT_STOCK', `INSUFFICIENT_STOCK:${product.name_ar}`, {
+            line,
+            field: 'qty',
+            product_id: product.id,
+            available: product.stock_qty,
+          });
+        }
+        await issueStock(trx, { product_id: product.id, qty }, invoiceNumber, 'بيع عبر نقطة البيع', createdAt, actor.user.id);
+      }
 
       // The sell price includes VAT (D5): the customer pays price × qty, VAT taken out of it.
       const amounts = saleLineAmounts(product.sell_price, qty, product.tax_rate);

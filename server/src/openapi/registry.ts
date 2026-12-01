@@ -141,13 +141,17 @@ const productBody = (update: boolean) =>
       sku: `Barcode / SKU, unique; ${len(INPUT_LIMITS.sku)}`,
       name_ar: len(INPUT_LIMITS.name),
       cost_price: `0 to ${INPUT_LIMITS.maxAmount}; hidden from users without cost permission.`,
-      sell_price: `Above 0, at most ${INPUT_LIMITS.maxAmount}; VAT included: what the customer pays (VAT is taken out of it at checkout).`,
+      sell_price: `Above 0 (0 allowed for a raw material), at most ${INPUT_LIMITS.maxAmount}; VAT included: what the customer pays (VAT is taken out of it at checkout).`,
       min_stock_alert: 'Whole number.',
       expiry_date: 'YYYY-MM-DD or null.',
     },
     override: { tax_rate: enumOf([15, 0], 'VAT in percent: 15 or 0.') },
     extra: {
-      ...(update ? {} : { stock_qty: integer('Opening stock (recorded as a movement); later changes only through stock movements.') }),
+      kind: enumOf(
+        ['stocked', 'dish', 'raw'],
+        'stocked (the default): sold, holds stock. dish: sold, holds no stock (never bought or moved). raw: bought and counted, never sold. Not sent on a change: kept.'
+      ),
+      ...(update ? {} : { stock_qty: integer('Opening stock (recorded as a movement); later changes only through stock movements. None for a dish.') }),
       category_id: integer('An existing category; or send category_ar to find or create one by name.'),
       category_ar: string(len(INPUT_LIMITS.category)),
       category_en: string(len(INPUT_LIMITS.category)),
@@ -284,11 +288,11 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'post', path: '/api/v1/products/import', tag: 'Products', summary: 'Import products from CSV (preview by default)', summaryAr: 'استيراد الأصناف من CSV (معاينة افتراضياً)', access: perm('inventory.manage'), body: object({ csv: string(`The file's text; at most 1000 rows; Arabic or English headings.`), dryRun: boolean('Default true (a preview). false imports, all rows or none.') }, ['csv']), success: { status: 200, data: 'ImportReport' }, errors: ['IMPORT_INVALID'], example: { body: { csv: 'الباركود,الاسم بالعربية,سعر البيع\nCOF-1,قهوة,9\n', dryRun: true } } },
 
   // ------------------------------------------------------------------ stock
-  { method: 'post', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Record a stock movement', summaryAr: 'تسجيل حركة مخزون', access: perm('inventory.adjust'), body: movementBody, success: { status: 201, data: 'StockMovement' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'INSUFFICIENT_STOCK'], example: { body: { product_id: 1, type: 'adjustment', qty: -2, notes: 'تالف' } } },
+  { method: 'post', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Record a stock movement', summaryAr: 'تسجيل حركة مخزون', access: perm('inventory.adjust'), body: movementBody, success: { status: 201, data: 'StockMovement' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_STOCKED', 'INSUFFICIENT_STOCK'], example: { body: { product_id: 1, type: 'adjustment', qty: -2, notes: 'تالف' } } },
   { method: 'get', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Stock movements, newest first', summaryAr: 'حركات المخزون، الأحدث أولاً', access: view('movements'), paged: true, success: { status: 200, data: 'StockMovement', list: true }, example: {} },
 
   // -------------------------------------------------------------- purchases
-  { method: 'post', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Record a purchase (adds stock)', summaryAr: 'تسجيل فاتورة شراء (تضيف للمخزون)', access: perm('purchases.manage'), body: purchaseBody, success: { status: 201, data: 'Purchase' }, errors: [VALIDATION, 'SUPPLIER_NOT_FOUND', 'PRODUCT_NOT_FOUND', 'INVALID_PURCHASE_LINE', 'AMOUNT_TOO_LARGE'], example: { body: { supplier_id: 1, supplier_invoice_no: 'S-1001', payment_status: 'credit', items: [{ product_id: 1, qty: 10, unit_cost: 4, tax_rate: 15 }] } } },
+  { method: 'post', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Record a purchase (adds stock)', summaryAr: 'تسجيل فاتورة شراء (تضيف للمخزون)', access: perm('purchases.manage'), body: purchaseBody, success: { status: 201, data: 'Purchase' }, errors: [VALIDATION, 'SUPPLIER_NOT_FOUND', 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_STOCKED', 'INVALID_PURCHASE_LINE', 'AMOUNT_TOO_LARGE'], example: { body: { supplier_id: 1, supplier_invoice_no: 'S-1001', payment_status: 'credit', items: [{ product_id: 1, qty: 10, unit_cost: 4, tax_rate: 15 }] } } },
   { method: 'get', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Purchases with lines, newest first', summaryAr: 'المشتريات وبنودها، الأحدث أولاً', access: view('purchases'), paged: true, success: { status: 200, data: 'Purchase', list: true }, example: {} },
   { method: 'get', path: '/api/v1/purchases/:id', tag: 'Purchases', summary: 'One purchase with its lines', summaryAr: 'فاتورة شراء واحدة', access: view('purchases'), success: { status: 200, data: 'Purchase' }, errors: ['PURCHASE_NOT_FOUND'], example: { params: { id: 1 } } },
   { method: 'post', path: '/api/v1/purchases/:id/payments', tag: 'Purchases', summary: 'Pay a supplier', summaryAr: 'دفعة لمورد', access: perm('purchases.manage'), body: paymentBody, success: { status: 200, data: 'Purchase' }, errors: [VALIDATION, 'PURCHASE_NOT_FOUND'], example: { params: { id: 1 }, body: { amount: 20 } } },
@@ -306,7 +310,7 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'delete', path: '/api/v1/held-carts/:id', tag: 'Held carts', summary: 'Take a cart back or drop it', summaryAr: 'استرجاع طلب معلق أو حذفه', access: perm('pos.hold'), success: { status: 204 }, example: { params: { id: 1 } } },
 
   // -------------------------------------------------------- invoices (sales)
-  { method: 'post', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sell (checkout); requires an Idempotency-Key', summaryAr: 'بيع (يتطلب مفتاح منع التكرار)', access: perm('pos.access'), body: checkoutBody, headers: [IDEMPOTENCY_HEADER], success: { status: 201, data: 'Invoice' }, errors: ['IDEMPOTENCY_KEY_REQUIRED', 'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_KEY_REUSED', 'INVALID_DOCUMENT_TYPE', VALIDATION, 'DISCOUNT_NOT_ALLOWED', 'CUSTOMER_NOT_FOUND', 'CUSTOMER_REQUIRED', 'CUSTOMER_VAT_INVALID', 'INVALID_QTY', 'PRODUCT_NOT_FOUND', 'INSUFFICIENT_STOCK', 'INVALID_SPLIT', 'AMOUNT_TOO_LARGE'], example: { headers: { 'Idempotency-Key': '3f1c2a9e-7b4d-4c1e-9a2b-1f0e9d8c7b6a' }, body: { items: [{ product_id: 1, qty: 2 }], payment_method: 'split', cash_amount: 10, invoice_subtype: '0200000', discount_total: 0 } } },
+  { method: 'post', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sell (checkout); requires an Idempotency-Key', summaryAr: 'بيع (يتطلب مفتاح منع التكرار)', access: perm('pos.access'), body: checkoutBody, headers: [IDEMPOTENCY_HEADER], success: { status: 201, data: 'Invoice' }, errors: ['IDEMPOTENCY_KEY_REQUIRED', 'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_KEY_REUSED', 'INVALID_DOCUMENT_TYPE', VALIDATION, 'DISCOUNT_NOT_ALLOWED', 'CUSTOMER_NOT_FOUND', 'CUSTOMER_REQUIRED', 'CUSTOMER_VAT_INVALID', 'INVALID_QTY', 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_SELLABLE', 'INSUFFICIENT_STOCK', 'INVALID_SPLIT', 'AMOUNT_TOO_LARGE'], example: { headers: { 'Idempotency-Key': '3f1c2a9e-7b4d-4c1e-9a2b-1f0e9d8c7b6a' }, body: { items: [{ product_id: 1, qty: 2 }], payment_method: 'split', cash_amount: 10, invoice_subtype: '0200000', discount_total: 0 } } },
   { method: 'get', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sales and credit notes with lines, newest first', summaryAr: 'فواتير البيع والإشعارات الدائنة، الأحدث أولاً', access: view('invoices'), paged: true, success: { status: 200, data: 'Invoice', list: true }, example: {} },
   { method: 'get', path: '/api/v1/invoices/:id', tag: 'Invoices', summary: 'One invoice or credit note with its lines', summaryAr: 'فاتورة واحدة', access: view('invoices'), success: { status: 200, data: 'Invoice' }, errors: ['INVOICE_NOT_FOUND'], example: { params: { id: 1 } } },
   { method: 'post', path: '/api/v1/invoices/:id/credit-note', tag: 'Invoices', summary: 'Reverse a whole sale, once (no restock, D5)', summaryAr: 'إشعار دائن لفاتورة كاملة مرة واحدة (دون إرجاع المخزون)', access: perm('sales.return'), success: { status: 201, data: 'Invoice' }, errors: ['INVOICE_NOT_FOUND', 'NOT_A_SALES_INVOICE', 'ALREADY_RETURNED'], example: { params: { id: 1 } } },

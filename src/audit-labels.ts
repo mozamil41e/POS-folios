@@ -140,6 +140,10 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
     value: choices({ S: { ar: 'خاضع', en: 'standard' }, Z: { ar: 'صفري', en: 'zero-rated' }, E: { ar: 'معفى', en: 'exempt' } }),
   },
   min_stock_alert: { label: { ar: 'حد التنبيه', en: 'Low-stock alert' } },
+  kind: {
+    label: { ar: 'نوع الصنف', en: 'Kind' },
+    value: choices({ stocked: { ar: 'صنف مخزني', en: 'stocked' }, dish: { ar: 'طبق', en: 'dish' }, raw: { ar: 'مادة خام', en: 'raw material' } }),
+  },
   expiry_date: { label: { ar: 'تاريخ الانتهاء', en: 'Expiry date' } },
   imported: { label: { ar: 'عدد الأصناف المستوردة', en: 'Imported' } },
   new_categories: { label: { ar: 'تصنيفات جديدة', en: 'New categories' } },

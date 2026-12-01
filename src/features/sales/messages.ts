@@ -88,7 +88,9 @@ const ar = {
   paymentMethod: 'طريقة الدفع',
   splitCash: 'المبلغ النقدي المدفوع (والباقي شبكة):',
   product: 'الصنف',
-  productOption: (name: string, sku: string, price: string, stock: number) => `${name} (${sku}) — ${price} [متوفر: ${stock}]`,
+  /** `stock` is null for a dish, which holds none. */
+  productOption: (name: string, sku: string, price: string, stock: number | null) =>
+    stock === null ? `${name} (${sku}) — ${price}` : `${name} (${sku}) — ${price} [متوفر: ${stock}]`,
   addItem: 'إضافة صنف',
   colQty: 'الكمية',
   colUnitPrice: 'سعر الوحدة',
@@ -202,7 +204,7 @@ const en: typeof ar = {
   paymentMethod: 'Payment Method',
   splitCash: 'Cash Portion (Remainder Card):',
   product: 'Product',
-  productOption: (name, sku, price, stock) => `${name} (${sku}) — ${price} [Stock: ${stock}]`,
+  productOption: (name, sku, price, stock) => (stock === null ? `${name} (${sku}) — ${price}` : `${name} (${sku}) — ${price} [Stock: ${stock}]`),
   addItem: 'Add Item',
   colQty: 'Qty',
   colUnitPrice: 'Unit Price',

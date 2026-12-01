@@ -1,4 +1,4 @@
-import type { InvoiceSubtype, InvoiceTypeCode, PaymentMethod, StockMovement, VoucherType } from './types';
+import type { InvoiceSubtype, InvoiceTypeCode, PaymentMethod, ProductKind, StockMovement, VoucherType } from './types';
 
 /**
  * Named domain values (R2.2), instead of magic strings in the code. The stored
@@ -28,6 +28,21 @@ export const MOVEMENT_TYPES = {
   ADJUSTMENT: 'adjustment',
   RETURN: 'return',
 } as const satisfies Record<string, StockMovement['type']>;
+
+/** What a product is (owner, 2026-12-01; see ProductKind). */
+export const PRODUCT_KINDS = {
+  STOCKED: 'stocked',
+  DISH: 'dish',
+  RAW: 'raw',
+} as const satisfies Record<string, ProductKind>;
+
+export const PRODUCT_KIND_VALUES: readonly ProductKind[] = Object.values(PRODUCT_KINDS);
+
+/** Sold at the till and on invoices: everything but raw materials. */
+export const isSellable = (product: { kind: ProductKind }): boolean => product.kind !== PRODUCT_KINDS.RAW;
+
+/** Holds a stock balance (bought, counted, sold from stock): everything but dishes. */
+export const holdsStock = (product: { kind: ProductKind }): boolean => product.kind !== PRODUCT_KINDS.DISH;
 
 export const VOUCHER_TYPES = {
   RECEIPT: 'receipt',

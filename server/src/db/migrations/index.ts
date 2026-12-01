@@ -4,6 +4,7 @@ import * as m002 from './002-default-data.ts';
 import * as m003 from './003-audit-trail.ts';
 import * as m004 from './004-seller-snapshot.ts';
 import * as m005 from './005-settings-logo.ts';
+import * as m006 from './006-product-kind.ts';
 
 /**
  * A migration of this project (R3.5): Kysely's up/down, plus `destructive`
@@ -28,4 +29,5 @@ export const MIGRATIONS: Record<string, MizanMigration> = {
   '003-audit-trail': m003,
   '004-seller-snapshot': m004,
   '005-settings-logo': m005,
+  '006-product-kind': m006,
 };

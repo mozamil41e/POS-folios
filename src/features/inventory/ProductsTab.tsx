@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowDownUp, Edit3 } from 'lucide-react';
+import { holdsStock } from '../../../shared/constants';
 import type { Product } from '../../../shared/types';
 import { useLang, useT } from '../../i18n-context';
 import { DataTable, ICON_BUTTON, SearchInput, type Column } from '../../ui';
@@ -7,7 +8,9 @@ import { useInventoryWords } from './messages';
 
 type StockFilter = 'all' | 'low' | 'out';
 
-const isLowStock = (p: Product) => p.stock_qty > 0 && p.stock_qty <= p.min_stock_alert;
+// A dish holds no stock (owner, 2026-12-01): it is never low or out.
+const isLowStock = (p: Product) => holdsStock(p) && p.stock_qty > 0 && p.stock_qty <= p.min_stock_alert;
+const isOutOfStock = (p: Product) => holdsStock(p) && p.stock_qty <= 0;
 
 interface ProductsTabProps {
   products: Product[];
@@ -32,7 +35,7 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
       if (stockFilter === 'low' && !isLowStock(p)) return false;
-      if (stockFilter === 'out' && p.stock_qty > 0) return false;
+      if (stockFilter === 'out' && !isOutOfStock(p)) return false;
       if (!q) return true;
       return [p.name_ar, p.name_en, p.sku].some((text) => text.toLowerCase().includes(q));
     });
@@ -46,6 +49,15 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
       cell: (p) => (
         <>
           <div className="font-semibold text-slate-900 dark:text-white">{isAr ? p.name_ar : p.name_en}</div>
+          {p.kind !== 'stocked' && (
+            <span
+              className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                p.kind === 'dish' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400'
+              }`}
+            >
+              {p.kind === 'dish' ? t.kindBadgeDish : t.kindBadgeRaw}
+            </span>
+          )}
           {p.expiry_date && (
             <div className="text-[11px] text-slate-400 font-mono mt-0.5">
               {t.expiryPrefix} {p.expiry_date}
@@ -59,13 +71,16 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
       ? [{ key: 'cost', header: t.costCol, align: 'end' as const, className: 'font-mono tabular-nums', cell: (p: Product) => (p.cost_price ?? 0).toFixed(2) }]
       : []),
     // The price as entered: it includes VAT (D5).
-    { key: 'price', header: t.priceCol, align: 'end', className: 'font-mono font-semibold tabular-nums', cell: (p) => p.sell_price.toFixed(2) },
-    { key: 'stock', header: t.stockCol, align: 'end', className: 'font-mono font-bold tabular-nums', cell: (p) => p.stock_qty },
+    // A raw material is never sold: no price.
+    { key: 'price', header: t.priceCol, align: 'end', className: 'font-mono font-semibold tabular-nums', cell: (p) => (p.kind === 'raw' ? t.noStock : p.sell_price.toFixed(2)) },
+    { key: 'stock', header: t.stockCol, align: 'end', className: 'font-mono font-bold tabular-nums', cell: (p) => (holdsStock(p) ? p.stock_qty : t.noStock) },
     {
       key: 'status',
       header: t.statusCol,
       cell: (p) =>
-        p.stock_qty <= 0 ? (
+        !holdsStock(p) ? (
+          <span className="font-medium text-slate-500 dark:text-slate-400">{t.madeToOrder}</span>
+        ) : p.stock_qty <= 0 ? (
           <span className="font-medium text-red-600 dark:text-red-400">{common.outOfStock}</span>
         ) : isLowStock(p) ? (
           <span className="font-medium text-amber-600 dark:text-amber-400">{common.lowStock}</span>
@@ -81,7 +96,7 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
             align: 'end' as const,
             cell: (p: Product) => (
               <div className="inline-flex items-center gap-2">
-                {canAdjust && (
+                {canAdjust && holdsStock(p) && (
                   <button
                     type="button"
                     onClick={() => onAdjust(p)}

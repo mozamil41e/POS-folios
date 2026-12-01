@@ -26,6 +26,8 @@ export const INPUT_REASONS = [
   'ALREADY_EXISTS',
   'INVALID_URL',
   'FUTURE_DATE',
+  // A dish holds no stock (owner, 2026-12-01).
+  'NOT_STOCKED',
 ] as const;
 
 export type InputReason = (typeof INPUT_REASONS)[number];

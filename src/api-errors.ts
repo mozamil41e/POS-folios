@@ -39,6 +39,7 @@ const FIELD_LABELS: Record<string, Bilingual> = {
   tax_category: { ar: 'فئة الضريبة', en: 'VAT category' },
   stock_qty: { ar: 'الكمية الافتتاحية', en: 'Opening stock' },
   min_stock_alert: { ar: 'حد التنبيه', en: 'Low-stock alert' },
+  kind: { ar: 'نوع الصنف', en: 'Kind' },
   expiry_date: { ar: 'تاريخ الانتهاء', en: 'Expiry date' },
   vat_number: { ar: 'الرقم الضريبي', en: 'VAT number' },
   cr_number: { ar: 'السجل التجاري', en: 'CR number' },
@@ -105,6 +106,7 @@ const REASONS: Record<string, Bilingual> = {
   DUPLICATE_IN_FILE: { ar: 'مكرر في نفس الملف', en: 'appears twice in the file' },
   ALREADY_EXISTS: { ar: 'موجود مسبقاً في النظام', en: 'already exists in the system' },
   FUTURE_DATE: { ar: 'لا يمكن أن يكون بعد اليوم', en: 'cannot be after today' },
+  NOT_STOCKED: { ar: 'الطبق لا يحمل رصيداً في المخزون', en: 'a dish holds no stock' },
   INVALID_URL: { ar: 'رابط غير صحيح، يبدأ بـ https:// أو http://', en: 'must be a link starting with https:// or http://' },
 };
 
@@ -204,6 +206,14 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
           : `Line ${body.line}: the product does not exist or is inactive`;
       }
       return isAr ? 'الصنف غير موجود أو موقوف' : 'The product does not exist or is inactive';
+    // Product kinds (owner, 2026-12-01)
+    case 'PRODUCT_NOT_SELLABLE':
+      return isAr ? 'هذه مادة خام: تُشترى وتُجرد ولا تُباع' : 'This is a raw material: it is bought and counted, never sold';
+    case 'PRODUCT_NOT_STOCKED': {
+      const text = isAr ? 'هذا طبق لا يحمل رصيداً: لا يُشترى ولا تُسجَّل له حركة مخزون' : 'This is a dish and holds no stock: it is never bought or moved in stock';
+      if (typeof body.line !== 'number') return text;
+      return isAr ? `البند ${body.line}: ${text}` : `Line ${body.line}: ${text}`;
+    }
     case 'PURCHASE_NOT_FOUND':
       return isAr ? 'فاتورة الشراء غير موجودة' : 'Purchase invoice not found';
     case 'CUSTOMER_NOT_FOUND':

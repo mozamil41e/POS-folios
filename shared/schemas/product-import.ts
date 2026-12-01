@@ -1,4 +1,6 @@
+import { PRODUCT_KINDS } from '../constants';
 import { toCsv } from '../csv';
+import type { ProductKind } from '../types';
 
 /**
  * Product import from CSV (R2.4a, owner's request). The template has Arabic
@@ -16,6 +18,7 @@ export interface ImportColumn {
     | 'name_ar'
     | 'name_en'
     | 'category_ar'
+    | 'kind'
     | 'unit_ar'
     | 'cost_price'
     | 'sell_price'
@@ -40,7 +43,31 @@ export const IMPORT_COLUMNS: readonly ImportColumn[] = [
   { key: 'stock_qty', ar: 'الرصيد الافتتاحي', en: 'stock_qty', required: false },
   { key: 'min_stock_alert', ar: 'حد التنبيه', en: 'min_stock_alert', required: false },
   { key: 'expiry_date', ar: 'تاريخ الانتهاء', en: 'expiry_date', required: false },
+  // Last, so a file made from the older template still lines up (owner, 2026-12-01).
+  { key: 'kind', ar: 'النوع', en: 'kind', required: false },
 ];
+
+/**
+ * The kind column (owner, 2026-12-01) takes the Arabic word or the code;
+ * empty means a stocked product, as before the column existed.
+ */
+const KIND_WORDS: Record<string, ProductKind> = {
+  stocked: PRODUCT_KINDS.STOCKED,
+  'مخزني': PRODUCT_KINDS.STOCKED,
+  'صنف مخزني': PRODUCT_KINDS.STOCKED,
+  dish: PRODUCT_KINDS.DISH,
+  'طبق': PRODUCT_KINDS.DISH,
+  raw: PRODUCT_KINDS.RAW,
+  'خام': PRODUCT_KINDS.RAW,
+  'مادة خام': PRODUCT_KINDS.RAW,
+};
+
+/** A kind cell as the product rules take it: the code for a known word, else the text (refused there). */
+export function kindFromCell(cell: string | undefined): string | undefined {
+  const text = (cell ?? '').trim().replace(/\s+/g, ' ');
+  if (!text) return undefined;
+  return KIND_WORDS[text.toLowerCase()] ?? text;
+}
 
 /** The empty template: the header row only. */
 export function importTemplateCsv(): string {

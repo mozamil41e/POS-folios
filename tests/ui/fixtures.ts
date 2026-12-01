@@ -67,6 +67,8 @@ export const PRODUCT: Product = {
   active: 1,
   created_at: '2026-11-01T08:00:00.000Z',
   updated_at: '2026-11-01T08:00:00.000Z',
+  // Stocked, as every product was before kinds (2026-12-01): the screens' tests keep their meaning.
+  kind: 'stocked',
 };
 
 export const CATEGORIES: Category[] = [
