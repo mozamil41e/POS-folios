@@ -44,8 +44,25 @@ export const SQL_MODE = [
   'NO_ENGINE_SUBSTITUTION',
 ].join(',');
 
+/** This machine: a key fetched from it cannot be swapped on the way without access to the machine itself. */
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/**
+ * Whether a connection may ask the server for its RSA public key without TLS
+ * (mysql2 3.26.0 refuses by default: GHSA-cjpv-q5r5-qmp2, GHSA-mjjr-685p-c29p,
+ * GHSA-f527-9548-33jq). MySQL 8 and later need that key for caching_sha2_password
+ * on the first sign-in after the server starts. Allowed only outside production
+ * and only to this machine: the owner's MySQL, the tests and CI. Production
+ * stays strict; Hostinger's MariaDB signs in with mysql_native_password, which
+ * never asks for a key (2026-12-01).
+ */
+export function allowsPublicKeyRetrieval(host: string, nodeEnv: string | undefined): boolean {
+  return nodeEnv !== 'production' && LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
+
 export function poolOptions(database: DatabaseConfig): PoolOptions {
   return {
+    allowPublicKeyRetrieval: allowsPublicKeyRetrieval(database.host, process.env.NODE_ENV),
     host: database.host,
     port: database.port,
     user: database.user,

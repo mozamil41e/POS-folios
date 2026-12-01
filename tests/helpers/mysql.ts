@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Kysely } from 'kysely';
 import { createConnection } from 'mysql2/promise';
 import { loadConfig, type DatabaseConfig } from '../../server/src/config/env.ts';
-import { createMysqlKysely } from '../../server/src/db/mysql.ts';
+import { allowsPublicKeyRetrieval, createMysqlKysely } from '../../server/src/db/mysql.ts';
 
 /**
  * Temporary MySQL / MariaDB databases for tests (R3.1).
@@ -49,6 +49,8 @@ export interface TestDatabase<DB> {
 async function runOnServer(server: DatabaseConfig, statement: string): Promise<void> {
   // No default database: the test database may not exist yet.
   const connection = await createConnection({
+    // The same rule as the app's pool (mysql2 3.26.0): the key only from this machine, never in production.
+    allowPublicKeyRetrieval: allowsPublicKeyRetrieval(server.host, process.env.NODE_ENV),
     host: server.host,
     port: server.port,
     user: server.user,
