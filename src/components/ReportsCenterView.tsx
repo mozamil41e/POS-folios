@@ -1341,12 +1341,10 @@ export function ReportsCenterView({
           }),
         };
       }
-
     }
   }, [
     activeReport,
     badRange,
-    customers,
     expiryDaysFilter,
     fromDate,
     invoices,
@@ -1358,9 +1356,7 @@ export function ReportsCenterView({
     purchases,
     selectedProductId,
     serverData,
-    serverPath,
     serverPending,
-    suppliers,
     toDate,
     vouchers,
   ]);
