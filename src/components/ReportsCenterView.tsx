@@ -142,8 +142,10 @@ export function ReportsCenterView({
   });
 
   const [activeReport, setActiveReport] = useState<ReportId | null>(null);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  // The reports open on this month, Riyadh days (owner, 2026-12-05): "all
+  // periods" reads every document since R6.1b, seconds once there are years of them.
+  const [fromDate, setFromDate] = useState(() => `${riyadhToday().slice(0, 7)}-01`);
+  const [toDate, setToDate] = useState(() => riyadhToday());
   const [search, setSearch] = useState('');
   const [selectedProductId, setSelectedProductId] = useState<string>('all');
   const [expiryDaysFilter, setExpiryDaysFilter] = useState<number>(90);

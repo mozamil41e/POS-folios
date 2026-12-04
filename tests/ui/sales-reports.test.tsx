@@ -89,14 +89,18 @@ const row = (text: string) => screen.getByText(text).closest('tr')?.textContent 
 const notice = () => screen.queryByRole('status')?.textContent ?? '';
 
 describe('the sales reports come from the server', () => {
-  it('asks for every document by default, then for the period chosen', async () => {
+  it('asks for this month by default (owner, 2026-12-05), then for the period chosen', async () => {
     const load = fakeReports(REPORTS);
     renderReports(load);
     openReport('تقرير المبيعات اليومي');
     await screen.findByText('2402.35');
-    expect(load.asked).toHaveBeenCalledWith('daily-sales', {});
-    fireEvent.click(screen.getByRole('button', { name: 'اليوم' }));
     const today = riyadhToday();
+    expect(load.asked).toHaveBeenCalledWith('daily-sales', { from: `${today.slice(0, 7)}-01`, to: today });
+    const [from, to] = document.querySelectorAll<HTMLInputElement>('input[type=date]');
+    expect([from.value, to.value]).toEqual([`${today.slice(0, 7)}-01`, today]);
+    fireEvent.click(screen.getByRole('button', { name: 'الكل' }));
+    await waitFor(() => expect(load.asked).toHaveBeenLastCalledWith('daily-sales', {}));
+    fireEvent.click(screen.getByRole('button', { name: 'اليوم' }));
     await waitFor(() => expect(load.asked).toHaveBeenLastCalledWith('daily-sales', { from: today, to: today }));
   });
 
