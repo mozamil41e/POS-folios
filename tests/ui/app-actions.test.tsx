@@ -276,6 +276,24 @@ describe('the audit log and the session', () => {
     expect(screen.getByRole('alert').textContent).not.toBe('');
   });
 
+  // 2026-12-05: the sales ledger searched and paged by the server.
+  it('reads a page of the ledger with its filters', async () => {
+    routes['GET /api/v1/invoices'] = () => ({ status: 200, body: { data: [{ ...SOLD, returned_by: null }], meta: { page: 2, pageSize: 10, total: 11 } } });
+    await open('sales');
+    const page = await save('sales', 'onLoadInvoices', { page: 2, pageSize: 10, q: 'شركة', from: '2026-11-01', to: '2026-11-30', type: '388', payment: 'cash' });
+    expect(page).toEqual({ rows: [{ ...SOLD, returned_by: null }], total: 11 });
+    expect(new URLSearchParams(lastSent().query).toString()).toBe(
+      new URLSearchParams({ page: '2', pageSize: '10', q: 'شركة', from: '2026-11-01', to: '2026-11-30', type: '388', payment: 'cash' }).toString()
+    );
+  });
+
+  it('says when the ledger cannot be read', async () => {
+    routes['GET /api/v1/invoices'] = () => ({ status: 500, body: { error: 'boom' } });
+    await open('sales');
+    expect(await save('sales', 'onLoadInvoices', { page: 1, pageSize: 10 })).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
   it('ends the session on a 401 without a message', async () => {
     routes['POST /api/products'] = () => ({ status: 401, body: { error: 'Authentication required.' } });
     await open('inventory');

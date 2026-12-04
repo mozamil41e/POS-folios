@@ -1,11 +1,13 @@
 import type { Customer, Invoice, PaymentMethod } from '../../../shared/types';
-import { riyadhDayOf, riyadhToday } from '../../../shared/dates';
+import { riyadhDayOf } from '../../../shared/dates';
+import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
 import { roundMoney } from '../../../shared/money';
 
 /**
  * The sales screen's figures (R4.6d, moved from SalesView unchanged). They
  * are computed in the browser from the invoices the screen holds; the server
- * reports (R6) will take over. A credit note (381) counts against sales.
+ * reports (R6) will take over. A credit note (381) counts against sales. The
+ * ledger itself is searched by the server (owner, 2026-12-05): ledgerFilter.
  */
 
 export type PeriodFilter = 'all' | 'today' | '7d' | 'month';
@@ -19,15 +21,6 @@ export interface LedgerFilters {
 }
 
 const signOf = (inv: Invoice) => (inv.invoice_type_code === '381' ? -1 : 1);
-
-/** Original invoice number → the credit note that returned it. */
-export function returnedBy(invoices: Invoice[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const inv of invoices) {
-    if (inv.invoice_type_code === '381' && inv.related_invoice_number) map.set(inv.related_invoice_number, inv.invoice_number);
-  }
-  return map;
-}
 
 export function salesMetrics(invoices: Invoice[], costOf: (productId: number) => number) {
   let grossSales = 0;
@@ -74,21 +67,30 @@ export function salesMetrics(invoices: Invoice[], costOf: (productId: number) =>
 
 export type SalesMetrics = ReturnType<typeof salesMetrics>;
 
-/** The ledger's rows: kind, payment, period (Riyadh days) and the search text. */
-export function filterInvoices(invoices: Invoice[], filters: LedgerFilters, now = new Date()): Invoice[] {
-  const q = filters.search.trim().toLowerCase();
-  const today = riyadhToday();
-  const month = today.slice(0, 7);
-  const sevenDaysAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;
-  return invoices.filter((inv) => {
-    if (filters.type !== 'all' && inv.invoice_type_code !== filters.type) return false;
-    if (filters.payment !== 'all' && inv.payment_method !== filters.payment) return false;
-    if (filters.period === 'today' && riyadhDayOf(inv.created_at) !== today) return false;
-    if (filters.period === 'month' && !riyadhDayOf(inv.created_at).startsWith(month)) return false;
-    if (filters.period === '7d' && new Date(inv.created_at).getTime() < sevenDaysAgo) return false;
-    if (!q) return true;
-    return [inv.invoice_number, inv.customer_name, inv.customer_vat, inv.uuid].some((text) => text.toLowerCase().includes(q));
-  });
+const DAY_MS = 86_400_000;
+const addDays = (isoDate: string, days: number) => new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * The ledger's choices as the server's filters (owner, 2026-12-05): the
+ * period as Riyadh business days ending today (the last 7 days are today and
+ * the 6 before it), the search as typed, trimmed.
+ */
+export function ledgerFilter(filters: LedgerFilters, search: string, today: string): InvoiceFilter {
+  const period =
+    filters.period === 'today'
+      ? { from: today, to: today }
+      : filters.period === '7d'
+        ? { from: addDays(today, -6), to: today }
+        : filters.period === 'month'
+          ? { from: `${today.slice(0, 8)}01`, to: today }
+          : {};
+  const q = search.trim();
+  return {
+    ...(q ? { q } : {}),
+    ...period,
+    ...(filters.type !== 'all' ? { type: filters.type } : {}),
+    ...(filters.payment !== 'all' ? { payment: filters.payment } : {}),
+  };
 }
 
 export interface DailyRow {

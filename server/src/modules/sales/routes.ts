@@ -2,9 +2,11 @@ import { Router, type Response } from 'express';
 import type { Logger } from '../../logger.ts';
 import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { idempotencyKeyFrom } from '../../shared/idempotency.ts';
+import { parseInvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
 import { AppError, NotFoundError } from '../../shared/errors.ts';
 import { pageFrom, sendAll, sendData, sendList, sendScoped } from '../../shared/respond.ts';
+import { valueOrThrow } from '../../shared/validation.ts';
 import { lists as inventoryLists } from '../inventory/service.ts';
 import { getSettings } from '../settings/service.ts';
 import * as service from './service.ts';
@@ -72,9 +74,12 @@ export function createSalesRouter({ logger }: SalesRouterContext): Router {
   });
 
   // ------------------------------------------------ API v1 reads (R2.5b)
+  // Filters (owner, 2026-12-05): q, from, to, type, payment (shared/schemas/invoice-list.ts).
   router.get('/api/v1/invoices', auth, requireCanView('invoices'), async (req, res) => {
     const page = pageFrom(req);
-    sendList(res, await service.reads.page(page), pageMeta(page, await service.reads.count()));
+    const filter = valueOrThrow(parseInvoiceFilter(req.query as Record<string, unknown>));
+    const { rows, total } = await service.reads.page(page, filter);
+    sendList(res, rows, pageMeta(page, total));
   });
 
   router.get('/api/v1/invoices/:id', auth, requireCanView('invoices'), async (req, res) => {

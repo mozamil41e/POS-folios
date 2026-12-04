@@ -4901,7 +4901,7 @@
         "tags": [
           "Invoices"
         ],
-        "summary": "Sales and credit notes with lines, newest first",
+        "summary": "Sales and credit notes with lines, newest first, each sale with the credit note that returned it (returned_by); filters: q (a part of the number, the customer name or VAT number, or the public id), from, to (Riyadh business dates), type (388, 381), payment (cash, card, split)",
         "description": "Read rule \"invoices\" (DATA_VISIBILITY in shared/permissions.ts).",
         "operationId": "getApiV1Invoices",
         "parameters": [
@@ -4943,7 +4943,7 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "description": "Invoice (see shared/types.ts)"
+                        "description": "LedgerInvoice (see shared/types.ts)"
                       }
                     },
                     "meta": {
@@ -4966,6 +4966,16 @@
           },
           "403": {
             "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
             "content": {
               "application/json": {
                 "schema": {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, Eye, Printer, RotateCcw } from 'lucide-react';
-import type { Invoice } from '../../../shared/types';
+import type { LedgerInvoice } from '../../../shared/types';
 import { formatDateTime, formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
 import { buildPublicInvoiceUrl } from '../../components/InvoiceReceiptModal';
@@ -10,34 +10,40 @@ import { useSalesWords } from './messages';
 import { isPaymentMethod } from './types';
 
 interface LedgerTabProps {
-  rows: Invoice[];
+  /** One page of the documents the filters keep, from the server (owner, 2026-12-05). */
+  rows: LedgerInvoice[];
+  /** Which page, and how many documents the filters keep in all. */
+  page: number;
+  total: number;
+  onPage: (page: number) => void;
+  /** The first page is on its way, or the last answer failed. */
+  loading: boolean;
+  failed: boolean;
   filters: LedgerFilters;
   onFilters: (filters: LedgerFilters) => void;
-  /** Original invoice number → the credit note that returned it. */
-  returned: Map<string, string>;
   pageSize: number;
   publicBaseUrl: string | undefined;
   canReturn: boolean;
   /** A credit note is being issued: the return buttons wait. */
   busyReturning: boolean;
-  onDetails: (invoice: Invoice) => void;
-  onPrint: (invoice: Invoice) => void;
-  onReturn: (invoice: Invoice) => void;
+  onDetails: (invoice: LedgerInvoice) => void;
+  onPrint: (invoice: LedgerInvoice) => void;
+  onReturn: (invoice: LedgerInvoice) => void;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
 const ROW_BUTTON = `${ICON_BUTTON} border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800`;
 
-/** Every sale and credit note: search, period, kind and payment filters, and the row actions. */
+/** Every sale and credit note, searched by the server: search, period, kind and payment filters, pages, and the row actions. */
 export function LedgerTab(props: LedgerTabProps) {
-  const { rows, filters, onFilters, returned, pageSize, publicBaseUrl, canReturn, busyReturning, onDetails, onPrint, onReturn, onNotify } = props;
+  const { rows, page, total, onPage, loading, failed, filters, onFilters, pageSize, publicBaseUrl, canReturn, busyReturning, onDetails, onPrint, onReturn, onNotify } = props;
   const t = useSalesWords();
   const common = useT();
   const lang = useLang();
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const payLabel = { cash: common.cash, card: common.card, split: common.split };
 
-  const copyLink = async (inv: Invoice) => {
+  const copyLink = async (inv: LedgerInvoice) => {
     const url = buildPublicInvoiceUrl(inv.uuid, publicBaseUrl);
     try {
       // navigator.clipboard is missing outside HTTPS and can be refused by the browser.
@@ -51,12 +57,12 @@ export function LedgerTab(props: LedgerTabProps) {
     setTimeout(() => setCopiedId(null), 1600);
   };
 
-  const columns: Column<Invoice>[] = [
+  const columns: Column<LedgerInvoice>[] = [
     {
       key: 'number',
       header: t.colInvoice,
       cell: (inv) => {
-        const returnedAs = returned.get(inv.invoice_number);
+        const returnedAs = inv.returned_by;
         return (
           <>
             <div className="font-mono font-bold text-slate-900 dark:text-white">{inv.invoice_number}</div>
@@ -138,7 +144,7 @@ export function LedgerTab(props: LedgerTabProps) {
           <button type="button" onClick={() => void copyLink(inv)} title={t.copyLink} aria-label={t.copyLink} className={ROW_BUTTON}>
             {copiedId === inv.id ? <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
           </button>
-          {canReturn && inv.invoice_type_code === '388' && !returned.get(inv.invoice_number) && (
+          {canReturn && inv.invoice_type_code === '388' && !inv.returned_by && (
             <button
               type="button"
               disabled={busyReturning}
@@ -211,9 +217,9 @@ export function LedgerTab(props: LedgerTabProps) {
       columns={columns}
       rows={rows}
       rowKey={(inv) => inv.id}
-      emptyText={t.noInvoices}
+      emptyText={loading ? t.loadingInvoices : failed ? t.invoicesFailed : t.noInvoices}
       pageSize={pageSize}
-      resetKey={`${filters.search}|${filters.period}|${filters.type}|${filters.payment}`}
+      paging={{ page, total, onPage }}
       caption={t.ledgerTab}
       toolbar={toolbar}
     />

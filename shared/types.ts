@@ -149,6 +149,13 @@ export interface Invoice {
   items?: InvoiceItem[];
 }
 
+/**
+ * A row of the invoice list (GET /api/v1/invoices, owner 2026-12-05): the
+ * credit note that returned a sale, so the screen knows it without holding
+ * that credit note; null for a sale not returned and for a credit note.
+ */
+export type LedgerInvoice = Invoice & { returned_by: string | null };
+
 /** The seller fields of an invoice (R3.4): a copy of the settings when it was issued. */
 export type InvoiceSeller = Pick<
   Invoice,

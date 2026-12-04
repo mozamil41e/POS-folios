@@ -36,13 +36,23 @@ const LISTS: Array<{ path: string; key: VisibleDataKey; bootstrap: string; paged
   { path: '/api/v1/held-carts', key: 'heldCarts', bootstrap: 'heldCarts', paged: false },
 ];
 
+type BootInvoice = { invoice_number: string; invoice_type_code: string; related_invoice_number: string | null };
+
+/** The bootstrap's invoices as the v1 list gives them: each sale with the credit note that returned it, or null. */
+function withReturns(invoices: BootInvoice[]) {
+  const returned = new Map(invoices.filter((i) => i.invoice_type_code === '381').map((i) => [i.related_invoice_number, i.invoice_number]));
+  return invoices.map((i) => ({ ...i, returned_by: i.invoice_type_code === '388' ? (returned.get(i.invoice_number) ?? null) : null }));
+}
+
 describe('lists', () => {
   it('give the same rows and order as the bootstrap for the first page, with the total', async () => {
     const boot = await getBootstrap(t.app, adminToken);
     for (const list of LISTS) {
       const res = await get(`${list.path}?pageSize=200`);
       expect(res.status).toBe(200);
-      const expected = (boot[list.bootstrap] as unknown[]).slice(0, 200);
+      const rows = (boot[list.bootstrap] as unknown[]).slice(0, 200);
+      // The invoice list also tells each sale the credit note that returned it (2026-12-05).
+      const expected = list.path === '/api/v1/invoices' ? withReturns(rows as BootInvoice[]) : rows;
       expect({ path: list.path, data: res.body.data }).toEqual({ path: list.path, data: expected });
       expect(res.body.meta).toMatchObject({ page: 1 });
     }

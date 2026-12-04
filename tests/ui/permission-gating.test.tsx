@@ -6,7 +6,7 @@ import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.ts
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { AuthUser } from '../../shared/types.ts';
-import { admin, callback, cashier, INVOICE, makeUser, PRODUCT, resolves, SETTINGS } from './fixtures.ts';
+import { admin, callback, cashier, fakeLedger, INVOICE, makeUser, PRODUCT, resolves, SETTINGS, withQueries } from './fixtures.ts';
 
 // The server already refuses these actions (requirePermission); these tests
 // cover the reported bug: a cashier was still shown the buttons.
@@ -30,8 +30,10 @@ function renderInventory(user: AuthUser, save = true) {
   return handlers;
 }
 
-function renderSales(user: AuthUser) {
+/** The sales screen, once its ledger (from the server since 2026-12-05) shows the invoice. */
+async function renderSales(user: AuthUser) {
   const handlers = {
+    onLoadInvoices: fakeLedger([INVOICE]),
     onCreateSale: resolves(true),
     onCreditNote: resolves(true),
     onCreateCustomer: resolves(1),
@@ -40,17 +42,20 @@ function renderSales(user: AuthUser) {
     onNotify: callback(),
   };
   render(
-    <SalesView
-      lang="en"
-      currentUser={user}
-      settings={SETTINGS}
-      products={[PRODUCT]}
-      customers={[]}
-      invoices={[INVOICE]}
-      canViewCost={false}
-      {...handlers}
-    />
+    withQueries()(
+      <SalesView
+        lang="en"
+        currentUser={user}
+        settings={SETTINGS}
+        products={[PRODUCT]}
+        customers={[]}
+        invoices={[INVOICE]}
+        canViewCost={false}
+        {...handlers}
+      />
+    )
   );
+  await screen.findByText(INVOICE.invoice_number);
   return handlers;
 }
 
@@ -96,20 +101,20 @@ describe('inventory buttons (R1.6)', () => {
 });
 
 describe('sales buttons (R1.6)', () => {
-  it('shows a cashier no credit-note (return) button, but keeps new sale and customers', () => {
-    renderSales(cashier());
+  it('shows a cashier no credit-note (return) button, but keeps new sale and customers', async () => {
+    await renderSales(cashier());
     expect(button('Credit Note (381)')).toBeNull();
     expect(button('+ New Sale Invoice')).not.toBeNull(); // pos.access
     expect(button('+ Add Customer')).not.toBeNull(); // customers.manage
   });
 
-  it('shows the credit-note button to a user with sales.return', () => {
-    renderSales(admin());
+  it('shows the credit-note button to a user with sales.return', async () => {
+    await renderSales(admin());
     expect(button('Credit Note (381)')).not.toBeNull();
   });
 
-  it('hides new sale and customer buttons from a read-only sales user', () => {
-    renderSales(makeUser(['sales.view']));
+  it('hides new sale and customer buttons from a read-only sales user', async () => {
+    await renderSales(makeUser(['sales.view']));
     expect(button('+ New Sale Invoice')).toBeNull();
     expect(button('+ Add Customer')).toBeNull();
     expect(button('Credit Note (381)')).toBeNull();
@@ -117,7 +122,7 @@ describe('sales buttons (R1.6)', () => {
 
   it('asks for confirmation before issuing a credit note', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const { onCreditNote } = renderSales(admin());
+    const { onCreditNote } = await renderSales(admin());
 
     fireEvent.click(button('Credit Note (381)')!);
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining(INVOICE.invoice_number));

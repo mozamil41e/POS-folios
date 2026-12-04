@@ -1,4 +1,5 @@
-import type { InvoiceSubtype, PaymentMethod } from '../../../shared/types';
+import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
+import type { InvoiceSubtype, LedgerInvoice, PaymentMethod } from '../../../shared/types';
 
 /** What the manual sale sends (App's onCreateSale; the same fields as before R4.6d). */
 export interface SalePayload {
@@ -39,6 +40,18 @@ export interface DraftSaleLine {
 export interface PendingSale {
   signature: string;
   key: string;
+}
+
+/** A page of the ledger asked of the server (GET /api/v1/invoices, owner 2026-12-05). */
+export interface LedgerQuery extends InvoiceFilter {
+  page: number;
+  pageSize: number;
+}
+
+/** The documents of that page and how many the filters keep in all. */
+export interface LedgerPage {
+  rows: LedgerInvoice[];
+  total: number;
 }
 
 export const isPaymentMethod = (value: string): value is PaymentMethod => value === 'cash' || value === 'card' || value === 'split';

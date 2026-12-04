@@ -6,7 +6,7 @@ import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { Product } from '../../shared/types.ts';
-import { CATEGORIES, CUSTOMER, PRODUCT, SETTINGS, admin, callback, cashier, resolves } from './fixtures.ts';
+import { CATEGORIES, CUSTOMER, PRODUCT, SETTINGS, admin, callback, cashier, fakeLedger, resolves, withQueries } from './fixtures.ts';
 
 // Product kinds (owner, 2026-12-01): a dish is sold without stock, a raw
 // material is bought and counted but never shown for sale.
@@ -139,7 +139,7 @@ describe('purchases and back-office sales', () => {
   });
 
   it('sells dishes and stocked items by hand, never a raw material', () => {
-    render(<SalesView lang="ar" currentUser={admin()} settings={SETTINGS} products={PRODUCTS} customers={[CUSTOMER]} invoices={[]} canViewCost onCreateSale={resolves(true)} onCreditNote={resolves(true)} onCreateCustomer={resolves(0)} onUpdateCustomer={resolves(true)} onOpenReceipt={callback()} onNotify={callback()} />);
+    render(withQueries()(<SalesView lang="ar" currentUser={admin()} settings={SETTINGS} products={PRODUCTS} customers={[CUSTOMER]} invoices={[]} canViewCost onLoadInvoices={fakeLedger([])} onCreateSale={resolves(true)} onCreditNote={resolves(true)} onCreateCustomer={resolves(0)} onUpdateCustomer={resolves(true)} onOpenReceipt={callback()} onNotify={callback()} />));
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة مبيعات' }));
     const options = [...within(screen.getByRole('dialog')).getByRole('combobox', { name: 'الصنف' }).querySelectorAll('option')];
     const dish = options.find((o) => o.textContent?.includes('شاورما'))!;

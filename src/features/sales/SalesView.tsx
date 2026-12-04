@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { BarChart3, Download, FilePlus2, ReceiptText, UserPlus, Users } from 'lucide-react';
-import type { AuthUser, Customer, Invoice, Language, OrganizationSettings, Product } from '../../../shared/types';
+import type { AuthUser, Customer, Invoice, Language, LedgerInvoice, OrganizationSettings, Product } from '../../../shared/types';
 import { isSellable } from '../../../shared/constants';
 import { riyadhToday } from '../../../shared/dates';
 import { hasPermission } from '../../../shared/permissions';
@@ -10,12 +10,13 @@ import { KpiCard, KpiStrip, PRIMARY_BUTTON, SECONDARY_BUTTON, Tabs, useConfirm }
 import { AnalyticsTab } from './AnalyticsTab';
 import { CustomerFormModal } from './CustomerFormModal';
 import { CustomersTab } from './CustomersTab';
-import { filterInvoices, ledgerCsv, returnedBy, salesAnalytics, salesMetrics, type LedgerFilters } from './figures';
+import { ledgerCsv, salesAnalytics, salesMetrics, type LedgerFilters } from './figures';
 import { InvoiceDetailsModal } from './InvoiceDetailsModal';
 import { LedgerTab } from './LedgerTab';
 import { salesMessages } from './messages';
 import { SaleFormModal } from './SaleFormModal';
-import type { CustomerPayload, PendingSale, SalePayload } from './types';
+import type { CustomerPayload, LedgerPage, LedgerQuery, PendingSale, SalePayload } from './types';
+import { useLedger } from './useLedger';
 
 export interface SalesViewProps {
   lang: Language;
@@ -25,6 +26,8 @@ export interface SalesViewProps {
   products: Product[];
   customers: Customer[];
   invoices: Invoice[];
+  /** A page of the ledger from the server (GET /api/v1/invoices); null after a failure, already reported. */
+  onLoadInvoices: (query: LedgerQuery) => Promise<LedgerPage | null>;
   onCreateSale: (payload: SalePayload) => Promise<boolean>;
   onCreditNote: (invoiceId: number) => Promise<boolean>;
   onCreateCustomer: (payload: CustomerPayload) => Promise<number>;
@@ -42,11 +45,28 @@ const NO_FILTERS: LedgerFilters = { search: '', period: 'all', type: 'all', paym
 /**
  * Sales (R4.6d, split from src/components): the ledger, the analytics, the
  * customers, the back-office sale and the credit note. The screen gives its
- * parts the language it is shown in; their words are salesMessages.
+ * parts the language it is shown in; their words are salesMessages. The
+ * ledger is searched and paged by the server, so it finds any document
+ * (owner, 2026-12-05); the figures, the analytics and the customers still
+ * come from the latest invoices the workspace holds.
  */
 export function SalesView(props: SalesViewProps) {
-  const { lang, currentUser, settings, products, customers, invoices, onCreateSale, onCreditNote, onCreateCustomer, onUpdateCustomer, onOpenReceipt, onNotify, canViewCost } =
-    props;
+  const {
+    lang,
+    currentUser,
+    settings,
+    products,
+    customers,
+    invoices,
+    onLoadInvoices,
+    onCreateSale,
+    onCreditNote,
+    onCreateCustomer,
+    onUpdateCustomer,
+    onOpenReceipt,
+    onNotify,
+    canViewCost,
+  } = props;
   const t = salesMessages[lang];
   const common = translations[lang];
   const confirm = useConfirm();
@@ -58,7 +78,8 @@ export function SalesView(props: SalesViewProps) {
 
   const [section, setSection] = useState<Section>('ledger');
   const [filters, setFilters] = useState<LedgerFilters>(NO_FILTERS);
-  const [details, setDetails] = useState<Invoice | null>(null);
+  const [page, setPage] = useState(1);
+  const [details, setDetails] = useState<LedgerInvoice | null>(null);
   const [saleOpen, setSaleOpen] = useState(false);
   const [saleCustomerId, setSaleCustomerId] = useState<number | ''>('');
   /** The customer form: null closed, { customer: null } a new one. */
@@ -72,14 +93,19 @@ export function SalesView(props: SalesViewProps) {
     const costs = new Map(products.map((p) => [p.id, p.cost_price ?? 0]));
     return (productId: number) => costs.get(productId) ?? 0;
   }, [products]);
-  const returned = useMemo(() => returnedBy(invoices), [invoices]);
   const metrics = useMemo(() => salesMetrics(invoices, costOf), [invoices, costOf]);
   const analytics = useMemo(() => salesAnalytics(invoices, costOf), [invoices, costOf]);
-  const ledgerRows = useMemo(() => filterInvoices(invoices, filters), [invoices, filters]);
   const pageSize = settings.table_page_size || 10;
+  // A sale or a credit note made here or at the till changes the latest invoice: the page is asked again.
+  const ledger = useLedger({ filters, page, pageSize, version: invoices[0]?.id ?? 0, onLoad: onLoadInvoices });
+  const changeFilters = (next: LedgerFilters) => {
+    setFilters(next);
+    setPage(1);
+  };
 
+  // The page on screen (owner, 2026-12-05: the whole export comes with R6.4).
   const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)], { type: 'text/csv;charset=utf-8;' }));
+    const url = URL.createObjectURL(new Blob([ledgerCsv(ledger.rows)], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `mizan-sales-${riyadhToday()}.csv`;
@@ -158,10 +184,14 @@ export function SalesView(props: SalesViewProps) {
 
         {section === 'ledger' ? (
           <LedgerTab
-            rows={ledgerRows}
+            rows={ledger.rows}
+            page={page}
+            total={ledger.total}
+            onPage={setPage}
+            loading={ledger.loading}
+            failed={ledger.failed}
             filters={filters}
-            onFilters={setFilters}
-            returned={returned}
+            onFilters={changeFilters}
             pageSize={pageSize}
             publicBaseUrl={settings.public_base_url}
             canReturn={canReturn}
@@ -197,7 +227,7 @@ export function SalesView(props: SalesViewProps) {
           <InvoiceDetailsModal
             key={details.id}
             invoice={details}
-            canReturn={canReturn && details.invoice_type_code === '388' && !returned.get(details.invoice_number)}
+            canReturn={canReturn && details.invoice_type_code === '388' && !details.returned_by}
             busyReturning={returningId !== null}
             onReturn={(inv) => void issueReturn(inv)}
             onPrint={(inv) => {

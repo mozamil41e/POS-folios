@@ -1,7 +1,10 @@
+import type { SelectQueryBuilder } from 'kysely';
 import { WORKSPACE_LIST_LIMIT } from '../../../../shared/constants.ts';
+import type { InvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
 import { INVOICE_SUBTYPES, SALE_PAYMENT_METHODS, type HeldCartInput } from '../../../../shared/schemas/sales.ts';
 import type { HeldCart, Invoice, InvoiceItem, InvoiceTypeCode } from '../../../../shared/types.ts';
 import type { Executor } from '../../db/kysely.ts';
+import type { Database } from '../../db/schema.ts';
 
 /**
  * Sales data access (R2.4b): invoices and credit notes (one table, told apart
@@ -102,24 +105,80 @@ const readInvoices = (q: Executor) =>
 export type NewInvoiceItem = Omit<InvoiceItem, 'id'> & { invoice_id: number; unit_cost: number };
 export type CostedInvoiceItem = InvoiceItem & { unit_cost: number };
 
+/**
+ * A whole document number, as the receipt prints it (INV-2026-00042): found
+ * on its unique index at once, whatever the size of the table (owner's case:
+ * a customer brings a receipt back). Numbers have five digits at least, so a
+ * whole number is never a part of another one and this finds what a part
+ * search would.
+ */
+const WHOLE_NUMBER = /^(INV|CN)-\d{4}-\d{5,}$/i;
+
+/** LIKE's own characters taken literally (the backslash is MySQL's and MariaDB's escape). */
+const likeText = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * The invoices a list filter keeps (owner, 2026-12-05). The search is a part
+ * of the number, the customer's name or VAT number, or the public link's id,
+ * whatever the case typed. The codes are stored case-sensitive (utf8mb4_bin)
+ * and always the same way, numbers in capitals (INV-, CN-) and ids from
+ * randomUUID() in small letters, so the search is put in their case rather
+ * than LOWER() run on every row (a quarter faster over a million). A part
+ * matches anywhere, so the search reads the table; the dates narrow it on
+ * their index.
+ */
+function matching<O>(invoices: SelectQueryBuilder<Database, 'invoices', O>, filter: InvoiceFilter): SelectQueryBuilder<Database, 'invoices', O> {
+  let qb = invoices;
+  if (filter.from) qb = qb.where('business_date', '>=', filter.from);
+  if (filter.to) qb = qb.where('business_date', '<=', filter.to);
+  if (filter.type) qb = qb.where('invoice_type_code', '=', filter.type);
+  if (filter.payment) qb = qb.where('payment_method', '=', filter.payment);
+  if (filter.q && WHOLE_NUMBER.test(filter.q)) {
+    qb = qb.where('invoice_number', '=', filter.q.toUpperCase());
+  } else if (filter.q) {
+    const pattern = (text: string) => `%${likeText(text)}%`;
+    const typed = pattern(filter.q);
+    qb = qb.where((eb) =>
+      eb.or([
+        eb('invoice_number', 'like', pattern(filter.q?.toUpperCase() ?? '')),
+        eb('customer_name', 'like', typed),
+        eb('customer_vat', 'like', typed),
+        eb('uuid', 'like', pattern(filter.q?.toLowerCase() ?? '')),
+      ])
+    );
+  }
+  return qb;
+}
+
 /** `{ forUpdate: true }` inside a transaction when the row decides a write (R3.3). */
 export interface ReadOptions {
   forUpdate?: boolean;
 }
 
 export const invoices = {
-  /** The latest invoices and credit notes with their lines, newest first (the limit goes with server-side reports in R6). */
-  async list(q: Executor, limit = WORKSPACE_LIST_LIMIT, offset = 0): Promise<Invoice[]> {
+  /**
+   * Invoices and credit notes with their lines, newest first: the latest for
+   * the workspace, or a page of those a filter keeps (GET /api/v1/invoices).
+   */
+  async list(q: Executor, limit = WORKSPACE_LIST_LIMIT, offset = 0, filter: InvoiceFilter = {}): Promise<Invoice[]> {
     // The page first, read backwards along the primary key; the cashier's name
     // is joined to its rows only. Joined first, MySQL 8+ hash-joins every
     // invoice before keeping the page: 3.9 s per sale with a million invoices,
     // 2 ms this way (measured 2026-12-01). A derived table with LIMIT is
     // never merged, on MySQL or MariaDB.
+    //
+    // With dates, the page goes by business day, then id: the same order (the
+    // numbers follow the days), but read along the business_date index. By id
+    // alone the database walks back from the latest invoice to the period
+    // asked: 2.9 s for a month two years back over a million invoices, 1 ms
+    // this way. Without dates, by id: the search then reads the table, and
+    // through the date index it took twice as long (measured 2026-12-05).
+    const byDay = filter.from !== undefined || filter.to !== undefined;
     const rows = await q
       .selectFrom((db) =>
-        db
-          .selectFrom('invoices')
-          .select([...INVOICE_COLUMNS, 'created_by'])
+        matching(db.selectFrom('invoices'), filter)
+          .select([...INVOICE_COLUMNS, 'created_by', 'business_date'])
+          .$if(byDay, (qb) => qb.orderBy('business_date', 'desc'))
           .orderBy('id', 'desc')
           .limit(limit)
           .offset(offset)
@@ -127,6 +186,7 @@ export const invoices = {
       )
       .leftJoin('users as u', 'u.id', 'i.created_by')
       .select([...READ_COLUMNS, 'u.full_name as cashier_name'])
+      .$if(byDay, (qb) => qb.orderBy('i.business_date', 'desc'))
       .orderBy('i.id', 'desc')
       .execute();
     if (rows.length === 0) return [];
@@ -149,9 +209,23 @@ export const invoices = {
     return rows.map((r) => ({ ...typed(r), items: byInvoice.get(r.id) ?? [] }));
   },
 
-  async count(q: Executor): Promise<number> {
-    const row = await q.selectFrom('invoices').select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst();
+  async count(q: Executor, filter: InvoiceFilter = {}): Promise<number> {
+    const row = await matching(q.selectFrom('invoices'), filter)
+      .select((eb) => eb.fn.countAll<number>().as('n'))
+      .executeTakeFirst();
     return Number(row?.n ?? 0);
+  },
+
+  /** Sale number → the credit note that returned it, for these sales (on idx_invoices_related). */
+  async creditNotesFor(q: Executor, invoiceNumbers: readonly string[]): Promise<Map<string, string>> {
+    if (invoiceNumbers.length === 0) return new Map();
+    const rows = await q
+      .selectFrom('invoices')
+      .select(['invoice_number', 'related_invoice_number'])
+      .where('invoice_type_code', '=', '381')
+      .where('related_invoice_number', 'in', [...invoiceNumbers])
+      .execute();
+    return new Map(rows.flatMap((r) => (r.related_invoice_number ? [[r.related_invoice_number, r.invoice_number] as const] : [])));
   },
 
   /** One invoice or credit note with its lines and cashier (v1 reads). */

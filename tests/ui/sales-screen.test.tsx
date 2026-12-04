@@ -2,11 +2,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
+import type { LedgerPage, LedgerQuery } from '../../src/features/sales/types.ts';
+import { riyadhToday } from '../../shared/dates.ts';
 import type { AuthUser, Customer, Invoice, InvoiceItem, Language, Product } from '../../shared/types.ts';
-import { CUSTOMER, DRINK, INVOICE, PRODUCT, SETTINGS, admin, callback, makeUser, resolves } from './fixtures.ts';
+import { CUSTOMER, DRINK, INVOICE, PRODUCT, SETTINGS, admin, callback, fakeLedger, makeUser, resolves, withQueries } from './fixtures.ts';
 
 // R4.6d: what the sales screen does, written before it was split into
-// src/features/sales and kept green after. Figures worked out by hand.
+// src/features/sales and kept green after. Figures worked out by hand. Since
+// 2026-12-05 the ledger is searched and paged by the server (onLoadInvoices,
+// played here by fakeLedger); its tests changed with it, the rest did not.
 
 const OUT: Product = { ...PRODUCT, id: 13, sku: 'OUT-1', name_ar: 'صنف نافد', name_en: 'Gone', stock_qty: 0 };
 const LAST: Product = { ...PRODUCT, id: 14, sku: 'LAST-1', name_ar: 'آخر حبة', name_en: 'Last One', stock_qty: 1 };
@@ -37,11 +41,18 @@ const SALE_SPLIT: Invoice = {
 };
 const INVOICES = [SALE_TODAY, SALE_OLD, CREDIT, SALE_SPLIT];
 
-function renderSales(options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean } = {}) {
+function renderSales(
+  options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean; server?: Invoice[]; ledgerFails?: boolean } = {}
+) {
   const ok = options.ok ?? true;
   let customers = CUSTOMERS;
+  let invoices = INVOICES;
   let refresh = () => {};
   const handlers = {
+    // What the server holds (by default what the screen holds), or an answer that failed.
+    onLoadInvoices: options.ledgerFails
+      ? vi.fn<(query: LedgerQuery) => Promise<LedgerPage | null>>(async () => null)
+      : fakeLedger(options.server ?? INVOICES),
     onCreateSale: resolves(ok),
     onCreditNote: resolves(ok),
     // As in App: the new customer is in the list before the save resolves.
@@ -55,22 +66,33 @@ function renderSales(options: { user?: AuthUser; canViewCost?: boolean; lang?: L
     onOpenReceipt: callback(),
     onNotify: callback(),
   };
-  const screenWith = () => (
-    <SalesView
-      lang={options.lang ?? 'ar'}
-      currentUser={options.user ?? admin()}
-      settings={SETTINGS}
-      products={PRODUCTS}
-      customers={customers}
-      invoices={INVOICES}
-      canViewCost={options.canViewCost ?? true}
-      {...handlers}
-    />
-  );
+  const wrap = withQueries();
+  const screenWith = () =>
+    wrap(
+      <SalesView
+        lang={options.lang ?? 'ar'}
+        currentUser={options.user ?? admin()}
+        settings={SETTINGS}
+        products={PRODUCTS}
+        customers={customers}
+        invoices={invoices}
+        canViewCost={options.canViewCost ?? true}
+        {...handlers}
+      />
+    );
   const view = render(screenWith());
   refresh = () => view.rerender(screenWith());
-  return handlers;
+  /** A new document in the workspace, as after a sale here or at the till. */
+  const addInvoice = (invoice: Invoice) => {
+    invoices = [invoice, ...invoices];
+    refresh();
+  };
+  return { ...handlers, addInvoice };
 }
+
+/** The ledger's first page has come from the server. */
+const ledgerShown = () => screen.findByText(SALE_TODAY.invoice_number);
+const searchBox = () => screen.getByPlaceholderText('ابحث برقم الفاتورة أو العميل...');
 
 const tab = (name: string) => screen.getByText(name).closest('button')!;
 const row = (text: string) => screen.getByText(text).closest('tr')!;
@@ -105,8 +127,10 @@ describe('the summary', () => {
 });
 
 describe('the ledger', () => {
-  it('shows each document with its customer, payment, amounts and return state', () => {
-    renderSales();
+  it('shows each document with its customer, payment, amounts and return state', async () => {
+    const { onLoadInvoices } = renderSales();
+    await ledgerShown();
+    expect(onLoadInvoices).toHaveBeenCalledWith({ page: 1, pageSize: 10 });
     const old = row(SALE_OLD.invoice_number).textContent ?? '';
     expect(old).toContain('تم الإرجاع (CN-2026-00001)');
     expect(old).toContain('ضريبية (B2B)');
@@ -119,28 +143,81 @@ describe('the ledger', () => {
     expect(row(SALE_TODAY.invoice_number).textContent).toContain('مبسطة (B2C)');
   });
 
-  it('searches and filters by period, kind and payment', () => {
-    renderSales();
-    const search = screen.getByPlaceholderText('ابحث برقم الفاتورة أو العميل...');
-    fireEvent.change(search, { target: { value: 'شركة' } });
+  it('asks the server with the search once the typing stops, and with the period, kind and payment', async () => {
+    const { onLoadInvoices } = renderSales();
+    await ledgerShown();
+    fireEvent.change(searchBox(), { target: { value: 'ش' } });
+    fireEvent.change(searchBox(), { target: { value: 'شركة' } });
+    await waitFor(() => expect(screen.queryByText(SALE_TODAY.invoice_number)).toBeNull());
     expect(screen.getByText(SALE_OLD.invoice_number)).toBeTruthy();
-    expect(screen.queryByText(SALE_TODAY.invoice_number)).toBeNull();
-    fireEvent.change(search, { target: { value: 'لا شيء' } });
-    expect(screen.getByText('لا توجد فواتير مبيعات مطابقة')).toBeTruthy();
-    fireEvent.change(search, { target: { value: '' } });
+    expect(onLoadInvoices).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, q: 'شركة' });
+    // One request for the word, not one per letter.
+    expect(onLoadInvoices).not.toHaveBeenCalledWith(expect.objectContaining({ q: 'ش' }));
+    fireEvent.change(searchBox(), { target: { value: 'لا شيء' } });
+    expect(await screen.findByText('لا توجد فواتير مبيعات مطابقة')).toBeTruthy();
+    fireEvent.change(searchBox(), { target: { value: '' } });
+    await ledgerShown();
 
     const [period, kind, payment] = screen.getAllByRole('combobox');
+    const today = riyadhToday();
     fireEvent.change(period, { target: { value: 'today' } });
+    await waitFor(() => expect(screen.queryByText(SALE_OLD.invoice_number)).toBeNull());
     expect(screen.getByText(SALE_SPLIT.invoice_number)).toBeTruthy();
-    expect(screen.queryByText(SALE_OLD.invoice_number)).toBeNull();
+    expect(onLoadInvoices).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, from: today, to: today });
     fireEvent.change(period, { target: { value: 'all' } });
     fireEvent.change(kind, { target: { value: '381' } });
+    await waitFor(() => expect(screen.queryByText(SALE_TODAY.invoice_number)).toBeNull());
     expect(screen.getByText(CREDIT.invoice_number)).toBeTruthy();
-    expect(screen.queryByText(SALE_TODAY.invoice_number)).toBeNull();
+    expect(onLoadInvoices).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, type: '381' });
     fireEvent.change(kind, { target: { value: 'all' } });
     fireEvent.change(payment, { target: { value: 'split' } });
+    await waitFor(() => expect(screen.queryByText(SALE_OLD.invoice_number)).toBeNull());
     expect(screen.getByText(SALE_SPLIT.invoice_number)).toBeTruthy();
-    expect(screen.queryByText(SALE_OLD.invoice_number)).toBeNull();
+    expect(onLoadInvoices).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, payment: 'split' });
+  });
+
+  it('finds a document older than those the screen holds, and returns it', async () => {
+    const OLDEST: Invoice = { ...INVOICE, id: 5, uuid: '00000000-0000-4000-8000-000000000005', invoice_number: 'INV-2025-00005', created_at: daysAgo(400) };
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { onCreditNote } = renderSales({ server: [OLDEST, ...INVOICES] });
+    await ledgerShown();
+    fireEvent.change(searchBox(), { target: { value: '2025-00005' } });
+    await screen.findByText(OLDEST.invoice_number);
+    fireEvent.click(within(row(OLDEST.invoice_number)).getByRole('button', { name: 'إصدار إشعار دائن (381)' }));
+    await waitFor(() => expect(onCreditNote).toHaveBeenCalledWith(OLDEST.id));
+  });
+
+  it("goes through the server's pages, and back to the first on a new filter", async () => {
+    const many: Invoice[] = Array.from({ length: 25 }, (_, i) => ({
+      ...INVOICE,
+      id: 100 + i,
+      uuid: `00000000-0000-4000-8000-${String(100 + i).padStart(12, '0')}`,
+      invoice_number: `INV-2026-${String(100 + i).padStart(5, '0')}`,
+    }));
+    const { onLoadInvoices } = renderSales({ server: many });
+    await screen.findByText('INV-2026-00124');
+    expect(screen.queryByText('INV-2026-00114')).toBeNull();
+    expect(screen.getByText(/عرض/).textContent).toMatch(/1\s*–\s*10 من 25/);
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    await screen.findByText('INV-2026-00114');
+    expect(screen.queryByText('INV-2026-00124')).toBeNull();
+    expect(onLoadInvoices).toHaveBeenLastCalledWith({ page: 2, pageSize: 10 });
+    fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: 'cash' } });
+    await waitFor(() => expect(onLoadInvoices).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, payment: 'cash' }));
+    await screen.findByText('INV-2026-00124');
+  });
+
+  it('asks again after a sale or a credit note', async () => {
+    const { onLoadInvoices, addInvoice } = renderSales();
+    await ledgerShown();
+    const asked = onLoadInvoices.mock.calls.length;
+    addInvoice({ ...INVOICE, id: 30, uuid: '00000000-0000-4000-8000-000000000030', invoice_number: 'INV-2026-00030' });
+    await waitFor(() => expect(onLoadInvoices.mock.calls.length).toBeGreaterThan(asked));
+  });
+
+  it('says so when the server could not answer', async () => {
+    renderSales({ ledgerFails: true });
+    expect(await screen.findByText('تعذّر تحميل الفواتير، حاول مرة أخرى')).toBeTruthy();
   });
 
   it('prints, copies the public link, and offers a return only on a sale not yet returned', async () => {
@@ -148,8 +225,9 @@ describe('the ledger', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { onOpenReceipt, onNotify, onCreditNote } = renderSales();
+    await ledgerShown();
     fireEvent.click(within(row(SALE_TODAY.invoice_number)).getByRole('button', { name: /طباعة/ }));
-    expect(onOpenReceipt).toHaveBeenCalledWith(SALE_TODAY);
+    expect(onOpenReceipt).toHaveBeenCalledWith({ ...SALE_TODAY, returned_by: null });
 
     fireEvent.click(within(row(SALE_TODAY.invoice_number)).getByTitle('نسخ رابط الفاتورة العام'));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`/i/${SALE_TODAY.uuid}`)));
@@ -161,8 +239,9 @@ describe('the ledger', () => {
     await waitFor(() => expect(onCreditNote).toHaveBeenCalledWith(SALE_TODAY.id));
   });
 
-  it("shows an invoice's lines, payments and link, and prints from there", () => {
+  it("shows an invoice's lines, payments and link, and prints from there", async () => {
     const { onOpenReceipt } = renderSales();
+    await ledgerShown();
     fireEvent.click(within(row(SALE_SPLIT.invoice_number)).getByRole('button', { name: /التفاصيل/ }));
     const dialog = screen.getByRole('dialog', { name: SALE_SPLIT.invoice_number });
     expect(dialog.textContent).toContain(DRINK.name_ar);
@@ -171,7 +250,7 @@ describe('the ledger', () => {
     expect(dialog.textContent).toMatch(/الإجمالي: 16\.00/);
     expect(within(dialog).getByRole('link', { name: /الرابط العام/ }).getAttribute('href')).toBe(`/i/${SALE_SPLIT.uuid}`);
     fireEvent.click(within(dialog).getByRole('button', { name: /طباعة حرارية/ }));
-    expect(onOpenReceipt).toHaveBeenCalledWith(SALE_SPLIT);
+    expect(onOpenReceipt).toHaveBeenCalledWith({ ...SALE_SPLIT, returned_by: null });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
@@ -365,8 +444,9 @@ describe('a manual sale', () => {
 });
 
 describe('the buttons follow the permissions', () => {
-  it('lets sales.view only look', () => {
+  it('lets sales.view only look', async () => {
     renderSales({ user: makeUser(['sales.view']) });
+    await ledgerShown();
     expect(screen.queryByRole('button', { name: '+ فاتورة مبيعات' })).toBeNull();
     expect(screen.queryByRole('button', { name: '+ إضافة عميل' })).toBeNull();
     expect(within(row(SALE_TODAY.invoice_number)).queryByRole('button', { name: 'إصدار إشعار دائن (381)' })).toBeNull();
@@ -375,8 +455,9 @@ describe('the buttons follow the permissions', () => {
 });
 
 describe('in English', () => {
-  it('shows the same screen in English', () => {
+  it('shows the same screen in English', async () => {
     renderSales({ lang: 'en' });
+    await ledgerShown();
     expect(screen.getByText('Net Sales')).toBeTruthy();
     expect(row(CREDIT.invoice_number).textContent).toContain(`Return for ${SALE_OLD.invoice_number}`);
     fireEvent.click(tab('Customers Directory'));

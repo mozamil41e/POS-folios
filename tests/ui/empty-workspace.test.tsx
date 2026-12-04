@@ -7,7 +7,7 @@ import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { OrganizationSettings } from '../../shared/types.ts';
-import { SETTINGS, admin, callback, resolves } from './fixtures.ts';
+import { SETTINGS, admin, callback, fakeLedger, resolves, withQueries } from './fixtures.ts';
 
 // R1.7: production now starts with no products, customers, invoices or
 // suppliers. Every screen must open on that empty workspace without errors.
@@ -47,21 +47,24 @@ describe('screens on an empty workspace (R1.7)', () => {
 
   it('sales opens, including the new-sale form, with no products or invoices', () => {
     render(
-      <SalesView
-        lang="en"
-        currentUser={admin()}
-        settings={EMPTY_SETTINGS}
-        products={[]}
-        customers={[]}
-        invoices={[]}
-        canViewCost
-        onCreateSale={resolves(true)}
-        onCreditNote={resolves(true)}
-        onCreateCustomer={resolves(0)}
-        onUpdateCustomer={resolves(true)}
-        onOpenReceipt={callback()}
-        onNotify={callback()}
-      />
+      withQueries()(
+        <SalesView
+          lang="en"
+          currentUser={admin()}
+          settings={EMPTY_SETTINGS}
+          products={[]}
+          customers={[]}
+          invoices={[]}
+          canViewCost
+          onLoadInvoices={fakeLedger([])}
+          onCreateSale={resolves(true)}
+          onCreditNote={resolves(true)}
+          onCreateCustomer={resolves(0)}
+          onUpdateCustomer={resolves(true)}
+          onOpenReceipt={callback()}
+          onNotify={callback()}
+        />
+      )
     );
     fireEvent.click(screen.getByRole('button', { name: '+ New Sale Invoice' }));
     expect(screen.getAllByRole('button').length).toBeGreaterThan(0);

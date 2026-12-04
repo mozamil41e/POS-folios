@@ -1,8 +1,8 @@
-import type { BootstrapPayload, Customer, Invoice, InvoiceSubtype, OrganizationSettings } from '../../../shared/types';
+import type { BootstrapPayload, Customer, Invoice, InvoiceSubtype, LedgerInvoice, OrganizationSettings } from '../../../shared/types';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
-import type { CustomerPayload, SalePayload } from './types';
+import type { CustomerPayload, LedgerPage, LedgerQuery, SalePayload } from './types';
 
 type SaleAnswer = {
   invoice?: Invoice;
@@ -77,6 +77,14 @@ export function salesActions(api: WorkspaceApi, openReceipt: (invoice: Invoice, 
       api.merge({ customers: body.customers });
       api.notify(t.customerAdded);
       return body.customerId ?? 0;
+    },
+
+    /** A page of the ledger, searched and filtered by the server (owner, 2026-12-05); null after a failure, already reported. */
+    loadInvoices: async ({ page, pageSize, ...filter }: LedgerQuery): Promise<LedgerPage | null> => {
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
+      const body = await api.call<{ data: LedgerInvoice[]; meta: { total: number } }>(`/api/v1/invoices?${params.toString()}`, {}, t.invoicesLoadFailed);
+      return body ? { rows: body.data, total: body.meta.total } : null;
     },
 
     updateCustomer: async (id: number, payload: CustomerPayload): Promise<boolean> => {

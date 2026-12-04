@@ -1,6 +1,10 @@
+import { createElement, type ReactElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { riyadhDayOf } from '../../shared/dates.ts';
 import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
+import type { LedgerPage, LedgerQuery } from '../../src/features/sales/types.ts';
 import type {
   AuthUser,
   Category,
@@ -176,4 +180,42 @@ export function resolves<T>(result: T) {
 /** A typed no-op mock for callbacks whose calls are only inspected. */
 export function callback() {
   return vi.fn<(...args: unknown[]) => void>();
+}
+
+/**
+ * Wraps a screen that reads the server through TanStack Query (the sales
+ * ledger, 2026-12-05). One cache per call: wrap every render and rerender of a
+ * test with the same function, no retries.
+ */
+export function withQueries() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return (ui: ReactElement) => createElement(QueryClientProvider, { client }, ui);
+}
+
+/**
+ * GET /api/v1/invoices played over these invoices (2026-12-05), as the server
+ * answers it: the filters (a part of the number, name or VAT number, whatever
+ * the case; Riyadh days; kind; payment), newest first, one page, and each
+ * sale with the credit note that returned it.
+ */
+export function fakeLedger(invoices: Invoice[]) {
+  return vi.fn<(query: LedgerQuery) => Promise<LedgerPage | null>>(async (query) => {
+    const returned = new Map(invoices.filter((i) => i.invoice_type_code === '381').map((i) => [i.related_invoice_number, i.invoice_number]));
+    const q = query.q?.toLowerCase();
+    const kept = invoices
+      .filter((i) => !q || [i.invoice_number, i.customer_name, i.customer_vat, i.uuid].some((text) => text.toLowerCase().includes(q)))
+      .filter((i) => !query.from || riyadhDayOf(i.created_at) >= query.from)
+      .filter((i) => !query.to || riyadhDayOf(i.created_at) <= query.to)
+      .filter((i) => !query.type || i.invoice_type_code === query.type)
+      .filter((i) => !query.payment || i.payment_method === query.payment)
+      .sort((a, b) => b.id - a.id);
+    const start = (query.page - 1) * query.pageSize;
+    return {
+      rows: kept.slice(start, start + query.pageSize).map((i) => ({
+        ...i,
+        returned_by: i.invoice_type_code === '388' ? (returned.get(i.invoice_number) ?? null) : null,
+      })),
+      total: kept.length,
+    };
+  });
 }

@@ -28,6 +28,7 @@ export function DataTable<T>({
   resetKey,
   caption,
   toolbar,
+  paging,
 }: {
   lang: Language;
   columns: ReadonlyArray<Column<T>>;
@@ -42,9 +43,25 @@ export function DataTable<T>({
   caption?: string;
   /** Search and filters, in the same card above the table. */
   toolbar?: ReactNode;
+  /**
+   * The rows are one page the server cut (with pageSize): which page it is and
+   * how many rows there are in all (the ledger, owner 2026-12-05).
+   */
+  paging?: { page: number; total: number; onPage: (page: number) => void };
 }) {
   const pages = useTablePagination([...rows], pageSize ?? Math.max(rows.length, 1), resetKey);
-  const shown = pageSize ? pages.pagedItems : rows;
+  const shown = pageSize && !paging ? pages.pagedItems : rows;
+  const size = pages.pageSize;
+  const pager = paging
+    ? {
+        currentPage: paging.page,
+        totalPages: Math.max(1, Math.ceil(paging.total / size)),
+        totalItems: paging.total,
+        startItem: paging.total === 0 ? 0 : (paging.page - 1) * size + 1,
+        endItem: Math.min(paging.total, (paging.page - 1) * size + rows.length),
+        onPageChange: paging.onPage,
+      }
+    : { ...pages, onPageChange: pages.setPage };
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
       {toolbar && <div className="p-4 border-b border-slate-100 dark:border-slate-800">{toolbar}</div>}
@@ -77,12 +94,12 @@ export function DataTable<T>({
       {pageSize !== undefined && (
         <TablePagination
           lang={lang}
-          currentPage={pages.currentPage}
-          totalPages={pages.totalPages}
-          totalItems={pages.totalItems}
-          startItem={pages.startItem}
-          endItem={pages.endItem}
-          onPageChange={pages.setPage}
+          currentPage={pager.currentPage}
+          totalPages={pager.totalPages}
+          totalItems={pager.totalItems}
+          startItem={pager.startItem}
+          endItem={pager.endItem}
+          onPageChange={pager.onPageChange}
         />
       )}
     </div>
