@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "tsx server/src/main.ts",
     "start": "node server.js",
-    "build": "vite build && esbuild server/src/main.ts --bundle --platform=node --format=esm --packages=external --outfile=server.js",
+    "build": "vite build && node scripts/build-server.mjs",
     "check:css": "tsx scripts/check-css-compat.ts",
     "preview": "vite preview",
     "clean": "node -e \"for (const p of ['dist', 'server.js']) require('fs').rmSync(p, { recursive: true, force: true })\"",

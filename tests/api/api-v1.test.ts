@@ -18,7 +18,8 @@ describe('GET /api/v1/health', () => {
   it('answers without a session, and says only that the database is reachable', async () => {
     const res = await request(t.app).get('/api/v1/health');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ data: { status: 'ok' } });
+    // Run from the sources: no build stamp (scripts/build-server.mjs stamps server.js).
+    expect(res.body).toEqual({ data: { status: 'ok', commit: 'dev', built_at: null } });
   });
 });
 

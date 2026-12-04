@@ -185,7 +185,7 @@ describe.skipIf(!server)('the built-in start-up of server/src/main.ts (R3.5)', (
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
       }
-      expect(health, `the server never answered; its last output:\n${output || '(nothing)'}`).toEqual({ status: 200, body: { data: { status: 'ok' } } });
+      expect(health, `the server never answered; its last output:\n${output || '(nothing)'}`).toEqual({ status: 200, body: { data: { status: 'ok', commit: 'dev', built_at: null } } });
       expect(await pendingMigrations(t.kysely)).toEqual([]);
       const status = await fetch(`http://127.0.0.1:${port}/api/v1/auth/status`);
       expect(await status.json()).toEqual({ data: { hasUsers: false, setupTokenRequired: true } });

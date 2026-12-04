@@ -69,7 +69,7 @@ Kysely (D3) is in use since R2.3; TanStack Query (D4) and React Router were appr
 ```bash
 npm install          # node_modules is not committed
 npm run dev          # tsx server/src/main.ts — Express + Vite middleware on http://localhost:3000
-npm run build        # vite build + esbuild bundle server/src/main.ts -> server.js (Hostinger's entry file)
+npm run build        # vite build + scripts/build-server.mjs: server/src/main.ts bundled into server.js (Hostinger's entry file), stamped with its commit and build time
 npm start            # node server.js (production mode, serves dist/)
 npm run lint         # oxlint (typescript-eslint does not support TS 7 yet)
 npm run typecheck    # tsc --noEmit
@@ -344,7 +344,7 @@ These facts come from Hostinger's support pages. Design around them:
 - Cron jobs:
   - hourly: session and login-attempt cleanup
   - daily: backup export to off-site storage
-- Health check: `GET /api/v1/health`, with an external uptime monitor and optional Sentry.
+- Health check: `GET /api/v1/health`, with an external uptime monitor and optional Sentry. It answers the running build too (`commit`, `built_at`, stamped by `scripts/build-server.mjs`; `"dev"` and null from the sources, owner 2026-12-04): after a deploy that changes only the server, compare `commit` with the pushed one instead of asking the owner.
 - Release flow: PR → CI → staging (subdomain app) → smoke test → merge to `production` → auto-deploy.
 - Rollback: Hostinger keeps the 2 previous builds, plus the DB backup. Keep a runbook in `docs/`.
 

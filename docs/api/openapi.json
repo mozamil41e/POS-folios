@@ -91,7 +91,7 @@
                   "properties": {
                     "data": {
                       "type": "object",
-                      "description": "{ status: \"ok\" } (see shared/types.ts)"
+                      "description": "{ status: \"ok\", commit, built_at }: the running build (\"dev\" and null when run from the sources) (see shared/types.ts)"
                     }
                   }
                 }

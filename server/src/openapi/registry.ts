@@ -244,7 +244,7 @@ const IDEMPOTENCY_HEADER = {
 
 // --------------------------------------------------------------------- routes
 export const ROUTES: readonly RouteDoc[] = [
-  { method: 'get', path: '/api/v1/health', tag: 'Health', summary: 'Server and database are reachable', summaryAr: 'هل الخادم وقاعدة البيانات متاحان', access: pub, success: { status: 200, data: '{ status: "ok" }' }, errors: ['UNHEALTHY'], example: {} },
+  { method: 'get', path: '/api/v1/health', tag: 'Health', summary: 'Server and database are reachable', summaryAr: 'هل الخادم وقاعدة البيانات متاحان', access: pub, success: { status: 200, data: '{ status: "ok", commit, built_at }: the running build ("dev" and null when run from the sources)' }, errors: ['UNHEALTHY'], example: {} },
 
   // ----------------------------------------------------------------- auth
   { method: 'get', path: '/api/v1/auth/status', tag: 'Auth', summary: 'Whether first-run setup is still open', summaryAr: 'هل الإعداد الأول ما زال مفتوحاً', access: pub, success: { status: 200, data: '{ hasUsers, setupTokenRequired }' }, example: {} },
