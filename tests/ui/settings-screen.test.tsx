@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { InvoicesSettingsView } from '../../src/features/settings/InvoicesSettingsView.tsx';
 import type { AuthUser, Language, PermissionKey } from '../../shared/types.ts';
-import { SETTINGS, admin, callback, makeUser, resolves } from './fixtures.ts';
+import { SETTINGS, admin, callback, fakeReports, makeUser, resolves } from './fixtures.ts';
 
 // R4.6e: what the reports & settings screen does, written before it moved to
 // src/features/settings and kept green after.
@@ -18,6 +18,7 @@ function renderSettings(options: { tab?: Tab; user?: AuthUser; lang?: Language }
     onUploadLogo: resolves(true),
     onRemoveLogo: resolves(true),
     onLoadAuditLogs: resolves({ rows: [], total: 0 }),
+    onLoadReport: fakeReports(),
   };
   render(
     <QueryClientProvider client={new QueryClient()}>

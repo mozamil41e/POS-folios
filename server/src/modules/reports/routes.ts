@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { canViewCost } from '../../../../shared/permissions.ts';
-import { parseReportRange } from '../../../../shared/schemas/reports.ts';
+import { parseReportPeriod, parseReportRange } from '../../../../shared/schemas/reports.ts';
 import type { AuthUser } from '../../../../shared/types.ts';
 import { requireAuth, requirePermission } from '../../middleware/auth.ts';
 import { sendData } from '../../shared/respond.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { SALES_REPORT_NAMES, salesReports } from './sales-reports.ts';
 import { salesSummary } from './service.ts';
 
 /**
@@ -22,6 +23,16 @@ export function createReportsRouter(): Router {
     const user = res.locals.authUser as AuthUser;
     sendData(res, await salesSummary(range, canViewCost(user)));
   });
+
+  // The reports screen's sales and returns reports (R6.1b, 2026-12-05):
+  // ?from=&to= optional (none: every document), same access as the summary.
+  for (const name of SALES_REPORT_NAMES) {
+    router.get(`/api/v1/reports/${name}`, requireAuth(), requirePermission('reports.view'), async (req, res) => {
+      const period = valueOrThrow(parseReportPeriod(req.query as Record<string, unknown>));
+      const user = res.locals.authUser as AuthUser;
+      sendData(res, await salesReports[name](period, canViewCost(user)));
+    });
+  }
 
   return router;
 }

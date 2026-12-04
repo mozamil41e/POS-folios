@@ -1,10 +1,11 @@
 import { sql } from 'kysely';
-import { DOCUMENT_TYPES } from '../../../../shared/constants.ts';
+import { DOCUMENT_TYPES, PRODUCT_KINDS } from '../../../../shared/constants.ts';
 import type { Executor } from '../../db/kysely.ts';
 
 /**
- * Report figures (R6.1, 2026-12-01): sums computed by the database over every
- * document of a period, never over the lists the screens load. Read only.
+ * Report figures (R6.1, 2026-12-01; the sales reports R6.1b, 2026-12-05): sums
+ * computed by the database over every document of a period, never over the
+ * lists the screens load. Read only.
  * Dates are business days (Riyadh): invoices and purchases by business_date,
  * vouchers by voucher_date.
  */
@@ -121,5 +122,181 @@ export const reports = {
       .groupBy('voucher_type')
       .execute();
     return new Map(rows.map((r) => [String(r.voucher_type), num(r.amount)]));
+  },
+  /** Per type and payment method: how many documents, and what came in cash, by card, and in all. */
+  async invoicePayments(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('invoices')
+      .select((eb) => [
+        'invoice_type_code',
+        'payment_method',
+        eb.fn.countAll<number>().as('count'),
+        eb.fn.sum<number>('cash_amount').as('cash'),
+        eb.fn.sum<number>('card_amount').as('card'),
+        eb.fn.sum<number>('grand_total').as('total'),
+      ])
+      .where('business_date', '>=', from)
+      .where('business_date', '<=', to)
+      .groupBy(['invoice_type_code', 'payment_method'])
+      .execute();
+    return rows.map((r) => ({
+      type: String(r.invoice_type_code),
+      method: String(r.payment_method),
+      count: num(r.count),
+      cash: num(r.cash),
+      card: num(r.card),
+      total: num(r.total),
+    }));
+  },
+
+  /** Every product's lines, per type (or of one type only): quantity, before VAT, with VAT, and their cost when sold. */
+  async itemsByType(q: Executor, from: string, to: string, type: string | null = null) {
+    const rows = await q
+      .selectFrom('invoice_items as ii')
+      .innerJoin('invoices as i', 'i.id', 'ii.invoice_id')
+      .select([
+        'ii.product_id',
+        'i.invoice_type_code',
+        sql<string>`MAX(ii.sku)`.as('sku'),
+        sql<string>`MAX(ii.name_ar)`.as('name_ar'),
+        sql<string>`MAX(ii.name_en)`.as('name_en'),
+        sql<number>`SUM(ii.qty)`.as('qty'),
+        sql<number>`SUM(ii.line_subtotal)`.as('net'),
+        sql<number>`SUM(ii.line_total)`.as('total'),
+        sql<number>`SUM(ii.qty * ii.unit_cost)`.as('cost'),
+      ])
+      .where('i.business_date', '>=', from)
+      .where('i.business_date', '<=', to)
+      .$if(type !== null, (qb) => qb.where('i.invoice_type_code', '=', type ?? ''))
+      .groupBy(['ii.product_id', 'i.invoice_type_code'])
+      .execute();
+    return rows.map((r) => ({
+      product_id: num(r.product_id),
+      type: String(r.invoice_type_code),
+      sku: String(r.sku ?? ''),
+      name_ar: String(r.name_ar ?? ''),
+      name_en: String(r.name_en ?? ''),
+      qty: num(r.qty),
+      net: num(r.net),
+      total: num(r.total),
+      cost: num(r.cost),
+    }));
+  },
+
+  /**
+   * The period's documents (of one type, or both), latest first, at most
+   * `limit`. By business day, then id: read along the business_date index, so
+   * a period long ago costs no more than today (2026-12-05, as the ledger).
+   */
+  async documents(q: Executor, from: string, to: string, type: string | null, limit: number) {
+    const rows = await q
+      .selectFrom('invoices')
+      .select([
+        'id',
+        'invoice_number',
+        'invoice_type_code',
+        'related_invoice_number',
+        'created_at',
+        'customer_name',
+        'subtotal',
+        'vat_total',
+        'grand_total',
+      ])
+      .where('business_date', '>=', from)
+      .where('business_date', '<=', to)
+      .$if(type !== null, (qb) => qb.where('invoice_type_code', '=', type ?? ''))
+      .orderBy('business_date', 'desc')
+      .orderBy('id', 'desc')
+      .limit(limit)
+      .execute();
+    return rows.map((r) => ({ ...r, id: num(r.id), subtotal: num(r.subtotal), vat_total: num(r.vat_total), grand_total: num(r.grand_total) }));
+  },
+
+  /** The cost of these documents' lines when sold, per document. */
+  async documentCosts(q: Executor, invoiceIds: readonly number[]): Promise<Map<number, number>> {
+    if (invoiceIds.length === 0) return new Map();
+    const rows = await q
+      .selectFrom('invoice_items')
+      .select(['invoice_id', sql<number>`SUM(qty * unit_cost)`.as('cost')])
+      .where('invoice_id', 'in', [...invoiceIds])
+      .groupBy('invoice_id')
+      .execute();
+    return new Map(rows.map((r) => [num(r.invoice_id), num(r.cost)]));
+  },
+
+  /** Per customer, per name the documents carry and per type: documents, before VAT, with VAT. */
+  async customerTotals(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('invoices')
+      .select((eb) => [
+        'customer_id',
+        'customer_name',
+        'invoice_type_code',
+        eb.fn.countAll<number>().as('count'),
+        eb.fn.sum<number>('subtotal').as('net'),
+        eb.fn.sum<number>('grand_total').as('total'),
+      ])
+      .where('business_date', '>=', from)
+      .where('business_date', '<=', to)
+      .groupBy(['customer_id', 'customer_name', 'invoice_type_code'])
+      .execute();
+    return rows.map((r) => ({
+      customer_id: r.customer_id === null ? null : num(r.customer_id),
+      name: String(r.customer_name ?? ''),
+      type: String(r.invoice_type_code),
+      count: num(r.count),
+      net: num(r.net),
+      total: num(r.total),
+    }));
+  },
+
+  /** The cost of the lines when sold, grouped as customerTotals. */
+  async customerCosts(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('invoice_items as ii')
+      .innerJoin('invoices as i', 'i.id', 'ii.invoice_id')
+      .select(['i.customer_id', 'i.customer_name', 'i.invoice_type_code', sql<number>`SUM(ii.qty * ii.unit_cost)`.as('cost')])
+      .where('i.business_date', '>=', from)
+      .where('i.business_date', '<=', to)
+      .groupBy(['i.customer_id', 'i.customer_name', 'i.invoice_type_code'])
+      .execute();
+    return rows.map((r) => ({
+      customer_id: r.customer_id === null ? null : num(r.customer_id),
+      name: String(r.customer_name ?? ''),
+      type: String(r.invoice_type_code),
+      cost: num(r.cost),
+    }));
+  },
+
+  /** Every registered customer, oldest first (as the customers list). */
+  async customers(q: Executor) {
+    const rows = await q.selectFrom('customers').select(['id', 'name_ar', 'name_en', 'vat_number', 'phone']).orderBy('id').execute();
+    return rows.map((r) => ({ ...r, id: num(r.id) }));
+  },
+
+  /** What each product sold in the period (sales only, returns not taken off): quantity and the last business day. */
+  async sold(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('invoice_items as ii')
+      .innerJoin('invoices as i', 'i.id', 'ii.invoice_id')
+      .select(['ii.product_id', sql<number>`SUM(ii.qty)`.as('qty'), sql<string>`MAX(i.business_date)`.as('last_day')])
+      .where('i.invoice_type_code', '=', DOCUMENT_TYPES.SALES_INVOICE)
+      .where('i.business_date', '>=', from)
+      .where('i.business_date', '<=', to)
+      .groupBy('ii.product_id')
+      .execute();
+    return new Map(rows.map((r) => [num(r.product_id), { qty: num(r.qty), lastDay: String(r.last_day).slice(0, 10) }]));
+  },
+
+  /** The active products that hold stock (everything but dishes), with their stock and current cost. */
+  async stockedProducts(q: Executor) {
+    const rows = await q
+      .selectFrom('products')
+      .select(['id', 'sku', 'name_ar', 'name_en', 'stock_qty', 'cost_price'])
+      .where('active', '=', 1)
+      .where('kind', '<>', PRODUCT_KINDS.DISH)
+      .orderBy('id')
+      .execute();
+    return rows.map((r) => ({ ...r, id: num(r.id), stock_qty: num(r.stock_qty), cost_price: num(r.cost_price) }));
   },
 };

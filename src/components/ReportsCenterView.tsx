@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Ban,
@@ -38,49 +39,16 @@ import { hasPermission } from '../../shared/permissions';
 import { riyadhDate, riyadhDayOf, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { Modal } from '../ui/Modal';
-
-export type ReportCategoryId =
-  | 'financial'
-  | 'expenses_revenues'
-  | 'items'
-  | 'customers_suppliers'
-  | 'sales'
-  | 'returns'
-  | 'purchases';
-
-export type ReportId =
-  // Financial (8)
-  | 'trial_balance'
-  | 'financial_position'
-  | 'gross_profit'
-  | 'net_profit'
-  | 'customer_profit'
-  | 'drawer_ops'
-  | 'balance_sheet'
-  | 'vouchers'
-  // Expenses & Revenues (2)
-  | 'revenues_expenses'
-  | 'operating_expenses'
-  // Items (7)
-  | 'top_selling'
-  | 'item_operations'
-  | 'product_wastage'
-  | 'expiring_products'
-  | 'warehouse_stocktake'
-  | 'stagnant_items'
-  | 'low_stock'
-  // Customers & Suppliers (2)
-  | 'customers_summary'
-  | 'suppliers_payables'
-  // Sales (2)
-  | 'daily_sales'
-  | 'payment_methods'
-  // Returns (2)
-  | 'sales_returns'
-  | 'returned_items'
-  // Purchases (2)
-  | 'purchases_vat'
-  | 'purchases_by_supplier';
+import type { ReportCategoryId, ReportDataset, ReportId, ReportRow } from '../features/reports/dataset';
+import {
+  SALES_REPORT_PATHS,
+  fetchSalesReport,
+  isSalesReport,
+  salesReportDataset,
+  type LoadReport,
+  type SalesReportView,
+} from '../features/reports/sales-reports';
+import type { ReportPeriod } from '../../shared/schemas/reports';
 
 interface ReportsCenterViewProps {
   lang: Language;
@@ -113,42 +81,8 @@ interface ReportsCenterViewProps {
     reference_no?: string;
   }) => Promise<boolean>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
-}
-
-interface ReportColumn {
-  key: string;
-  label: string;
-  align?: 'start' | 'center' | 'end';
-  mono?: boolean;
-}
-
-interface ReportRow {
-  id: string;
-  cells: Record<string, string>;
-  searchBlob: string;
-  voucherId?: number;
-  tone?: 'positive' | 'negative' | 'warning';
-}
-
-interface ReportKpi {
-  label: string;
-  value: string;
-  tone?: 'emerald' | 'amber' | 'red' | 'slate';
-}
-
-interface ReportDataset {
-  title: string;
-  subtitle: string;
-  supportsDateFilter: boolean;
-  supportsSearch: boolean;
-  supportsVoucherCreate: boolean;
-  supportsProductFilter?: boolean;
-  supportsExpiryFilter?: boolean;
-  supportsWastageCreate?: boolean;
-  kpis: ReportKpi[];
-  columns: ReportColumn[];
-  rows: ReportRow[];
-  totals?: Record<string, string>;
+  /** The sales and returns reports, computed by the server over every document of the period (R6.1b). */
+  onLoadReport: LoadReport;
 }
 
 function escapeHtml(raw: string): string {
@@ -190,6 +124,7 @@ export function ReportsCenterView({
   onVoidVoucher,
   onStockMovement,
   onNotify,
+  onLoadReport,
 }: ReportsCenterViewProps) {
   const isAr = lang === 'ar';
   // reports.view can read every report; the write buttons need the route's own key.
@@ -425,8 +360,29 @@ export function ReportsCenterView({
     return map;
   }, [products]);
 
+  // The sales and returns reports come from the server, over every document
+  // of the period (R6.1b, owner 2026-12-05); the others are still computed
+  // here from the lists the workspace loads.
+  const serverPath = activeReport && isSalesReport(activeReport) ? SALES_REPORT_PATHS[activeReport] : null;
+  const badRange = Boolean(fromDate && toDate && fromDate > toDate);
+  const serverReport = useQuery({
+    queryKey: ['report', serverPath, fromDate, toDate],
+    queryFn: () => {
+      const period: ReportPeriod = { ...(fromDate ? { from: fromDate } : {}), ...(toDate ? { to: toDate } : {}) };
+      return serverPath ? fetchSalesReport(serverPath, period, onLoadReport) : Promise.resolve(null);
+    },
+    enabled: serverPath !== null && !badRange,
+  });
+  const serverData = serverReport.data;
+  const serverPending = serverReport.isPending;
+
   const dataset = useMemo((): ReportDataset | null => {
     if (!activeReport) return null;
+    if (isSalesReport(activeReport)) {
+      const view: SalesReportView = serverData ?? { name: SALES_REPORT_PATHS[activeReport], data: undefined };
+      const state = badRange ? 'bad-range' : serverData ? 'ready' : serverPending ? 'loading' : 'failed';
+      return salesReportDataset(view, state, lang);
+    }
 
     const scopedInvoices = invoices.filter((inv) =>
       inDateRange(inv.created_at, fromDate, toDate)
@@ -742,68 +698,6 @@ export function ReportsCenterView({
         };
       }
 
-      case 'gross_profit': {
-        const rows: ReportRow[] = scopedInvoices.map((inv) => {
-          const sign = inv.invoice_type_code === '381' ? -1 : 1;
-          const revenue = inv.subtotal * sign;
-          const cogs = calcInvoiceCogs(inv) * sign;
-          const gp = revenue - cogs;
-          const margin = revenue !== 0 ? (gp / Math.abs(revenue)) * 100 : 0;
-
-          return {
-            id: String(inv.id),
-            searchBlob: `${inv.invoice_number} ${inv.customer_name}`,
-            tone: sign < 0 ? 'warning' : gp >= 0 ? 'positive' : 'negative',
-            cells: {
-              invNo: inv.invoice_number,
-              date: formatDateTime(inv.created_at, lang),
-              customer: inv.customer_name,
-              revenue: num(revenue),
-              cogs: num(cogs),
-              gp: num(gp),
-              margin: `${margin.toFixed(1)}%`,
-            },
-          };
-        });
-
-        const avgMargin = netSalesSub > 0 ? (grossProfit / netSalesSub) * 100 : 0;
-
-        return {
-          title: isAr ? 'تقرير مجمل الربح' : 'Gross Profit Report',
-          subtitle: isAr
-            ? 'تحليل هامش مجمل الربح لكل فاتورة بعد خصم تكلفة البضاعة المباعة والمرتجعات'
-            : 'Invoice-level gross profit and margin analysis net of COGS and credit notes',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'صافي المبيعات (بدون ضريبة)' : 'Net Sales (Excl. VAT)', value: money(netSalesSub), tone: 'slate' },
-            { label: isAr ? 'تكلفة البضاعة المباعة' : 'Cost of Goods Sold', value: money(netCogs), tone: 'amber' },
-            { label: isAr ? 'مجمل الربح' : 'Gross Profit', value: money(grossProfit), tone: grossProfit >= 0 ? 'emerald' : 'red' },
-            { label: isAr ? 'هامش مجمل الربح' : 'Gross Margin %', value: `${avgMargin.toFixed(1)}%`, tone: 'emerald' },
-          ],
-          columns: [
-            { key: 'invNo', label: isAr ? 'رقم الفاتورة' : 'Invoice #', align: 'start', mono: true },
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'customer', label: isAr ? 'العميل' : 'Customer', align: 'start' },
-            { key: 'revenue', label: isAr ? 'صافي البيع' : 'Net Revenue', align: 'end', mono: true },
-            { key: 'cogs', label: isAr ? 'التكلفة COGS' : 'COGS', align: 'end', mono: true },
-            { key: 'gp', label: isAr ? 'مجمل الربح' : 'Gross Profit', align: 'end', mono: true },
-            { key: 'margin', label: isAr ? 'الهامش %' : 'Margin %', align: 'end', mono: true },
-          ],
-          rows,
-          totals: {
-            invNo: '',
-            date: '',
-            customer: isAr ? 'إجمالي الفترة' : 'Period Totals',
-            revenue: num(netSalesSub),
-            cogs: num(netCogs),
-            gp: num(grossProfit),
-            margin: `${avgMargin.toFixed(1)}%`,
-          },
-        };
-      }
-
       case 'net_profit': {
         const lines: Array<{
           code: string;
@@ -903,92 +797,6 @@ export function ReportsCenterView({
               amount: money(l.amount),
             },
           })),
-        };
-      }
-
-      case 'customer_profit': {
-        const map = new Map<
-          string,
-          { name: string; count: number; netSales: number; cogs: number; vat: number }
-        >();
-
-        for (const inv of scopedInvoices) {
-          const sign = inv.invoice_type_code === '381' ? -1 : 1;
-          const key = inv.customer_id ? `c-${inv.customer_id}` : `n-${inv.customer_name}`;
-          const prev = map.get(key) ?? {
-            name: inv.customer_name,
-            count: 0,
-            netSales: 0,
-            cogs: 0,
-            vat: 0,
-          };
-          prev.count += sign > 0 ? 1 : 0;
-          prev.netSales += inv.subtotal * sign;
-          prev.cogs += calcInvoiceCogs(inv) * sign;
-          prev.vat += inv.vat_total * sign;
-          map.set(key, prev);
-        }
-
-        const list = Array.from(map.entries())
-          .map(([id, v]) => ({
-            id,
-            ...v,
-            profit: v.netSales - v.cogs,
-          }))
-          .sort((a, b) => b.profit - a.profit);
-
-        const topCust = list[0];
-
-        return {
-          title: isAr ? 'تقرير أرباح من عملاء خلال فترة زمنية' : 'Customer Profit Report (Period)',
-          subtitle: isAr
-            ? 'قياس ربحية المبيعات لكل عميل مع التكلفة والهامش خلال الفترة المحددة'
-            : 'Profitability and margin contribution segmented by customer within the chosen date range',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'عدد العملاء النشطين' : 'Active Customers', value: String(list.length), tone: 'slate' },
-            { label: isAr ? 'إجمالي صافي المبيعات' : 'Total Net Sales', value: money(netSalesSub), tone: 'slate' },
-            { label: isAr ? 'إجمالي ربح العملاء' : 'Total Customer Profit', value: money(grossProfit), tone: 'emerald' },
-            {
-              label: isAr ? 'العميل الأعلى ربحية' : 'Top Profitable Customer',
-              value: topCust ? `${topCust.name.slice(0, 18)} (${num(topCust.profit)})` : '—',
-              tone: 'emerald',
-            },
-          ],
-          columns: [
-            { key: 'name', label: isAr ? 'العميل' : 'Customer', align: 'start' },
-            { key: 'count', label: isAr ? 'الفواتير' : 'Invoices', align: 'center', mono: true },
-            { key: 'netSales', label: isAr ? 'صافي المبيعات' : 'Net Sales', align: 'end', mono: true },
-            { key: 'cogs', label: isAr ? 'التكلفة' : 'Cost (COGS)', align: 'end', mono: true },
-            { key: 'profit', label: isAr ? 'الربح' : 'Profit', align: 'end', mono: true },
-            { key: 'margin', label: isAr ? 'الهامش %' : 'Margin %', align: 'end', mono: true },
-          ],
-          rows: list.map((c) => {
-            const margin = c.netSales > 0 ? (c.profit / c.netSales) * 100 : 0;
-            return {
-              id: c.id,
-              searchBlob: c.name,
-              tone: c.profit >= 0 ? 'positive' : 'negative',
-              cells: {
-                name: c.name,
-                count: String(c.count),
-                netSales: num(c.netSales),
-                cogs: num(c.cogs),
-                profit: num(c.profit),
-                margin: `${margin.toFixed(1)}%`,
-              },
-            };
-          }),
-          totals: {
-            name: isAr ? 'الإجمالي' : 'Totals',
-            count: String(scopedSales.length),
-            netSales: num(netSalesSub),
-            cogs: num(netCogs),
-            profit: num(grossProfit),
-            margin: netSalesSub > 0 ? `${((grossProfit / netSalesSub) * 100).toFixed(1)}%` : '0.0%',
-          },
         };
       }
 
@@ -1682,96 +1490,6 @@ export function ReportsCenterView({
         };
       }
 
-      case 'stagnant_items': {
-        const soldQtyByProduct = new Map<number, number>();
-        const lastSoldByProduct = new Map<number, string>();
-
-        for (const inv of scopedSales) {
-          for (const item of inv.items ?? []) {
-            soldQtyByProduct.set(
-              item.product_id,
-              (soldQtyByProduct.get(item.product_id) ?? 0) + item.qty
-            );
-            const prevDate = lastSoldByProduct.get(item.product_id);
-            if (!prevDate || inv.created_at > prevDate) {
-              lastSoldByProduct.set(item.product_id, inv.created_at);
-            }
-          }
-        }
-
-        const stagnantList = products
-          .filter((p) => holdsStock(p) && p.stock_qty > 0 && (soldQtyByProduct.get(p.id) ?? 0) <= 2)
-          .map((p) => {
-            const sold = soldQtyByProduct.get(p.id) ?? 0;
-            const tiedCapital = p.stock_qty * (p.cost_price ?? 0);
-            return {
-              p,
-              sold,
-              tiedCapital,
-              lastSale: lastSoldByProduct.get(p.id) ?? null,
-            };
-          })
-          .sort((a, b) => a.sold - b.sold || b.tiedCapital - a.tiedCapital);
-
-        const zeroSaleCount = stagnantList.filter((x) => x.sold === 0).length;
-        const tiedTotal = stagnantList.reduce((s, x) => s + x.tiedCapital, 0);
-
-        return {
-          title: isAr ? 'تقرير ركود الأصناف' : 'Stagnant & Slow-Moving Items Report',
-          subtitle: isAr
-            ? 'الأصناف ذات المبيعات الصفرية أو البطيئة لحساب رأس المال المجمد في المخزون'
-            : 'Products with zero or minimal sales velocity and capital tied up in stock',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'إجمالي الأصناف الراكدة' : 'Slow / Stagnant SKUs', value: String(stagnantList.length), tone: 'amber' },
-            { label: isAr ? 'أصناف بدون أي مبيعات' : 'Zero-Sale SKUs', value: String(zeroSaleCount), tone: 'red' },
-            { label: isAr ? 'رأس المال المجمد (بالتكلفة)' : 'Tied-Up Capital', value: money(tiedTotal), tone: 'amber' },
-            { label: isAr ? 'نسبة من قيمة المخزون' : '% of Stock Value', value: `${inventoryCostValue > 0 ? ((tiedTotal / inventoryCostValue) * 100).toFixed(1) : '0.0'}%`, tone: 'slate' },
-          ],
-          columns: [
-            { key: 'sku', label: 'SKU', align: 'start', mono: true },
-            { key: 'name', label: isAr ? 'الصنف' : 'Product', align: 'start' },
-            { key: 'stock', label: isAr ? 'الرصيد المتوفر' : 'Stock Qty', align: 'center', mono: true },
-            { key: 'sold', label: isAr ? 'المباع بالفترة' : 'Sold Qty', align: 'center', mono: true },
-            { key: 'lastSale', label: isAr ? 'آخر بيع' : 'Last Sale', align: 'center', mono: true },
-            { key: 'capital', label: isAr ? 'قيمة المخزون المجمد' : 'Tied Capital', align: 'end', mono: true },
-            { key: 'status', label: isAr ? 'التصنيف' : 'Status', align: 'end' },
-          ],
-          rows: stagnantList.map(({ p, sold, tiedCapital, lastSale }) => ({
-            id: `stg-${p.id}`,
-            searchBlob: `${p.sku} ${p.name_ar} ${p.name_en}`,
-            tone: sold === 0 ? 'negative' : 'warning',
-            cells: {
-              sku: p.sku,
-              name: isAr ? p.name_ar : p.name_en,
-              stock: String(p.stock_qty),
-              sold: String(sold),
-              lastSale: lastSale ? riyadhDayOf(lastSale) : isAr ? 'لم يبع' : 'Never',
-              capital: num(tiedCapital),
-              status:
-                sold === 0
-                  ? isAr
-                    ? 'راكد (0 مبيعات)'
-                    : 'Zero Sales'
-                  : isAr
-                  ? 'بطيء الحركة'
-                  : 'Slow Moving',
-            },
-          })),
-          totals: {
-            sku: '',
-            name: isAr ? 'إجمالي رأس المال المجمد' : 'Total Tied Capital',
-            stock: '',
-            sold: '',
-            lastSale: '',
-            capital: num(tiedTotal),
-            status: '',
-          },
-        };
-      }
-
       case 'low_stock': {
         const lowItems = products.filter((p) => holdsStock(p) && p.stock_qty <= p.min_stock_alert);
         const outCount = lowItems.filter((p) => p.stock_qty <= 0).length;
@@ -1827,52 +1545,6 @@ export function ReportsCenterView({
         };
       }
 
-      case 'customers_summary': {
-        const custStats = customers.map((c) => {
-          const custInvs = scopedInvoices.filter((i) => i.customer_id === c.id);
-          const totalNet = custInvs.reduce(
-            (s, i) => s + (i.invoice_type_code === '381' ? -i.grand_total : i.grand_total),
-            0
-          );
-          const count = custInvs.filter((i) => i.invoice_type_code === '388').length;
-          return { c, totalNet, count };
-        });
-        const totalB2b = custStats.reduce((s, x) => s + x.totalNet, 0);
-        return {
-          title: isAr ? 'تقرير مبيعات وكشوفات العملاء' : 'Customers Sales & Statement',
-          subtitle: isAr
-            ? 'كشف إجمالي مشتريات العملاء المسجلين وعدد فواتيرهم خلال الفترة'
-            : 'Registered customer billing summary and invoice volume for the selected period',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'إجمالي العملاء المسجلين' : 'Registered Customers', value: String(customers.length), tone: 'slate' },
-            { label: isAr ? 'مبيعات العملاء المسجلين' : 'B2B / Registered Sales', value: money(totalB2b), tone: 'emerald' },
-            { label: isAr ? 'صافي المبيعات الكلي' : 'All Net Sales (Incl. VAT)', value: money(netSalesSub + netOutputVat), tone: 'slate' },
-            { label: isAr ? 'متوسط الفاتورة' : 'Avg Invoice', value: money(scopedSales.length > 0 ? (netSalesSub + netOutputVat) / scopedSales.length : 0), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'name', label: isAr ? 'العميل' : 'Customer', align: 'start' },
-            { key: 'vat', label: isAr ? 'الرقم الضريبي' : 'VAT #', align: 'start', mono: true },
-            { key: 'phone', label: isAr ? 'الجوال' : 'Phone', align: 'start', mono: true },
-            { key: 'count', label: isAr ? 'عدد الفواتير' : 'Invoices', align: 'center', mono: true },
-            { key: 'total', label: isAr ? 'صافي المشتريات (شامل)' : 'Total (Incl. VAT)', align: 'end', mono: true },
-          ],
-          rows: custStats.map(({ c, totalNet, count }) => ({
-            id: `cust-${c.id}`,
-            searchBlob: `${c.name_ar} ${c.name_en} ${c.vat_number} ${c.phone}`,
-            cells: {
-              name: isAr ? c.name_ar : c.name_en,
-              vat: c.vat_number || '—',
-              phone: c.phone || '—',
-              count: String(count),
-              total: num(totalNet),
-            },
-          })),
-        };
-      }
-
       case 'suppliers_payables': {
         const rowsData = suppliers.map((sup) => {
           const supPos = scopedPurchases.filter((p) => p.supplier_id === sup.id);
@@ -1923,287 +1595,6 @@ export function ReportsCenterView({
             paid: num(purchasesPaid),
             due: num(suppliersPayable),
           },
-        };
-      }
-
-      case 'daily_sales': {
-        const dayMap = new Map<
-          string,
-          { count: number; returns: number; netSub: number; vat: number; grand: number }
-        >();
-        for (const inv of scopedInvoices) {
-          const day = riyadhDayOf(inv.created_at);
-          const sign = inv.invoice_type_code === '381' ? -1 : 1;
-          const prev = dayMap.get(day) ?? { count: 0, returns: 0, netSub: 0, vat: 0, grand: 0 };
-          if (sign > 0) prev.count += 1;
-          else prev.returns += 1;
-          prev.netSub += inv.subtotal * sign;
-          prev.vat += inv.vat_total * sign;
-          prev.grand += inv.grand_total * sign;
-          dayMap.set(day, prev);
-        }
-        const days = Array.from(dayMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-        return {
-          title: isAr ? 'تقرير المبيعات اليومي' : 'Daily Sales Summary',
-          subtitle: isAr
-            ? 'ملخص المبيعات والمرتجعات والضريبة يومياً خلال الفترة المختارة'
-            : 'Day-by-day summary of sales volume, returns, VAT, and net receipts',
-          supportsDateFilter: true,
-          supportsSearch: false,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'أيام البيع' : 'Active Days', value: String(days.length), tone: 'slate' },
-            { label: isAr ? 'فواتير البيع' : 'Sales Count', value: String(scopedSales.length), tone: 'slate' },
-            { label: isAr ? 'صافي المبيعات (شامل)' : 'Net Sales (Incl. VAT)', value: money(netSalesSub + netOutputVat), tone: 'emerald' },
-            { label: isAr ? 'متوسط المبيعات اليومي' : 'Daily Average', value: money(days.length > 0 ? (netSalesSub + netOutputVat) / days.length : 0), tone: 'emerald' },
-          ],
-          columns: [
-            { key: 'day', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'count', label: isAr ? 'المبيعات' : 'Sales', align: 'center', mono: true },
-            { key: 'returns', label: isAr ? 'المرتجعات' : 'Returns', align: 'center', mono: true },
-            { key: 'netSub', label: isAr ? 'قبل الضريبة' : 'Subtotal', align: 'end', mono: true },
-            { key: 'vat', label: isAr ? 'الضريبة' : 'VAT', align: 'end', mono: true },
-            { key: 'grand', label: isAr ? 'الصافي (شامل)' : 'Net Total', align: 'end', mono: true },
-          ],
-          rows: days.map(([day, d]) => ({
-            id: day,
-            searchBlob: day,
-            cells: {
-              day,
-              count: String(d.count),
-              returns: String(d.returns),
-              netSub: num(d.netSub),
-              vat: num(d.vat),
-              grand: num(d.grand),
-            },
-          })),
-          totals: {
-            day: isAr ? 'الإجمالي' : 'Totals',
-            count: String(scopedSales.length),
-            returns: String(scopedReturns.length),
-            netSub: num(netSalesSub),
-            vat: num(netOutputVat),
-            grand: num(netSalesSub + netOutputVat),
-          },
-        };
-      }
-
-      case 'payment_methods': {
-        const cashTotal = scopedSales.filter((i) => i.payment_method === 'cash').length;
-        const cardTotal = scopedSales.filter((i) => i.payment_method === 'card').length;
-        const splitTotal = scopedSales.filter((i) => i.payment_method === 'split').length;
-        const netCashCollected = cashInSales - cashOutReturns;
-        const netCardCollected = cardInSales - cardOutReturns;
-        const grandCollected = netCashCollected + netCardCollected;
-
-        const rows = [
-          {
-            id: 'pm-cash',
-            method: isAr ? 'نقدي (Cash)' : 'Cash',
-            invs: cashTotal,
-            gross: cashInSales,
-            refunds: cashOutReturns,
-            net: netCashCollected,
-          },
-          {
-            id: 'pm-card',
-            method: isAr ? 'مدى / شبكة (Card)' : 'Mada / Card',
-            invs: cardTotal,
-            gross: cardInSales,
-            refunds: cardOutReturns,
-            net: netCardCollected,
-          },
-          {
-            id: 'pm-split-note',
-            method: isAr ? 'فواتير الدفع المقسم (موزعة أعلاه)' : 'Split Invoices (allocated above)',
-            invs: splitTotal,
-            gross: scopedSales.filter((i) => i.payment_method === 'split').reduce((s, i) => s + i.grand_total, 0),
-            refunds: scopedReturns.filter((i) => i.payment_method === 'split').reduce((s, i) => s + i.grand_total, 0),
-            net: 0,
-          },
-        ];
-
-        return {
-          title: isAr ? 'تقرير المبيعات حسب طرق الدفع' : 'Sales by Payment Method',
-          subtitle: isAr
-            ? 'توزيع المتحصلات بين النقدي والشبكة/مدى بعد خصم المرتجعات'
-            : 'Collection breakdown across Cash, Mada/Card, and Split checkouts',
-          supportsDateFilter: true,
-          supportsSearch: false,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'صافي النقدي' : 'Net Cash Sales', value: money(netCashCollected), tone: 'emerald' },
-            { label: isAr ? 'صافي مدى / الشبكة' : 'Net Card Sales', value: money(netCardCollected), tone: 'slate' },
-            { label: isAr ? 'فواتير مقسمة' : 'Split Invoices', value: String(splitTotal), tone: 'slate' },
-            { label: isAr ? 'الإجمالي المحصل' : 'Total Collected', value: money(grandCollected), tone: 'emerald' },
-          ],
-          columns: [
-            { key: 'method', label: isAr ? 'طريقة الدفع' : 'Payment Method', align: 'start' },
-            { key: 'invs', label: isAr ? 'عدد الفواتير' : 'Invoices', align: 'center', mono: true },
-            { key: 'gross', label: isAr ? 'المتحصلات' : 'Gross In', align: 'end', mono: true },
-            { key: 'refunds', label: isAr ? 'المرتجعات' : 'Refunds', align: 'end', mono: true },
-            { key: 'net', label: isAr ? 'الصافي' : 'Net', align: 'end', mono: true },
-          ],
-          rows: rows.map((r) => ({
-            id: r.id,
-            searchBlob: r.method,
-            cells: {
-              method: r.method,
-              invs: String(r.invs),
-              gross: num(r.gross),
-              refunds: num(r.refunds),
-              net: r.id === 'pm-split-note' ? '—' : num(r.net),
-            },
-          })),
-        };
-      }
-
-      case 'top_selling': {
-        const itemMap = new Map<
-          string,
-          { sku: string; name: string; qty: number; revenue: number; cogs: number }
-        >();
-        for (const inv of scopedInvoices) {
-          const sign = inv.invoice_type_code === '381' ? -1 : 1;
-          for (const item of inv.items ?? []) {
-            const prod = productMap.get(item.product_id);
-            const prev = itemMap.get(item.sku) ?? {
-              sku: item.sku,
-              name: isAr ? item.name_ar : item.name_en,
-              qty: 0,
-              revenue: 0,
-              cogs: 0,
-            };
-            prev.qty += item.qty * sign;
-            prev.revenue += item.line_subtotal * sign;
-            prev.cogs += (prod?.cost_price ?? 0) * item.qty * sign;
-            itemMap.set(item.sku, prev);
-          }
-        }
-        const sorted = Array.from(itemMap.values()).sort((a, b) => b.revenue - a.revenue);
-        const totalQty = sorted.reduce((s, x) => s + x.qty, 0);
-        return {
-          title: isAr ? 'تقرير الأصناف الأكثر مبيعاً' : 'Top Selling Products Report',
-          subtitle: isAr
-            ? 'ترتيب الأصناف حسب الكميات المباعة وصافي الإيراد والربح المحقق'
-            : 'Products ranked by net units sold, revenue contribution, and gross profit',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'أصناف مباعة' : 'Distinct SKUs Sold', value: String(sorted.length), tone: 'slate' },
-            { label: isAr ? 'صافي الوحدات المباعة' : 'Net Units Sold', value: String(totalQty), tone: 'emerald' },
-            { label: isAr ? 'الأعلى مبيعاً' : 'Top Product', value: sorted[0]?.name.slice(0, 22) || '—', tone: 'emerald' },
-            { label: isAr ? 'صافي الإيراد' : 'Net Item Revenue', value: money(sorted.reduce((s, x) => s + x.revenue, 0)), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'sku', label: 'SKU', align: 'start', mono: true },
-            { key: 'name', label: isAr ? 'الصنف' : 'Product', align: 'start' },
-            { key: 'qty', label: isAr ? 'الكمية الصافية' : 'Net Qty', align: 'center', mono: true },
-            { key: 'revenue', label: isAr ? 'صافي المبيعات' : 'Net Revenue', align: 'end', mono: true },
-            { key: 'profit', label: isAr ? 'الربح' : 'Profit', align: 'end', mono: true },
-          ],
-          rows: sorted.map((it) => ({
-            id: `top-${it.sku}`,
-            searchBlob: `${it.sku} ${it.name}`,
-            tone: it.revenue - it.cogs >= 0 ? 'positive' : 'negative',
-            cells: {
-              sku: it.sku,
-              name: it.name,
-              qty: String(it.qty),
-              revenue: num(it.revenue),
-              profit: num(it.revenue - it.cogs),
-            },
-          })),
-        };
-      }
-
-      case 'sales_returns': {
-        return {
-          title: isAr ? 'تقرير فواتير المرتجعات' : 'Sales Credit Notes Report',
-          subtitle: isAr
-            ? 'تفصيل جميع الإشعارات الدائنة ومرتجعات المبيعات والفواتير الأصلية المرتبطة بها'
-            : 'Detailed log of all issued credit notes (381) and referenced original sales invoices',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'عدد المرتجعات' : 'Credit Notes Count', value: String(scopedReturns.length), tone: 'amber' },
-            { label: isAr ? 'مرتجعات قبل الضريبة' : 'Returns Subtotal', value: money(returnsSub), tone: 'slate' },
-            { label: isAr ? 'ضريبة المرتجعات' : 'Returned VAT', value: money(outputVatReturns), tone: 'slate' },
-            { label: isAr ? 'إجمالي المسترد' : 'Total Refunded', value: money(returnsSub + outputVatReturns), tone: 'red' },
-          ],
-          columns: [
-            { key: 'no', label: isAr ? 'رقم الإشعار' : 'Credit Note #', align: 'start', mono: true },
-            { key: 'ref', label: isAr ? 'الفاتورة الأصلية' : 'Original Invoice', align: 'start', mono: true },
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'customer', label: isAr ? 'العميل' : 'Customer', align: 'start' },
-            { key: 'vat', label: isAr ? 'الضريبة' : 'VAT', align: 'end', mono: true },
-            { key: 'total', label: isAr ? 'الإجمالي المسترد' : 'Refunded Total', align: 'end', mono: true },
-          ],
-          rows: scopedReturns.map((inv) => ({
-            id: `ret-${inv.id}`,
-            searchBlob: `${inv.invoice_number} ${inv.related_invoice_number ?? ''} ${inv.customer_name}`,
-            tone: 'warning',
-            cells: {
-              no: inv.invoice_number,
-              ref: inv.related_invoice_number || '—',
-              date: formatDateTime(inv.created_at, lang),
-              customer: inv.customer_name,
-              vat: num(inv.vat_total),
-              total: num(inv.grand_total),
-            },
-          })),
-        };
-      }
-
-      case 'returned_items': {
-        const retMap = new Map<string, { sku: string; name: string; qty: number; total: number }>();
-        for (const inv of scopedReturns) {
-          for (const item of inv.items ?? []) {
-            const prev = retMap.get(item.sku) ?? {
-              sku: item.sku,
-              name: isAr ? item.name_ar : item.name_en,
-              qty: 0,
-              total: 0,
-            };
-            prev.qty += item.qty;
-            prev.total += item.line_total;
-            retMap.set(item.sku, prev);
-          }
-        }
-        const list = Array.from(retMap.values()).sort((a, b) => b.total - a.total);
-        return {
-          title: isAr ? 'تقرير الأصناف المرتجعة' : 'Returned Items Breakdown',
-          subtitle: isAr
-            ? 'حصر الأصناف والكميات المسترجعة من العملاء لتحليل أسباب المرتجعات'
-            : 'SKU-level breakdown of returned product quantities and refunded totals',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'أصناف مرتجعة' : 'Returned SKUs', value: String(list.length), tone: 'amber' },
-            { label: isAr ? 'إجمالي الوحدات المرتجعة' : 'Returned Units', value: String(list.reduce((s, x) => s + x.qty, 0)), tone: 'red' },
-            { label: isAr ? 'إجمالي قيمة المرتجعات' : 'Returned Value', value: money(list.reduce((s, x) => s + x.total, 0)), tone: 'red' },
-            { label: isAr ? 'فواتير المرتجع' : 'Credit Notes', value: String(scopedReturns.length), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'sku', label: 'SKU', align: 'start', mono: true },
-            { key: 'name', label: isAr ? 'الصنف' : 'Product', align: 'start' },
-            { key: 'qty', label: isAr ? 'الكمية المرتجعة' : 'Returned Qty', align: 'center', mono: true },
-            { key: 'total', label: isAr ? 'القيمة المستردة' : 'Refund Value', align: 'end', mono: true },
-          ],
-          rows: list.map((it) => ({
-            id: `ret-it-${it.sku}`,
-            searchBlob: `${it.sku} ${it.name}`,
-            tone: 'warning',
-            cells: {
-              sku: it.sku,
-              name: it.name,
-              qty: String(it.qty),
-              total: num(it.total),
-            },
-          })),
         };
       }
 
@@ -2318,6 +1709,7 @@ export function ReportsCenterView({
     }
   }, [
     activeReport,
+    badRange,
     customers,
     expiryDaysFilter,
     fromDate,
@@ -2329,6 +1721,9 @@ export function ReportsCenterView({
     products,
     purchases,
     selectedProductId,
+    serverData,
+    serverPath,
+    serverPending,
     suppliers,
     toDate,
     vouchers,
@@ -2686,7 +2081,8 @@ export function ReportsCenterView({
   // Active Report Viewer
   return (
     <div className="space-y-4">
-      {partialNotice}
+      {/* The server's reports count every document: the notice is for the others. */}
+      {!serverPath && partialNotice}
       {/* Report Header & Actions */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -2862,6 +2258,19 @@ export function ReportsCenterView({
             </div>
           )}
         </div>
+      )}
+
+      {dataset.notice && (
+        <p
+          role="status"
+          className={`text-xs font-medium rounded-lg px-3 py-2 border ${
+            dataset.notice.tone === 'warning'
+              ? 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900'
+              : 'text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+          }`}
+        >
+          {dataset.notice.text}
+        </p>
       )}
 
       {/* KPI Strip */}

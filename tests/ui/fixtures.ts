@@ -4,6 +4,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { riyadhDayOf } from '../../shared/dates.ts';
 import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
+import type { LoadReport } from '../../src/features/reports/sales-reports.ts';
 import type { LedgerPage, LedgerQuery } from '../../src/features/sales/types.ts';
 import type {
   AuthUser,
@@ -13,7 +14,10 @@ import type {
   OrganizationSettings,
   PermissionKey,
   Product,
+  SalesReportName,
+  SalesReports,
 } from '../../shared/types.ts';
+import type { ReportPeriod } from '../../shared/schemas/reports.ts';
 
 // Vitest globals are off, so Testing Library cannot register its own cleanup.
 afterEach(() => {
@@ -218,4 +222,36 @@ export function fakeLedger(invoices: Invoice[]) {
       total: kept.length,
     };
   });
+}
+
+/** Every sales report with nothing in it, as the server answers a period without documents. */
+export const EMPTY_REPORTS: SalesReports = {
+  'daily-sales': { days: [], totals: { sales: 0, returns: 0, subtotal: 0, vat: 0, total: 0 } },
+  'payment-methods': {
+    cash: { invoices: 0, received: 0, refunded: 0 },
+    card: { invoices: 0, received: 0, refunded: 0 },
+    split: { invoices: 0, sales_total: 0, returns_total: 0 },
+  },
+  'top-items': { rows: [], row_count: 0, totals: { qty: 0, revenue: 0 } },
+  'credit-notes': { rows: [], row_count: 0, totals: { count: 0, subtotal: 0, vat: 0, total: 0 } },
+  'returned-items': { rows: [], row_count: 0, totals: { qty: 0, total: 0, credit_notes: 0 } },
+  customers: { rows: [], row_count: 0, totals: { customers: 0, registered_total: 0, all_total: 0, sales_count: 0 } },
+  'customer-profit': { rows: [], row_count: 0, totals: { invoices: 0, net_sales: 0, cost: 0, profit: 0 } },
+  'gross-profit': { rows: [], row_count: 0, totals: { net_sales: 0, cost: 0, profit: 0 } },
+  'slow-movers': { rows: [], row_count: 0, totals: { zero_sale: 0, capital: 0, stock_value: 0 } },
+};
+
+/**
+ * GET /api/v1/reports/<name> (R6.1b, 2026-12-05): the reports given, the
+ * others empty. `asked` records each call (a mock of the generic loader
+ * itself would lose its types).
+ */
+export function fakeReports(reports: Partial<SalesReports> = {}) {
+  const all: SalesReports = { ...EMPTY_REPORTS, ...reports };
+  const asked = vi.fn<(name: SalesReportName, period: ReportPeriod) => void>();
+  const load: LoadReport = async (name, period) => {
+    asked(name, period);
+    return all[name];
+  };
+  return Object.assign(load, { asked });
 }

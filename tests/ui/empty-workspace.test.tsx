@@ -7,7 +7,7 @@ import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { OrganizationSettings } from '../../shared/types.ts';
-import { SETTINGS, admin, callback, fakeLedger, resolves, withQueries } from './fixtures.ts';
+import { SETTINGS, admin, callback, fakeLedger, fakeReports, resolves, withQueries } from './fixtures.ts';
 
 // R1.7: production now starts with no products, customers, invoices or
 // suppliers. Every screen must open on that empty workspace without errors.
@@ -105,7 +105,7 @@ describe('screens on an empty workspace (R1.7)', () => {
 
   it('opens every report with no data', () => {
     render(
-      <ReportsCenterView
+      withQueries()(<ReportsCenterView
         lang="en"
         currentUser={admin()}
         settings={EMPTY_SETTINGS}
@@ -120,7 +120,8 @@ describe('screens on an empty workspace (R1.7)', () => {
         onVoidVoucher={resolves(true)}
         onStockMovement={resolves(true)}
         onNotify={callback()}
-      />
+        onLoadReport={fakeReports()}
+      />)
     );
     for (const header of screen.getAllByRole('button').filter((b) => b.getAttribute('aria-expanded') === 'false')) {
       fireEvent.click(header);

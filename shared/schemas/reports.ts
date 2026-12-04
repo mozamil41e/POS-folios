@@ -41,3 +41,34 @@ export function parseReportRange(query: Raw, today: string = riyadhToday()): Par
   }
   return { ok: true, value: range };
 }
+
+/**
+ * The period of a report of the reports screen (R6.1b, 2026-12-05): from and
+ * to are optional Riyadh business days, both included; without them the
+ * report covers every document, as the screen's "all periods". No longest
+ * period: the totals are sums in SQL, and the rows stop at REPORT_ROW_LIMIT.
+ */
+export interface ReportPeriod {
+  from?: string;
+  to?: string;
+}
+
+/**
+ * The most rows a report sends (owner's option a, 2026-12-05); its totals
+ * still count every document of the period, and row_count says how many rows
+ * there are, so the screen can ask for a shorter period.
+ */
+export const REPORT_ROW_LIMIT = 5000;
+
+export function parseReportPeriod(query: Raw): Parsed<ReportPeriod> {
+  const text = (key: 'from' | 'to') => (isMissing(query[key]) || query[key] === '' ? undefined : String(query[key]).trim() || undefined);
+  const from = text('from');
+  const to = text('to');
+  for (const [field, value] of [['from', from], ['to', to]] as const) {
+    if (value !== undefined && !isValidIsoDate(value)) {
+      return { ok: false, problems: [{ field, reason: 'INVALID_DATE', message: `${field} must be a date (YYYY-MM-DD).` }] };
+    }
+  }
+  if (from && to && to < from) return { ok: false, problems: [{ field: 'to', reason: 'INVALID_DATE', message: 'to must not be before from.' }] };
+  return { ok: true, value: { ...(from ? { from } : {}), ...(to ? { to } : {}) } };
+}

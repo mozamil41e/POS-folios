@@ -373,3 +373,156 @@ export interface SalesSummary {
   /** Each day with sales or returns. */
   days: Array<{ date: string; invoices: number; sales: number; returns: number; net: number }>;
 }
+
+// ------------------------------------------- sales reports (R6.1b, 2026-12-05)
+//
+// The reports of the reports screen's sales and returns groups, computed by
+// the server over every document of a period (GET /api/v1/reports/<name>,
+// shared/schemas/reports.ts), never over the lists the screens load. Signed
+// figures: a credit note counts against sales on the day it is issued. Cost
+// and profit come from each line's cost when sold, and are null for users who
+// may not see costs.
+
+/** A report's rows: at most REPORT_ROW_LIMIT; row_count is how many the period holds. */
+export interface ReportList<T> {
+  rows: T[];
+  row_count: number;
+}
+
+/** Each day with sales or returns, newest first: counts, and amounts after returns. */
+export interface DailySalesReport {
+  days: Array<{ date: string; sales: number; returns: number; subtotal: number; vat: number; total: number }>;
+  totals: { sales: number; returns: number; subtotal: number; vat: number; total: number };
+}
+
+/**
+ * Cash and card received on sales and refunded on returns (a split sale's two
+ * parts go to each), and the split sales themselves for reference. The
+ * invoices counted are the sales paid that way.
+ */
+export interface PaymentMethodsReport {
+  cash: { invoices: number; received: number; refunded: number };
+  card: { invoices: number; received: number; refunded: number };
+  split: { invoices: number; sales_total: number; returns_total: number };
+}
+
+/** A product's sales after returns: quantity, revenue before VAT, profit. */
+export interface ItemSalesRow {
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  qty: number;
+  revenue: number;
+  profit: number | null;
+}
+
+export interface TopItemsReport extends ReportList<ItemSalesRow> {
+  totals: { qty: number; revenue: number };
+}
+
+export interface CreditNoteRow {
+  id: number;
+  invoice_number: string;
+  related_invoice_number: string | null;
+  created_at: string;
+  customer_name: string;
+  vat_total: number;
+  grand_total: number;
+}
+
+export interface CreditNotesReport extends ReportList<CreditNoteRow> {
+  totals: { count: number; subtotal: number; vat: number; total: number };
+}
+
+export interface ReturnedItemRow {
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  qty: number;
+  /** What was refunded for it, VAT included. */
+  total: number;
+}
+
+export interface ReturnedItemsReport extends ReportList<ReturnedItemRow> {
+  totals: { qty: number; total: number; credit_notes: number };
+}
+
+/** A registered customer: sales in the period and what they bought after returns, VAT included. */
+export interface CustomerSalesRow {
+  id: number;
+  name_ar: string;
+  name_en: string;
+  vat_number: string;
+  phone: string;
+  invoices: number;
+  total: number;
+}
+
+export interface CustomersReport extends ReportList<CustomerSalesRow> {
+  /** customers: how many are registered; all_total: every sale after returns, walk-in included. */
+  totals: { customers: number; registered_total: number; all_total: number; sales_count: number };
+}
+
+/** A customer (or a walk-in name): sales, net sales after returns, cost and profit. */
+export interface CustomerProfitRow {
+  customer_id: number | null;
+  name: string;
+  invoices: number;
+  net_sales: number;
+  cost: number | null;
+  profit: number | null;
+}
+
+export interface CustomerProfitReport extends ReportList<CustomerProfitRow> {
+  totals: { invoices: number; net_sales: number; cost: number | null; profit: number | null };
+}
+
+/** A sale or a credit note: revenue before VAT and its cost, negative for a credit note. */
+export interface InvoiceProfitRow {
+  id: number;
+  invoice_number: string;
+  invoice_type_code: InvoiceTypeCode;
+  created_at: string;
+  customer_name: string;
+  revenue: number;
+  cost: number | null;
+}
+
+export interface GrossProfitReport extends ReportList<InvoiceProfitRow> {
+  totals: { net_sales: number; cost: number | null; profit: number | null };
+}
+
+/** A product in stock sold twice or less in the period: what it holds, its last sale, the money tied up. */
+export interface SlowMoverRow {
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  stock_qty: number;
+  sold: number;
+  /** The last business day it was sold in the period, or null. */
+  last_sale: string | null;
+  capital: number | null;
+}
+
+export interface SlowMoversReport extends ReportList<SlowMoverRow> {
+  /** stock_value: the cost of everything in stock, to compare the money tied up with. */
+  totals: { zero_sale: number; capital: number | null; stock_value: number | null };
+}
+
+/** Each sales report by the name in its path. */
+export interface SalesReports {
+  'daily-sales': DailySalesReport;
+  'payment-methods': PaymentMethodsReport;
+  'top-items': TopItemsReport;
+  'credit-notes': CreditNotesReport;
+  'returned-items': ReturnedItemsReport;
+  customers: CustomersReport;
+  'customer-profit': CustomerProfitReport;
+  'gross-profit': GrossProfitReport;
+  'slow-movers': SlowMoversReport;
+}
+
+export type SalesReportName = keyof SalesReports;

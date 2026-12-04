@@ -7,7 +7,7 @@ import { InvoicesSettingsView } from '../../src/features/settings/InvoicesSettin
 import { riyadhToday } from '../../shared/dates.ts';
 import type { ReportRange } from '../../shared/schemas/reports.ts';
 import type { Invoice, SalesSummary } from '../../shared/types.ts';
-import { INVOICE, SETTINGS, admin, callback, resolves } from './fixtures.ts';
+import { INVOICE, SETTINGS, admin, callback, fakeReports, resolves } from './fixtures.ts';
 import { vi } from 'vitest';
 
 // The sales summary computed by the server (R6.1, first step, 2026-12-01).
@@ -71,6 +71,7 @@ function renderReports(options: { load?: (range: ReportRange) => Promise<SalesSu
         onRemoveLogo={resolves(true)}
         onLoadAuditLogs={resolves(null)}
         onLoadSalesSummary={load}
+        onLoadReport={fakeReports()}
         onNotify={callback()}
       />
     </QueryClientProvider>

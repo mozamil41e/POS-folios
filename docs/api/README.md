@@ -53,6 +53,15 @@
 | الطريقة | المسار | الصلاحية | الوصف |
 |---|---|---|---|
 | `GET` | `/api/v1/reports/sales-summary` | `reports.view` | ملخص المبيعات لفترة من كل المستندات: المبيعات والمرتجعات وطرق الدفع والربح والمشتريات والسندات والضريبة المستحقة والأكثر مبيعاً والأيام |
+| `GET` | `/api/v1/reports/daily-sales` | `reports.view` | المبيعات اليومية بعد المرتجعات (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/payment-methods` | `reports.view` | المبيعات حسب طرق الدفع (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/top-items` | `reports.view` | الأصناف الأكثر مبيعاً (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/credit-notes` | `reports.view` | فواتير المرتجعات (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/returned-items` | `reports.view` | الأصناف المرتجعة (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/customers` | `reports.view` | مبيعات وكشوفات العملاء (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/customer-profit` | `reports.view` | أرباح العملاء (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/gross-profit` | `reports.view` | مجمل الربح لكل فاتورة (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/slow-movers` | `reports.view` | الأصناف الراكدة (محسوب في الخادم من كل مستندات الفترة) |
 
 ## Users
 

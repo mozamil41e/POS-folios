@@ -1,5 +1,14 @@
-import type { ReportRange } from '../../../shared/schemas/reports';
-import type { AuditLogEntry, OrganizationSettings, SalesSummary, Voucher, VoucherChannel, VoucherType } from '../../../shared/types';
+import type { ReportPeriod, ReportRange } from '../../../shared/schemas/reports';
+import type {
+  AuditLogEntry,
+  OrganizationSettings,
+  SalesReportName,
+  SalesReports,
+  SalesSummary,
+  Voucher,
+  VoucherChannel,
+  VoucherType,
+} from '../../../shared/types';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
@@ -76,6 +85,13 @@ export function settingsActions(api: WorkspaceApi) {
     },
 
     /** The sales summary of a period, computed by the server (R6.1, GET /api/v1/reports/sales-summary); null after a failure, already reported. */
+    /** A sales or returns report of a period, computed by the server (R6.1b, GET /api/v1/reports/<name>); null after a failure, already reported. */
+    loadReport: async <K extends SalesReportName>(name: K, period: ReportPeriod): Promise<SalesReports[K] | null> => {
+      const query = new URLSearchParams({ ...(period.from ? { from: period.from } : {}), ...(period.to ? { to: period.to } : {}) }).toString();
+      const body = await api.call<{ data: SalesReports[K] }>(`/api/v1/reports/${name}${query ? `?${query}` : ''}`, {}, t.reportLoadFailed);
+      return body?.data ?? null;
+    },
+
     loadSalesSummary: async (range: ReportRange): Promise<SalesSummary | null> => {
       const params = new URLSearchParams({ from: range.from, to: range.to });
       const body = await api.call<{ data: SalesSummary }>(`/api/v1/reports/sales-summary?${params.toString()}`, {}, t.summaryLoadFailed);

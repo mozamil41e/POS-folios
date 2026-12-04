@@ -18,6 +18,7 @@ import { ReportsCenterView } from '../../components/ReportsCenterView';
 import type { ReportRange } from '../../../shared/schemas/reports';
 import type { SalesSummary } from '../../../shared/types';
 import { SalesSummaryPanel } from '../reports/SalesSummaryPanel';
+import type { LoadReport } from '../reports/sales-reports';
 import { LanguageContext } from '../../i18n-context';
 import { Tabs, type TabItem } from '../../ui';
 import type { StockMovementPayload } from '../inventory/types';
@@ -62,6 +63,8 @@ interface InvoicesSettingsViewProps {
   onLoadAuditLogs: (query: AuditLogQuery) => Promise<AuditLogPage | null>;
   /** The sales summary computed by the server (R6.1); shown above the reports when given. */
   onLoadSalesSummary?: (range: ReportRange) => Promise<SalesSummary | null>;
+  /** The sales and returns reports computed by the server (R6.1b, 2026-12-05). */
+  onLoadReport: LoadReport;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -126,6 +129,7 @@ export function InvoicesSettingsView(props: InvoicesSettingsViewProps) {
             onVoidVoucher={props.onVoidVoucher}
             onStockMovement={props.onStockMovement}
             onNotify={props.onNotify}
+            onLoadReport={props.onLoadReport}
           />
           </div>
         ) : tab === 'audit' && canAudit ? (

@@ -276,6 +276,24 @@ describe('the audit log and the session', () => {
     expect(screen.getByRole('alert').textContent).not.toBe('');
   });
 
+  // R6.1b (2026-12-05): the sales and returns reports computed by the server.
+  it('reads a sales report of a period, or of every document', async () => {
+    const daily = { days: [], totals: { sales: 0, returns: 0, subtotal: 0, vat: 0, total: 0 } };
+    routes['GET /api/v1/reports/daily-sales'] = () => ({ status: 200, body: { data: daily } });
+    await open('settings');
+    expect(await save('settings', 'onLoadReport', 'daily-sales', { from: '2026-11-01', to: '2026-11-30' })).toEqual(daily);
+    expect(lastSent().query).toBe('?from=2026-11-01&to=2026-11-30');
+    await save('settings', 'onLoadReport', 'daily-sales', {});
+    expect(lastSent().query).toBe('');
+  });
+
+  it('says when a sales report cannot be read', async () => {
+    routes['GET /api/v1/reports/top-items'] = () => ({ status: 500, body: { error: 'boom' } });
+    await open('settings');
+    expect(await save('settings', 'onLoadReport', 'top-items', {})).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
   // 2026-12-05: the sales ledger searched and paged by the server.
   it('reads a page of the ledger with its filters', async () => {
     routes['GET /api/v1/invoices'] = () => ({ status: 200, body: { data: [{ ...SOLD, returned_by: null }], meta: { page: 2, pageSize: 10, total: 11 } } });

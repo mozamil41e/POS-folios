@@ -464,6 +464,7 @@ function PosWorkspace({
                 onRemoveLogo={settingsSaves.removeLogo}
                 onLoadAuditLogs={settingsSaves.loadAuditLogs}
                 onLoadSalesSummary={settingsSaves.loadSalesSummary}
+                onLoadReport={settingsSaves.loadReport}
                 onNotify={notify}
               />
             )}

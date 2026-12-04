@@ -72,7 +72,7 @@ const ar = {
   dayNet: 'الصافي',
   // The notice on the reports computed in the browser
   partialNotice: (count: number) =>
-    `تنبيه: التقارير أدناه محسوبة في المتصفح من آخر ${count} فاتورة فقط، فقد تنقص أرقامها. للأرقام الكاملة استخدم "ملخص المبيعات" أعلاه.`,
+    `تنبيه: تقارير المبيعات والمرتجعات محسوبة في الخادم من كل الفواتير. أما التقارير المالية وتقارير المصروفات والمشتريات وحركات المخزون فما زالت محسوبة في المتصفح من آخر ${count} فاتورة ومشترى فقط، فقد تنقص أرقامها.`,
 };
 
 const en: typeof ar = {
@@ -137,7 +137,7 @@ const en: typeof ar = {
   dayReturns: 'Returns',
   dayNet: 'Net',
   partialNotice: (count) =>
-    `Note: the reports below are computed in the browser from the latest ${count} invoices only, so their figures may fall short. Use the "Sales summary" above for complete figures.`,
+    `Note: the sales and returns reports are computed on the server from every invoice. The financial, expenses, purchases and stock movement reports are still computed in the browser from the latest ${count} invoices and purchases only, so their figures may fall short.`,
 };
 
 export const reportsMessages = { ar, en };
