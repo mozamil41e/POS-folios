@@ -1,6 +1,8 @@
 import type { ReportPeriod } from '../../../shared/schemas/reports';
-import type { Language, SalesReportName, SalesReports } from '../../../shared/types';
+import type { Language, ServerReportName, ServerReports } from '../../../shared/types';
 import type { ReportDataset, ReportId } from './dataset';
+import { purchaseReportTables } from './purchase-report-tables';
+import { salesReportsMessages } from './sales-reports-messages';
 import {
   creditNotes,
   customerProfit,
@@ -12,19 +14,17 @@ import {
   returnedItems,
   slowMovers,
   topItems,
-  type Format,
 } from './sales-report-tables';
 
 /**
- * The reports screen's sales and returns reports, computed by the server
- * (R6.1b, owner 2026-12-05) over every document of the period, and built here
- * into the same tables the screen showed when it computed them from the
- * latest 100 invoices. A cost or profit the user may not see comes as null
- * and shows as a dash.
+ * The reports screen's reports computed by the server over every document of
+ * the period: sales and returns (R6.1b) and purchases, suppliers and vouchers
+ * (R6.1c, owner 2026-12-05), built here into the same tables the screen showed
+ * when it computed them from the latest documents it holds.
  */
 
 /** Each of these reports and the path the server computes it at. */
-export const SALES_REPORT_PATHS = {
+export const SERVER_REPORT_PATHS = {
   gross_profit: 'gross-profit',
   customer_profit: 'customer-profit',
   top_selling: 'top-items',
@@ -34,20 +34,26 @@ export const SALES_REPORT_PATHS = {
   payment_methods: 'payment-methods',
   sales_returns: 'credit-notes',
   returned_items: 'returned-items',
-} as const satisfies Partial<Record<ReportId, SalesReportName>>;
+  vouchers: 'vouchers',
+  revenues_expenses: 'revenues-expenses',
+  operating_expenses: 'operating-expenses',
+  suppliers_payables: 'supplier-payables',
+  purchases_vat: 'purchases',
+  purchases_by_supplier: 'purchases-by-supplier',
+} as const satisfies Partial<Record<ReportId, ServerReportName>>;
 
-export type SalesReportId = keyof typeof SALES_REPORT_PATHS;
+export type ServerReportId = keyof typeof SERVER_REPORT_PATHS;
 
-export const isSalesReport = (id: ReportId): id is SalesReportId => id in SALES_REPORT_PATHS;
+export const isServerReport = (id: ReportId): id is ServerReportId => id in SERVER_REPORT_PATHS;
 
 /** GET /api/v1/reports/<name> through the API client; null after a failure (already said). */
-export type LoadReport = <K extends SalesReportName>(name: K, period: ReportPeriod) => Promise<SalesReports[K] | null>;
+export type LoadReport = <K extends ServerReportName>(name: K, period: ReportPeriod) => Promise<ServerReports[K] | null>;
 
 /** A report with its figures, or without them yet (loading, failed). */
-export type SalesReportView = { [K in SalesReportName]: { name: K; data: SalesReports[K] | undefined } }[SalesReportName];
+export type ServerReportView = { [K in ServerReportName]: { name: K; data: ServerReports[K] | undefined } }[ServerReportName];
 
-/** Loads one report, keeping its name with its figures. */
-export async function fetchSalesReport(name: SalesReportName, period: ReportPeriod, load: LoadReport): Promise<SalesReportView | null> {
+/** Loads one report, keeping its name with its figures (one case per name keeps the types exact). */
+export async function fetchServerReport(name: ServerReportName, period: ReportPeriod, load: LoadReport): Promise<ServerReportView | null> {
   switch (name) {
     case 'daily-sales': {
       const data = await load(name, period);
@@ -85,10 +91,36 @@ export async function fetchSalesReport(name: SalesReportName, period: ReportPeri
       const data = await load(name, period);
       return data && { name, data };
     }
+    case 'purchases': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'purchases-by-supplier': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'supplier-payables': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'vouchers': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'operating-expenses': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'revenues-expenses': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
   }
 }
 
-function build(view: SalesReportView, f: Format): ReportDataset {
+function build(view: ServerReportView, lang: Language): ReportDataset {
+  const f = formatFor(lang);
+  const p = purchaseReportTables(lang);
   switch (view.name) {
     case 'daily-sales':
       return dailySales(view.data, f);
@@ -108,17 +140,28 @@ function build(view: SalesReportView, f: Format): ReportDataset {
       return grossProfit(view.data, f);
     case 'slow-movers':
       return slowMovers(view.data, f);
+    case 'purchases':
+      return p.purchases(view.data);
+    case 'purchases-by-supplier':
+      return p.purchasesBySupplier(view.data);
+    case 'supplier-payables':
+      return p.supplierPayables(view.data);
+    case 'vouchers':
+      return p.vouchers(view.data);
+    case 'operating-expenses':
+      return p.operatingExpenses(view.data);
+    case 'revenues-expenses':
+      return p.revenuesExpenses(view.data);
   }
 }
 
 /** Where the report stands: its figures came, are coming, failed, or the period is upside down. */
-export type SalesReportState = 'ready' | 'loading' | 'failed' | 'bad-range';
+export type ServerReportState = 'ready' | 'loading' | 'failed' | 'bad-range';
 
 /** The report as the screen shows it, with a line above the figures when they are not all there. */
-export function salesReportDataset(view: SalesReportView, state: SalesReportState, lang: Language): ReportDataset {
-  const f = formatFor(lang);
-  const dataset = build(view, f);
-  const { w } = f;
+export function serverReportDataset(view: ServerReportView, state: ServerReportState, lang: Language): ReportDataset {
+  const dataset = build(view, lang);
+  const w = salesReportsMessages[lang];
   if (state === 'loading') return { ...dataset, notice: { text: w.loading, tone: 'info' } };
   if (state === 'failed') return { ...dataset, notice: { text: w.failed, tone: 'warning' } };
   if (state === 'bad-range') return { ...dataset, notice: { text: w.badRange, tone: 'warning' } };

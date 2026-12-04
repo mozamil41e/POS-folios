@@ -5,6 +5,7 @@ import type { AuthUser } from '../../../../shared/types.ts';
 import { requireAuth, requirePermission } from '../../middleware/auth.ts';
 import { sendData } from '../../shared/respond.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { PURCHASE_REPORT_NAMES, purchaseReports } from './purchase-reports.ts';
 import { SALES_REPORT_NAMES, salesReports } from './sales-reports.ts';
 import { salesSummary } from './service.ts';
 
@@ -31,6 +32,14 @@ export function createReportsRouter(): Router {
       const period = valueOrThrow(parseReportPeriod(req.query as Record<string, unknown>));
       const user = res.locals.authUser as AuthUser;
       sendData(res, await salesReports[name](period, canViewCost(user)));
+    });
+  }
+
+  // The purchases, suppliers and vouchers reports (R6.1c, 2026-12-05), the same way.
+  for (const name of PURCHASE_REPORT_NAMES) {
+    router.get(`/api/v1/reports/${name}`, requireAuth(), requirePermission('reports.view'), async (req, res) => {
+      const period = valueOrThrow(parseReportPeriod(req.query as Record<string, unknown>));
+      sendData(res, await purchaseReports[name](period));
     });
   }
 

@@ -2,8 +2,8 @@ import type { ReportPeriod, ReportRange } from '../../../shared/schemas/reports'
 import type {
   AuditLogEntry,
   OrganizationSettings,
-  SalesReportName,
-  SalesReports,
+  ServerReportName,
+  ServerReports,
   SalesSummary,
   Voucher,
   VoucherChannel,
@@ -85,10 +85,10 @@ export function settingsActions(api: WorkspaceApi) {
     },
 
     /** The sales summary of a period, computed by the server (R6.1, GET /api/v1/reports/sales-summary); null after a failure, already reported. */
-    /** A sales or returns report of a period, computed by the server (R6.1b, GET /api/v1/reports/<name>); null after a failure, already reported. */
-    loadReport: async <K extends SalesReportName>(name: K, period: ReportPeriod): Promise<SalesReports[K] | null> => {
+    /** A report of a period computed by the server (R6.1b/c, GET /api/v1/reports/<name>); null after a failure, already reported. */
+    loadReport: async <K extends ServerReportName>(name: K, period: ReportPeriod): Promise<ServerReports[K] | null> => {
       const query = new URLSearchParams({ ...(period.from ? { from: period.from } : {}), ...(period.to ? { to: period.to } : {}) }).toString();
-      const body = await api.call<{ data: SalesReports[K] }>(`/api/v1/reports/${name}${query ? `?${query}` : ''}`, {}, t.reportLoadFailed);
+      const body = await api.call<{ data: ServerReports[K] }>(`/api/v1/reports/${name}${query ? `?${query}` : ''}`, {}, t.reportLoadFailed);
       return body?.data ?? null;
     },
 

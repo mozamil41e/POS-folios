@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Ban,
@@ -41,13 +41,13 @@ import { TablePagination, useTablePagination } from './TablePagination';
 import { Modal } from '../ui/Modal';
 import type { ReportCategoryId, ReportDataset, ReportId, ReportRow } from '../features/reports/dataset';
 import {
-  SALES_REPORT_PATHS,
-  fetchSalesReport,
-  isSalesReport,
-  salesReportDataset,
+  SERVER_REPORT_PATHS,
+  fetchServerReport,
+  isServerReport,
+  serverReportDataset,
   type LoadReport,
-  type SalesReportView,
-} from '../features/reports/sales-reports';
+  type ServerReportView,
+} from '../features/reports/server-reports';
 import type { ReportPeriod } from '../../shared/schemas/reports';
 
 interface ReportsCenterViewProps {
@@ -81,7 +81,7 @@ interface ReportsCenterViewProps {
     reference_no?: string;
   }) => Promise<boolean>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
-  /** The sales and returns reports, computed by the server over every document of the period (R6.1b). */
+  /** The reports computed by the server over every document of the period (R6.1b sales and returns, R6.1c purchases and vouchers). */
   onLoadReport: LoadReport;
 }
 
@@ -362,28 +362,35 @@ export function ReportsCenterView({
     return map;
   }, [products]);
 
-  // The sales and returns reports come from the server, over every document
-  // of the period (R6.1b, owner 2026-12-05); the others are still computed
-  // here from the lists the workspace loads.
-  const serverPath = activeReport && isSalesReport(activeReport) ? SALES_REPORT_PATHS[activeReport] : null;
+  // The sales, returns, purchases and vouchers reports come from the server,
+  // over every document of the period (R6.1b/c, owner 2026-12-05); the others
+  // are still computed here from the lists the workspace loads.
+  const serverPath = activeReport && isServerReport(activeReport) ? SERVER_REPORT_PATHS[activeReport] : null;
   const badRange = Boolean(fromDate && toDate && fromDate > toDate);
   const serverReport = useQuery({
     queryKey: ['report', serverPath, fromDate, toDate],
     queryFn: () => {
       const period: ReportPeriod = { ...(fromDate ? { from: fromDate } : {}), ...(toDate ? { to: toDate } : {}) };
-      return serverPath ? fetchSalesReport(serverPath, period, onLoadReport) : Promise.resolve(null);
+      return serverPath ? fetchServerReport(serverPath, period, onLoadReport) : Promise.resolve(null);
     },
     enabled: serverPath !== null && !badRange,
   });
   const serverData = serverReport.data;
+  // A voucher added or voided here changes the server's figures: ask them again
+  // (the reports and the sales summary above them, which counts the vouchers too).
+  const queryClient = useQueryClient();
+  const refreshServerFigures = () => {
+    void queryClient.invalidateQueries({ queryKey: ['report'] });
+    void queryClient.invalidateQueries({ queryKey: ['sales-summary'] });
+  };
   const serverPending = serverReport.isPending;
 
   const dataset = useMemo((): ReportDataset | null => {
     if (!activeReport) return null;
-    if (isSalesReport(activeReport)) {
-      const view: SalesReportView = serverData ?? { name: SALES_REPORT_PATHS[activeReport], data: undefined };
+    if (isServerReport(activeReport)) {
+      const view: ServerReportView = serverData ?? { name: SERVER_REPORT_PATHS[activeReport], data: undefined };
       const state = badRange ? 'bad-range' : serverData ? 'ready' : serverPending ? 'loading' : 'failed';
-      return salesReportDataset(view, state, lang);
+      return serverReportDataset(view, state, lang);
     }
 
     const scopedInvoices = invoices.filter((inv) =>
@@ -1029,218 +1036,6 @@ export function ReportsCenterView({
         };
       }
 
-      case 'vouchers': {
-        return {
-          title: isAr ? 'تقرير سندات القبض والصرف' : 'Receipt & Payment Vouchers Report',
-          subtitle: isAr
-            ? 'سجل كامل لسندات القبض النقدية والبنكية وسندات الصرف والمصروفات مع إمكانية الإضافة الفورية'
-            : 'Complete ledger of cash/bank receipt and payment vouchers with instant entry creation',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: true,
-          kpis: [
-            { label: isAr ? 'إجمالي سندات القبض' : 'Total Receipts', value: money(totalReceipts), tone: 'emerald' },
-            { label: isAr ? 'إجمالي سندات الصرف' : 'Total Payments', value: money(totalPayments), tone: 'amber' },
-            { label: isAr ? 'صافي السندات' : 'Net Vouchers', value: money(totalReceipts - totalPayments), tone: totalReceipts >= totalPayments ? 'emerald' : 'red' },
-            { label: isAr ? 'عدد السندات' : 'Voucher Count', value: String(scopedVouchers.length), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'no', label: isAr ? 'رقم السند' : 'Voucher #', align: 'start', mono: true },
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'type', label: isAr ? 'النوع' : 'Type', align: 'start' },
-            { key: 'channel', label: isAr ? 'القناة' : 'Channel', align: 'center' },
-            { key: 'party', label: isAr ? 'الجهة / البيان' : 'Party', align: 'start' },
-            { key: 'category', label: isAr ? 'التصنيف' : 'Category', align: 'start' },
-            { key: 'amount', label: isAr ? 'المبلغ' : 'Amount', align: 'end', mono: true },
-          ],
-          rows: scopedAllVouchers.map((v) => ({
-            id: `v-${v.id}`,
-            voucherId: v.status === 'void' ? undefined : v.id,
-            searchBlob: `${v.voucher_number} ${v.party_name} ${v.category} ${v.notes}${
-              v.status === 'void' ? ` ملغى void ${v.void_reason}` : ''
-            }`,
-            tone: v.voucher_type === 'receipt' ? 'positive' : 'negative',
-            cells: {
-              no: v.voucher_number,
-              date: v.voucher_date,
-              type:
-                v.status === 'void'
-                  ? isAr
-                    ? `ملغى — ${v.void_reason}`
-                    : `VOID — ${v.void_reason}`
-                  : v.voucher_type === 'receipt'
-                  ? isAr
-                    ? 'سند قبض (+)'
-                    : 'Receipt (+)'
-                  : isAr
-                  ? 'سند صرف (-)'
-                  : 'Payment (-)',
-              channel:
-                v.payment_channel === 'bank'
-                  ? isAr
-                    ? 'بنك / تحويل'
-                    : 'Bank'
-                  : isAr
-                  ? 'نقدي (الدرج)'
-                  : 'Cash',
-              party: v.party_name,
-              category: v.category,
-              amount: num(v.amount),
-            },
-          })),
-          totals: {
-            no: '',
-            date: '',
-            type: isAr ? 'صافي السندات' : 'Net Total',
-            channel: '',
-            party: '',
-            category: '',
-            amount: money(totalReceipts - totalPayments),
-          },
-        };
-      }
-
-      case 'revenues_expenses': {
-        const revExpRows: ReportRow[] = [
-          ...scopedSales.map((s) => ({
-            id: `rev-sale-${s.id}`,
-            searchBlob: `${s.invoice_number} ${s.customer_name}`,
-            tone: 'positive' as const,
-            cells: {
-              date: riyadhDayOf(s.created_at),
-              ref: s.invoice_number,
-              kind: isAr ? 'إيراد مبيعات' : 'Sales Revenue',
-              party: s.customer_name,
-              revenue: num(s.subtotal),
-              expense: '—',
-            },
-          })),
-          ...receiptVouchers.map((v) => ({
-            id: `rev-vch-${v.id}`,
-            searchBlob: `${v.voucher_number} ${v.party_name} ${v.category}`,
-            tone: 'positive' as const,
-            cells: {
-              date: v.voucher_date,
-              ref: v.voucher_number,
-              kind: isAr ? 'إيراد / سند قبض' : 'Receipt Revenue',
-              party: v.party_name,
-              revenue: num(v.amount),
-              expense: '—',
-            },
-          })),
-          ...scopedPurchases.map((p) => ({
-            id: `exp-po-${p.id}`,
-            searchBlob: `${p.purchase_number} ${p.supplier_name}`,
-            tone: 'warning' as const,
-            cells: {
-              date: riyadhDayOf(p.received_at || p.created_at),
-              ref: p.purchase_number,
-              kind: isAr ? 'مشتريات مخزون' : 'Inventory Purchase',
-              party: p.supplier_name,
-              revenue: '—',
-              expense: num(p.subtotal),
-            },
-          })),
-          ...paymentVouchers.map((v) => ({
-            id: `exp-vch-${v.id}`,
-            searchBlob: `${v.voucher_number} ${v.party_name} ${v.category}`,
-            tone: 'negative' as const,
-            cells: {
-              date: v.voucher_date,
-              ref: v.voucher_number,
-              kind: isAr ? `مصروف: ${v.category}` : `Expense: ${v.category}`,
-              party: v.party_name,
-              revenue: '—',
-              expense: num(v.amount),
-            },
-          })),
-        ].sort((a, b) => b.cells.date.localeCompare(a.cells.date));
-
-        const totalRev = netSalesSub + totalReceipts;
-        const totalExp = purchasesSub + totalPayments;
-
-        return {
-          title: isAr ? 'تقرير الإيرادات والمصروفات التفصيلي' : 'Detailed Revenues & Expenses Statement',
-          subtitle: isAr
-            ? 'كشف مقارن لكافة تدفقات الإيرادات مقابل فواتير المشتريات والمصروفات التشغيلية'
-            : 'Unified statement comparing sales/receipt inflows against purchases and operating expenses',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: true,
-          kpis: [
-            { label: isAr ? 'إجمالي الإيرادات' : 'Total Revenues', value: money(totalRev), tone: 'emerald' },
-            { label: isAr ? 'المشتريات والمصروفات' : 'Purchases & Expenses', value: money(totalExp), tone: 'amber' },
-            { label: isAr ? 'صافي التدفق التشغيلي' : 'Net Operating Cashflow', value: money(totalRev - totalExp), tone: totalRev >= totalExp ? 'emerald' : 'red' },
-            { label: isAr ? 'إجمالي الحركات' : 'Entries', value: String(revExpRows.length), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'ref', label: isAr ? 'المرجع' : 'Reference', align: 'start', mono: true },
-            { key: 'kind', label: isAr ? 'البند' : 'Type', align: 'start' },
-            { key: 'party', label: isAr ? 'الطرف / البيان' : 'Party', align: 'start' },
-            { key: 'revenue', label: isAr ? 'الإيراد' : 'Revenue', align: 'end', mono: true },
-            { key: 'expense', label: isAr ? 'المصروف / الشراء' : 'Expense', align: 'end', mono: true },
-          ],
-          rows: revExpRows,
-          totals: {
-            date: '',
-            ref: '',
-            kind: isAr ? 'الإجمالي' : 'Totals',
-            party: '',
-            revenue: num(totalRev),
-            expense: num(totalExp),
-          },
-        };
-      }
-
-      case 'operating_expenses': {
-        return {
-          title: isAr ? 'تقرير المصروفات التشغيلية' : 'Operating Expenses Report',
-          subtitle: isAr
-            ? 'تحليل سندات الصرف والمصروفات الإدارية والتشغيلية خلال الفترة المحددة'
-            : 'Breakdown of operating and administrative expense vouchers over the selected period',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: true,
-          kpis: [
-            { label: isAr ? 'إجمالي المصروفات' : 'Total Expenses', value: money(totalPayments), tone: 'red' },
-            { label: isAr ? 'مصروفات نقدية' : 'Cash Expenses', value: money(cashOutVouchers), tone: 'amber' },
-            { label: isAr ? 'مصروفات بنكية' : 'Bank Expenses', value: money(bankOutVouchers), tone: 'slate' },
-            { label: isAr ? 'عدد سندات الصرف' : 'Expense Vouchers', value: String(paymentVouchers.length), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'no', label: isAr ? 'رقم السند' : 'Voucher #', align: 'start', mono: true },
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'category', label: isAr ? 'بند المصروف' : 'Category', align: 'start' },
-            { key: 'party', label: isAr ? 'المستفيد' : 'Beneficiary', align: 'start' },
-            { key: 'channel', label: isAr ? 'طريقة الصرف' : 'Channel', align: 'center' },
-            { key: 'amount', label: isAr ? 'المبلغ' : 'Amount', align: 'end', mono: true },
-          ],
-          rows: paymentVouchers.map((v) => ({
-            id: `opexp-${v.id}`,
-            voucherId: v.id,
-            searchBlob: `${v.voucher_number} ${v.category} ${v.party_name} ${v.notes}`,
-            tone: 'negative',
-            cells: {
-              no: v.voucher_number,
-              date: v.voucher_date,
-              category: v.category,
-              party: v.party_name,
-              channel: v.payment_channel === 'bank' ? (isAr ? 'بنك' : 'Bank') : isAr ? 'نقدي' : 'Cash',
-              amount: num(v.amount),
-            },
-          })),
-          totals: {
-            no: '',
-            date: '',
-            category: isAr ? 'إجمالي المصروفات التشغيلية' : 'Total Operating Expenses',
-            party: '',
-            channel: '',
-            amount: money(totalPayments),
-          },
-        };
-      }
-
       case 'warehouse_stocktake': {
         const counted = products.filter(holdsStock);
         const totalUnits = counted.reduce((s, p) => s + Math.max(0, p.stock_qty), 0);
@@ -1547,167 +1342,6 @@ export function ReportsCenterView({
         };
       }
 
-      case 'suppliers_payables': {
-        const rowsData = suppliers.map((sup) => {
-          const supPos = scopedPurchases.filter((p) => p.supplier_id === sup.id);
-          const total = supPos.reduce((s, p) => s + p.grand_total, 0);
-          const paid = supPos.reduce((s, p) => s + p.paid_amount, 0);
-          return { sup, count: supPos.length, total, paid, due: total - paid };
-        });
-        return {
-          title: isAr ? 'تقرير ذمم ومستحقات الموردين' : 'Suppliers Payables Statement',
-          subtitle: isAr
-            ? 'أرصدة الموردين الدائنة وإجمالي التوريدات والمسدد والمتبقي'
-            : 'Supplier account payables, settled amounts, and outstanding balances',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'عدد الموردين' : 'Suppliers', value: String(suppliers.length), tone: 'slate' },
-            { label: isAr ? 'إجمالي المشتريات' : 'Total Purchases', value: money(purchasesGrand), tone: 'slate' },
-            { label: isAr ? 'المسدد للموردين' : 'Paid to Suppliers', value: money(purchasesPaid), tone: 'emerald' },
-            { label: isAr ? 'المستحق (الذمم الدائنة)' : 'Accounts Payable', value: money(suppliersPayable), tone: suppliersPayable > 0 ? 'amber' : 'emerald' },
-          ],
-          columns: [
-            { key: 'name', label: isAr ? 'المورد' : 'Supplier', align: 'start' },
-            { key: 'vat', label: isAr ? 'الرقم الضريبي' : 'VAT #', align: 'start', mono: true },
-            { key: 'count', label: isAr ? 'الفواتير' : 'POs', align: 'center', mono: true },
-            { key: 'total', label: isAr ? 'الإجمالي' : 'Total', align: 'end', mono: true },
-            { key: 'paid', label: isAr ? 'المسدد' : 'Paid', align: 'end', mono: true },
-            { key: 'due', label: isAr ? 'المتبقي' : 'Balance Due', align: 'end', mono: true },
-          ],
-          rows: rowsData.map((r) => ({
-            id: `sup-${r.sup.id}`,
-            searchBlob: `${r.sup.name_ar} ${r.sup.name_en} ${r.sup.vat_number}`,
-            tone: r.due > 0 ? 'warning' : 'positive',
-            cells: {
-              name: isAr ? r.sup.name_ar : r.sup.name_en,
-              vat: r.sup.vat_number || '—',
-              count: String(r.count),
-              total: num(r.total),
-              paid: num(r.paid),
-              due: num(r.due),
-            },
-          })),
-          totals: {
-            name: isAr ? 'الإجمالي' : 'Totals',
-            vat: '',
-            count: String(scopedPurchases.length),
-            total: num(purchasesGrand),
-            paid: num(purchasesPaid),
-            due: num(suppliersPayable),
-          },
-        };
-      }
-
-      case 'purchases_vat': {
-        return {
-          title: isAr ? 'تقرير فواتير المشتريات وضريبة المدخلات' : 'Purchase Invoices & Input VAT Report',
-          subtitle: isAr
-            ? 'سجل فواتير التوريد والمشتريات مع ضريبة المدخلات وحالة السداد للموردين'
-            : 'Supplier purchase invoices, recoverable input VAT, and payment settlement status',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'فواتير الشراء' : 'Purchase Orders', value: String(scopedPurchases.length), tone: 'slate' },
-            { label: isAr ? 'صافي المشتريات' : 'Purchases Subtotal', value: money(purchasesSub), tone: 'slate' },
-            { label: isAr ? 'ضريبة المدخلات (15%)' : 'Input VAT (15%)', value: money(purchasesInputVat), tone: 'emerald' },
-            { label: isAr ? 'إجمالي المشتريات (شامل)' : 'Grand Total', value: money(purchasesGrand), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'no', label: isAr ? 'رقم أمر الشراء' : 'PO #', align: 'start', mono: true },
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'supplier', label: isAr ? 'المورد' : 'Supplier', align: 'start' },
-            { key: 'sub', label: isAr ? 'قبل الضريبة' : 'Subtotal', align: 'end', mono: true },
-            { key: 'vat', label: isAr ? 'الضريبة' : 'Input VAT', align: 'end', mono: true },
-            { key: 'grand', label: isAr ? 'الإجمالي' : 'Grand Total', align: 'end', mono: true },
-            { key: 'due', label: isAr ? 'المتبقي' : 'Due', align: 'end', mono: true },
-          ],
-          rows: scopedPurchases.map((p) => ({
-            id: `po-${p.id}`,
-            searchBlob: `${p.purchase_number} ${p.supplier_name} ${p.supplier_invoice_no}`,
-            tone: p.grand_total - p.paid_amount > 0 ? 'warning' : 'positive',
-            cells: {
-              no: p.purchase_number,
-              date: riyadhDayOf(p.received_at || p.created_at),
-              supplier: p.supplier_name,
-              sub: num(p.subtotal),
-              vat: num(p.vat_total),
-              grand: num(p.grand_total),
-              due: num(Math.max(0, p.grand_total - p.paid_amount)),
-            },
-          })),
-          totals: {
-            no: '',
-            date: '',
-            supplier: isAr ? 'الإجمالي' : 'Totals',
-            sub: num(purchasesSub),
-            vat: num(purchasesInputVat),
-            grand: num(purchasesGrand),
-            due: num(suppliersPayable),
-          },
-        };
-      }
-
-      case 'purchases_by_supplier': {
-        const supMap = new Map<
-          number,
-          { name: string; count: number; sub: number; vat: number; grand: number; paid: number }
-        >();
-        for (const p of scopedPurchases) {
-          const prev = supMap.get(p.supplier_id) ?? {
-            name: p.supplier_name,
-            count: 0,
-            sub: 0,
-            vat: 0,
-            grand: 0,
-            paid: 0,
-          };
-          prev.count += 1;
-          prev.sub += p.subtotal;
-          prev.vat += p.vat_total;
-          prev.grand += p.grand_total;
-          prev.paid += p.paid_amount;
-          supMap.set(p.supplier_id, prev);
-        }
-        const list = Array.from(supMap.entries()).sort((a, b) => b[1].grand - a[1].grand);
-        return {
-          title: isAr ? 'تقرير المشتريات حسب المورد' : 'Purchases by Supplier Report',
-          subtitle: isAr
-            ? 'تحليل حجم التوريد لكل مورد وإجمالي الضريبة والمبالغ المتبقية'
-            : 'Procurement volume, input VAT, and outstanding balances grouped by supplier',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'الموردون النشطون' : 'Active Suppliers', value: String(list.length), tone: 'slate' },
-            { label: isAr ? 'إجمالي التوريدات' : 'Total Procured', value: money(purchasesGrand), tone: 'slate' },
-            { label: isAr ? 'المسدد' : 'Settled', value: money(purchasesPaid), tone: 'emerald' },
-            { label: isAr ? 'الذمم المستحقة' : 'Outstanding', value: money(suppliersPayable), tone: suppliersPayable > 0 ? 'amber' : 'emerald' },
-          ],
-          columns: [
-            { key: 'name', label: isAr ? 'المورد' : 'Supplier', align: 'start' },
-            { key: 'count', label: isAr ? 'عدد الفواتير' : 'Invoices', align: 'center', mono: true },
-            { key: 'sub', label: isAr ? 'صافي المشتريات' : 'Subtotal', align: 'end', mono: true },
-            { key: 'vat', label: isAr ? 'الضريبة' : 'VAT', align: 'end', mono: true },
-            { key: 'grand', label: isAr ? 'الإجمالي' : 'Grand Total', align: 'end', mono: true },
-            { key: 'due', label: isAr ? 'المتبقي' : 'Due', align: 'end', mono: true },
-          ],
-          rows: list.map(([id, s]) => ({
-            id: `pbs-${id}`,
-            searchBlob: s.name,
-            cells: {
-              name: s.name,
-              count: String(s.count),
-              sub: num(s.sub),
-              vat: num(s.vat),
-              grand: num(s.grand),
-              due: num(Math.max(0, s.grand - s.paid)),
-            },
-          })),
-        };
-      }
     }
   }, [
     activeReport,
@@ -1936,7 +1570,9 @@ export function ReportsCenterView({
       );
       return;
     }
-    void onVoidVoucher(id, reason.trim());
+    void onVoidVoucher(id, reason.trim()).then((ok) => {
+      if (ok) refreshServerFigures();
+    });
   };
 
   const handleSubmitVoucher = async (e: React.FormEvent) => {
@@ -1957,6 +1593,7 @@ export function ReportsCenterView({
       });
       // Keep what was typed when the voucher was not saved.
       if (!ok) return;
+      refreshServerFigures();
       setVoucherForm((prev) => ({
         ...prev,
         party_name: '',

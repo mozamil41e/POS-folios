@@ -62,6 +62,12 @@
 | `GET` | `/api/v1/reports/customer-profit` | `reports.view` | أرباح العملاء (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/gross-profit` | `reports.view` | مجمل الربح لكل فاتورة (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/slow-movers` | `reports.view` | الأصناف الراكدة (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/purchases` | `reports.view` | فواتير المشتريات وضريبة المدخلات (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/purchases-by-supplier` | `reports.view` | المشتريات حسب المورد (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/supplier-payables` | `reports.view` | ذمم ومستحقات الموردين (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/vouchers` | `reports.view` | سندات القبض والصرف (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/operating-expenses` | `reports.view` | المصروفات التشغيلية (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/revenues-expenses` | `reports.view` | الإيرادات والمصروفات (محسوب في الخادم من كل مستندات الفترة) |
 
 ## Users
 

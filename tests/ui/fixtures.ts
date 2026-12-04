@@ -4,7 +4,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { riyadhDayOf } from '../../shared/dates.ts';
 import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
-import type { LoadReport } from '../../src/features/reports/sales-reports.ts';
+import type { LoadReport } from '../../src/features/reports/server-reports.ts';
 import type { LedgerPage, LedgerQuery } from '../../src/features/sales/types.ts';
 import type {
   AuthUser,
@@ -14,8 +14,8 @@ import type {
   OrganizationSettings,
   PermissionKey,
   Product,
-  SalesReportName,
-  SalesReports,
+  ServerReportName,
+  ServerReports,
 } from '../../shared/types.ts';
 import type { ReportPeriod } from '../../shared/schemas/reports.ts';
 
@@ -224,8 +224,8 @@ export function fakeLedger(invoices: Invoice[]) {
   });
 }
 
-/** Every sales report with nothing in it, as the server answers a period without documents. */
-export const EMPTY_REPORTS: SalesReports = {
+/** Every server report with nothing in it, as the server answers a period without documents. */
+export const EMPTY_REPORTS: ServerReports = {
   'daily-sales': { days: [], totals: { sales: 0, returns: 0, subtotal: 0, vat: 0, total: 0 } },
   'payment-methods': {
     cash: { invoices: 0, received: 0, refunded: 0 },
@@ -239,6 +239,12 @@ export const EMPTY_REPORTS: SalesReports = {
   'customer-profit': { rows: [], row_count: 0, totals: { invoices: 0, net_sales: 0, cost: 0, profit: 0 } },
   'gross-profit': { rows: [], row_count: 0, totals: { net_sales: 0, cost: 0, profit: 0 } },
   'slow-movers': { rows: [], row_count: 0, totals: { zero_sale: 0, capital: 0, stock_value: 0 } },
+  purchases: { rows: [], row_count: 0, totals: { count: 0, subtotal: 0, vat: 0, total: 0, paid: 0, due: 0 } },
+  'purchases-by-supplier': { rows: [], row_count: 0, totals: { total: 0, paid: 0, due: 0 } },
+  'supplier-payables': { rows: [], row_count: 0, totals: { suppliers: 0, invoices: 0, total: 0, paid: 0, due: 0 } },
+  vouchers: { rows: [], row_count: 0, totals: { receipts: 0, payments: 0, active: 0 } },
+  'operating-expenses': { rows: [], row_count: 0, totals: { total: 0, cash: 0, bank: 0 } },
+  'revenues-expenses': { rows: [], row_count: 0, totals: { revenue: 0, expense: 0 } },
 };
 
 /**
@@ -246,9 +252,9 @@ export const EMPTY_REPORTS: SalesReports = {
  * others empty. `asked` records each call (a mock of the generic loader
  * itself would lose its types).
  */
-export function fakeReports(reports: Partial<SalesReports> = {}) {
-  const all: SalesReports = { ...EMPTY_REPORTS, ...reports };
-  const asked = vi.fn<(name: SalesReportName, period: ReportPeriod) => void>();
+export function fakeReports(reports: Partial<ServerReports> = {}) {
+  const all: ServerReports = { ...EMPTY_REPORTS, ...reports };
+  const asked = vi.fn<(name: ServerReportName, period: ReportPeriod) => void>();
   const load: LoadReport = async (name, period) => {
     asked(name, period);
     return all[name];

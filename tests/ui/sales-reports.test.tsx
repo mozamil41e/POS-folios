@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
-import type { LoadReport } from '../../src/features/reports/sales-reports.ts';
+import type { LoadReport } from '../../src/features/reports/server-reports.ts';
 import { riyadhToday } from '../../shared/dates.ts';
 import type { Invoice, SalesReports } from '../../shared/types.ts';
 import { INVOICE, SETTINGS, admin, callback, fakeReports, resolves, withQueries } from './fixtures.ts';
@@ -199,12 +199,12 @@ describe('the notice about the latest 100 invoices', () => {
   it('stays on the reports computed in the browser, not on the server ones', async () => {
     const many: Invoice[] = Array.from({ length: 100 }, (_, i) => ({ ...INVOICE, id: 1000 + i, invoice_number: `INV-2026-${1000 + i}` }));
     renderReports(fakeReports(REPORTS), many);
-    expect(screen.getByRole('note').textContent).toContain('تقارير المبيعات والمرتجعات محسوبة في الخادم');
+    expect(screen.getByRole('note').textContent).toContain('تقارير المبيعات والمرتجعات والمشتريات والسندات محسوبة في الخادم');
     openReport('تقرير المبيعات اليومي');
     await screen.findByText('2402.35');
     expect(screen.queryByRole('note')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /دليل التقارير/ }));
-    openReport('تقرير سندات القبض والصرف');
+    openReport('تقرير ميزان المراجعة');
     expect(within(document.body).getByRole('note')).toBeTruthy();
   });
 });

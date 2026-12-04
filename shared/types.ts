@@ -526,3 +526,113 @@ export interface SalesReports {
 }
 
 export type SalesReportName = keyof SalesReports;
+
+// ----------------------------- purchases and vouchers reports (R6.1c, 2026-12-05)
+//
+// The reports screen's purchases, suppliers and vouchers reports, computed by
+// the server over every document of a period, as the sales reports above. A
+// purchase counts on the Riyadh day it was received, a voucher on its date; a
+// void voucher is listed but counts in no total.
+
+/** A purchase invoice: its amounts and what is still owed on it (never below 0). */
+export interface PurchaseRow {
+  id: number;
+  purchase_number: string;
+  business_date: string;
+  supplier_name: string;
+  supplier_invoice_no: string;
+  subtotal: number;
+  vat_total: number;
+  grand_total: number;
+  due: number;
+}
+
+export interface PurchasesReport extends ReportList<PurchaseRow> {
+  /** due: everything not paid yet (total less paid). */
+  totals: { count: number; subtotal: number; vat: number; total: number; paid: number; due: number };
+}
+
+/** A supplier the period bought from: invoices, amounts, and what is still owed (never below 0). */
+export interface SupplierPurchasesRow {
+  supplier_id: number;
+  name: string;
+  invoices: number;
+  subtotal: number;
+  vat: number;
+  total: number;
+  due: number;
+}
+
+export interface PurchasesBySupplierReport extends ReportList<SupplierPurchasesRow> {
+  totals: { total: number; paid: number; due: number };
+}
+
+/** A registered supplier: the period's purchases, what was paid on them, what is left. */
+export interface SupplierPayableRow {
+  id: number;
+  name_ar: string;
+  name_en: string;
+  vat_number: string;
+  invoices: number;
+  total: number;
+  paid: number;
+  due: number;
+}
+
+export interface SupplierPayablesReport extends ReportList<SupplierPayableRow> {
+  /** suppliers: how many are registered. */
+  totals: { suppliers: number; invoices: number; total: number; paid: number; due: number };
+}
+
+export type VoucherRow = Pick<
+  Voucher,
+  'id' | 'voucher_number' | 'voucher_date' | 'voucher_type' | 'payment_channel' | 'party_name' | 'category' | 'notes' | 'amount' | 'status' | 'void_reason'
+>;
+
+export interface VouchersReport extends ReportList<VoucherRow> {
+  /** Active vouchers only; active: how many. */
+  totals: { receipts: number; payments: number; active: number };
+}
+
+export type ExpenseRow = Pick<Voucher, 'id' | 'voucher_number' | 'voucher_date' | 'category' | 'party_name' | 'notes' | 'payment_channel' | 'amount'>;
+
+/** The active payment vouchers. */
+export interface OperatingExpensesReport extends ReportList<ExpenseRow> {
+  totals: { total: number; cash: number; bank: number };
+}
+
+/**
+ * A line of the revenues and expenses statement: a sale or a receipt voucher
+ * (revenue), a credit note (revenue taken back, negative: owner's option a,
+ * 2026-12-05), a purchase or a payment voucher (expense). Before VAT.
+ */
+export interface RevenueExpenseRow {
+  kind: 'sale' | 'credit_note' | 'receipt' | 'purchase' | 'payment';
+  id: number;
+  date: string;
+  reference: string;
+  party: string;
+  /** The voucher's category; empty for sales and purchases. */
+  category: string;
+  amount: number;
+}
+
+export interface RevenuesExpensesReport extends ReportList<RevenueExpenseRow> {
+  totals: { revenue: number; expense: number };
+}
+
+/** Each purchases or vouchers report by the name in its path. */
+export interface PurchaseReports {
+  purchases: PurchasesReport;
+  'purchases-by-supplier': PurchasesBySupplierReport;
+  'supplier-payables': SupplierPayablesReport;
+  vouchers: VouchersReport;
+  'operating-expenses': OperatingExpensesReport;
+  'revenues-expenses': RevenuesExpensesReport;
+}
+
+export type PurchaseReportName = keyof PurchaseReports;
+
+/** Every report the server computes for the reports screen (GET /api/v1/reports/<name>). */
+export type ServerReports = SalesReports & PurchaseReports;
+export type ServerReportName = keyof ServerReports;

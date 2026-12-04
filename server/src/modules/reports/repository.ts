@@ -197,6 +197,7 @@ export const reports = {
         'invoice_type_code',
         'related_invoice_number',
         'created_at',
+        'business_date',
         'customer_name',
         'subtotal',
         'vat_total',
@@ -209,7 +210,14 @@ export const reports = {
       .orderBy('id', 'desc')
       .limit(limit)
       .execute();
-    return rows.map((r) => ({ ...r, id: num(r.id), subtotal: num(r.subtotal), vat_total: num(r.vat_total), grand_total: num(r.grand_total) }));
+    return rows.map((r) => ({
+      ...r,
+      id: num(r.id),
+      business_date: String(r.business_date).slice(0, 10),
+      subtotal: num(r.subtotal),
+      vat_total: num(r.vat_total),
+      grand_total: num(r.grand_total),
+    }));
   },
 
   /** The cost of these documents' lines when sold, per document. */
@@ -298,5 +306,89 @@ export const reports = {
       .orderBy('id')
       .execute();
     return rows.map((r) => ({ ...r, id: num(r.id), stock_qty: num(r.stock_qty), cost_price: num(r.cost_price) }));
+  },
+
+  /** The period's purchases, by the day received, latest first, at most `limit`. */
+  async purchaseDocuments(q: Executor, from: string, to: string, limit: number) {
+    const rows = await q
+      .selectFrom('purchases')
+      .select(['id', 'purchase_number', 'business_date', 'supplier_name', 'supplier_invoice_no', 'subtotal', 'vat_total', 'grand_total', 'paid_amount'])
+      .where('business_date', '>=', from)
+      .where('business_date', '<=', to)
+      .orderBy('business_date', 'desc')
+      .orderBy('id', 'desc')
+      .limit(limit)
+      .execute();
+    return rows.map((r) => ({
+      ...r,
+      id: num(r.id),
+      business_date: String(r.business_date).slice(0, 10),
+      subtotal: num(r.subtotal),
+      vat_total: num(r.vat_total),
+      grand_total: num(r.grand_total),
+      paid_amount: num(r.paid_amount),
+    }));
+  },
+
+  /** Per supplier: the period's purchases, before VAT, VAT, total and what was paid on them. */
+  async purchasesBySupplier(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('purchases')
+      .select((eb) => [
+        'supplier_id',
+        sql<string>`MAX(supplier_name)`.as('name'),
+        eb.fn.countAll<number>().as('count'),
+        eb.fn.sum<number>('subtotal').as('net'),
+        eb.fn.sum<number>('vat_total').as('vat'),
+        eb.fn.sum<number>('grand_total').as('total'),
+        eb.fn.sum<number>('paid_amount').as('paid'),
+      ])
+      .where('business_date', '>=', from)
+      .where('business_date', '<=', to)
+      .groupBy('supplier_id')
+      .execute();
+    return rows.map((r) => ({
+      supplier_id: num(r.supplier_id),
+      name: String(r.name ?? ''),
+      count: num(r.count),
+      net: num(r.net),
+      vat: num(r.vat),
+      total: num(r.total),
+      paid: num(r.paid),
+    }));
+  },
+
+  /** Every registered supplier, newest first (as the suppliers list). */
+  async suppliers(q: Executor) {
+    const rows = await q.selectFrom('suppliers').select(['id', 'name_ar', 'name_en', 'vat_number']).orderBy('id', 'desc').execute();
+    return rows.map((r) => ({ ...r, id: num(r.id) }));
+  },
+
+  /** The period's vouchers by their date, latest first, at most `limit`: of one type and active only when asked. */
+  async voucherDocuments(q: Executor, from: string, to: string, filter: { type?: string; activeOnly?: boolean }, limit: number) {
+    const rows = await q
+      .selectFrom('vouchers')
+      .select(['id', 'voucher_number', 'voucher_date', 'voucher_type', 'payment_channel', 'party_name', 'category', 'notes', 'amount', 'status', 'void_reason'])
+      .where('voucher_date', '>=', from)
+      .where('voucher_date', '<=', to)
+      .$if(filter.type !== undefined, (qb) => qb.where('voucher_type', '=', filter.type ?? ''))
+      .$if(Boolean(filter.activeOnly), (qb) => qb.where('status', '=', 'active'))
+      .orderBy('voucher_date', 'desc')
+      .orderBy('id', 'desc')
+      .limit(limit)
+      .execute();
+    return rows.map((r) => ({ ...r, id: num(r.id), voucher_date: String(r.voucher_date).slice(0, 10), amount: num(r.amount) }));
+  },
+
+  /** Per type, channel and status: how many vouchers, and their amounts. */
+  async voucherSums(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('vouchers')
+      .select((eb) => ['voucher_type', 'payment_channel', 'status', eb.fn.countAll<number>().as('count'), eb.fn.sum<number>('amount').as('amount')])
+      .where('voucher_date', '>=', from)
+      .where('voucher_date', '<=', to)
+      .groupBy(['voucher_type', 'payment_channel', 'status'])
+      .execute();
+    return rows.map((r) => ({ type: String(r.voucher_type), channel: String(r.payment_channel), status: String(r.status), count: num(r.count), amount: num(r.amount) }));
   },
 };

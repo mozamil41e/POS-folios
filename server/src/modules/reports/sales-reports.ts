@@ -6,11 +6,11 @@ import type {
   CustomerProfitRow,
   InvoiceTypeCode,
   ItemSalesRow,
-  ReportList,
   SalesReportName,
   SalesReports,
 } from '../../../../shared/types.ts';
 import { kysely } from '../../db/kysely.ts';
+import { bounds, capped } from './period.ts';
 import { reports, type InvoiceDayRow } from './repository.ts';
 
 /**
@@ -22,20 +22,12 @@ import { reports, type InvoiceDayRow } from './repository.ts';
  * costs. Money is rounded once, here.
  */
 
-/** "All periods": every business day the columns can hold. */
-const FIRST_DAY = '1000-01-01';
-const LAST_DAY = '9999-12-31';
-const bounds = (period: ReportPeriod) => ({ from: period.from ?? FIRST_DAY, to: period.to ?? LAST_DAY });
 
 const SALE = DOCUMENT_TYPES.SALES_INVOICE;
 const CREDIT = DOCUMENT_TYPES.CREDIT_NOTE;
 const signOf = (type: string) => (type === CREDIT ? -1 : 1);
 const roundQty = (value: number) => Math.round(value * 1000) / 1000;
 
-/** At most REPORT_ROW_LIMIT rows (owner's option a); the count says how many there are. */
-function capped<T>(rows: T[]): ReportList<T> {
-  return { rows: rows.slice(0, REPORT_ROW_LIMIT), row_count: rows.length };
-}
 
 /** The period's sales and credit notes, summed (counts, before VAT, VAT, with VAT). */
 function documentTotals(days: readonly InvoiceDayRow[]) {
@@ -123,7 +115,7 @@ async function creditNotes(period: ReportPeriod): Promise<SalesReports['credit-n
   const [days, docs] = await Promise.all([reports.invoiceDays(kysely, from, to), reports.documents(kysely, from, to, CREDIT, REPORT_ROW_LIMIT)]);
   const { returns } = documentTotals(days);
   return {
-    rows: docs.map(({ invoice_type_code: _type, subtotal: _subtotal, ...doc }) => doc),
+    rows: docs.map(({ invoice_type_code: _type, subtotal: _subtotal, business_date: _day, ...doc }) => doc),
     row_count: returns.count,
     totals: { count: returns.count, subtotal: returns.net, vat: returns.vat, total: returns.total },
   };
