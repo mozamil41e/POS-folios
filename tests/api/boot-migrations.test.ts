@@ -163,11 +163,18 @@ describe.skipIf(!server)('the built-in start-up of server/src/main.ts (R3.5)', (
         SETUP_TOKEN: 'boot-test-token-0123456789',
         DB_NAME: t.name,
         PORT: String(port),
-        LOG_LEVEL: 'silent',
+        // Errors only, kept below: when the server never answers, they say why (CI, 2026-12-04).
+        LOG_LEVEL: 'error',
         VITEST: '',
       },
-      stdio: 'ignore',
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
+    let output = '';
+    const keep = (chunk: Buffer) => {
+      output = (output + chunk.toString()).slice(-4000);
+    };
+    child.stdout?.on('data', keep);
+    child.stderr?.on('data', keep);
     try {
       let health: { status: number; body: unknown } | undefined;
       for (let i = 0; i < 120 && !health; i++) {
@@ -178,7 +185,7 @@ describe.skipIf(!server)('the built-in start-up of server/src/main.ts (R3.5)', (
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
       }
-      expect(health).toEqual({ status: 200, body: { data: { status: 'ok' } } });
+      expect(health, `the server never answered; its last output:\n${output || '(nothing)'}`).toEqual({ status: 200, body: { data: { status: 'ok' } } });
       expect(await pendingMigrations(t.kysely)).toEqual([]);
       const status = await fetch(`http://127.0.0.1:${port}/api/v1/auth/status`);
       expect(await status.json()).toEqual({ data: { hasUsers: false, setupTokenRequired: true } });
