@@ -72,10 +72,7 @@ function renderReports(options: { load?: LoadReport; user?: ReturnType<typeof ad
         settings={SETTINGS}
         invoices={[]}
         products={[]}
-        customers={[]}
-        suppliers={[]}
         purchases={[]}
-        movements={[]}
         vouchers={[]}
         onStockMovement={resolves(true)}
         onNotify={callback()}

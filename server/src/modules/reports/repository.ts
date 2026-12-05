@@ -23,6 +23,28 @@ export interface InvoiceDayRow {
   card: number;
 }
 
+/** Which movements a stock report reads (R6.1d): of one product, or the write-offs only. */
+export interface MovementFilter {
+  productId?: number;
+  /** Adjustments that took stock out: damaged, expired or missing goods. */
+  writeOffs?: boolean;
+}
+
+/**
+ * The movements between two UTC moments (the Riyadh days' bounds; null: no
+ * bound) that a filter keeps, joined to their product. Read along
+ * idx_stock_movements_created, or idx_stock_movements_product for one product.
+ */
+function movementsIn(q: Executor, fromUtc: string | null, toUtc: string | null, filter: MovementFilter) {
+  return q
+    .selectFrom('stock_movements as sm')
+    .innerJoin('products as p', 'p.id', 'sm.product_id')
+    .$if(fromUtc !== null, (qb) => qb.where('sm.created_at', '>=', fromUtc ?? ''))
+    .$if(toUtc !== null, (qb) => qb.where('sm.created_at', '<', toUtc ?? ''))
+    .$if(filter.productId !== undefined, (qb) => qb.where('sm.product_id', '=', filter.productId ?? 0))
+    .$if(Boolean(filter.writeOffs), (qb) => qb.where('sm.type', '=', 'adjustment').where('sm.qty_delta', '<', 0));
+}
+
 export const reports = {
   /** Sales invoices and credit notes, summed per day and per type. */
   async invoiceDays(q: Executor, from: string, to: string): Promise<InvoiceDayRow[]> {
@@ -390,5 +412,49 @@ export const reports = {
       .groupBy(['voucher_type', 'payment_channel', 'status'])
       .execute();
     return rows.map((r) => ({ type: String(r.voucher_type), channel: String(r.payment_channel), status: String(r.status), count: num(r.count), amount: num(r.amount) }));
+  },
+
+  /** The movements a filter keeps, latest first, at most `limit`, with their product and its cost price today. */
+  async movementDocuments(q: Executor, fromUtc: string | null, toUtc: string | null, filter: MovementFilter, limit: number) {
+    const rows = await movementsIn(q, fromUtc, toUtc, filter)
+      .select([
+        'sm.id',
+        'sm.created_at',
+        'sm.product_id',
+        'p.sku',
+        'p.name_ar',
+        'p.name_en',
+        'sm.type',
+        'sm.qty_delta',
+        'sm.balance_after',
+        'sm.reference_no',
+        'sm.notes',
+        'p.cost_price',
+      ])
+      .orderBy('sm.created_at', 'desc')
+      .orderBy('sm.id', 'desc')
+      .limit(limit)
+      .execute();
+    return rows.map((r) => ({
+      ...r,
+      id: num(r.id),
+      product_id: num(r.product_id),
+      qty_delta: num(r.qty_delta),
+      balance_after: num(r.balance_after),
+      cost_price: num(r.cost_price),
+    }));
+  },
+
+  /** The same movements summed: how many, what came in, what went out, and what went out at today's cost. */
+  async movementSums(q: Executor, fromUtc: string | null, toUtc: string | null, filter: MovementFilter) {
+    const row = await movementsIn(q, fromUtc, toUtc, filter)
+      .select((eb) => [
+        eb.fn.countAll<number>().as('count'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta > 0 THEN sm.qty_delta ELSE 0 END)`.as('qty_in'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta ELSE 0 END)`.as('qty_out'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta * p.cost_price ELSE 0 END)`.as('out_cost'),
+      ])
+      .executeTakeFirst();
+    return { count: num(row?.count), qtyIn: num(row?.qty_in), qtyOut: num(row?.qty_out), outCost: num(row?.out_cost) };
   },
 };

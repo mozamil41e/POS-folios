@@ -1,4 +1,4 @@
-import type { ReportPeriod, ReportRange } from '../../../shared/schemas/reports';
+import type { ReportQuery, ReportRange } from '../../../shared/schemas/reports';
 import type {
   AuditLogEntry,
   OrganizationSettings,
@@ -86,8 +86,12 @@ export function settingsActions(api: WorkspaceApi) {
 
     /** The sales summary of a period, computed by the server (R6.1, GET /api/v1/reports/sales-summary); null after a failure, already reported. */
     /** A report of a period computed by the server (R6.1b/c, GET /api/v1/reports/<name>); null after a failure, already reported. */
-    loadReport: async <K extends ServerReportName>(name: K, period: ReportPeriod): Promise<ServerReports[K] | null> => {
-      const query = new URLSearchParams({ ...(period.from ? { from: period.from } : {}), ...(period.to ? { to: period.to } : {}) }).toString();
+    loadReport: async <K extends ServerReportName>(name: K, period: ReportQuery): Promise<ServerReports[K] | null> => {
+      const query = new URLSearchParams({
+        ...(period.from ? { from: period.from } : {}),
+        ...(period.to ? { to: period.to } : {}),
+        ...(period.productId ? { product_id: String(period.productId) } : {}),
+      }).toString();
       const body = await api.call<{ data: ServerReports[K] }>(`/api/v1/reports/${name}${query ? `?${query}` : ''}`, {}, t.reportLoadFailed);
       return body?.data ?? null;
     },

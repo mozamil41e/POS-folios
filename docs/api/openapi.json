@@ -2181,6 +2181,130 @@
         }
       }
     },
+    "/api/v1/reports/stock-movements": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Every stock movement of the period (by its Riyadh day), latest first, with its product, and what came in and went out; product_id keeps one product; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows (row_count says how many)",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsStockMovements",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "StockMovementsReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/wastage": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The write-offs of the period (adjustments that took stock out), valued at the cost price today; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows (row_count says how many)",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsWastage",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "WastageReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [

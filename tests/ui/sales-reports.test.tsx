@@ -67,10 +67,7 @@ function renderReports(load: LoadReport = fakeReports(REPORTS), invoices: Invoic
         settings={SETTINGS}
         invoices={invoices}
         products={[]}
-        customers={[]}
-        suppliers={[]}
         purchases={[]}
-        movements={[]}
         vouchers={[]}
         onCreateVoucher={resolves(true)}
         onVoidVoucher={resolves(true)}
@@ -199,7 +196,7 @@ describe('the notice about the latest 100 invoices', () => {
   it('stays on the reports computed in the browser, not on the server ones', async () => {
     const many: Invoice[] = Array.from({ length: 100 }, (_, i) => ({ ...INVOICE, id: 1000 + i, invoice_number: `INV-2026-${1000 + i}` }));
     renderReports(fakeReports(REPORTS), many);
-    expect(screen.getByRole('note').textContent).toContain('تقارير المبيعات والمرتجعات والمشتريات والسندات محسوبة في الخادم');
+    expect(screen.getByRole('note').textContent).toContain('كل التقارير محسوبة في الخادم من كل المستندات، إلا التقارير المالية');
     openReport('تقرير المبيعات اليومي');
     await screen.findByText('2402.35');
     expect(screen.queryByRole('note')).toBeNull();

@@ -40,7 +40,7 @@ describe('the OpenAPI document of API v1', () => {
   it('documents every v1 route the app declares, and only those', () => {
     expect(new Set(documented).size).toBe(documented.length);
     expect([...documented].sort()).toEqual(declaredV1Routes(t.app));
-    expect(documented).toHaveLength(72); // R3.4: GET /api/v1/audit-logs; the logo's PUT and DELETE; R6.1: the sales summary; R6.1b: 9 sales reports; R6.1c: 6 purchases and vouchers reports
+    expect(documented).toHaveLength(74); // R3.4: GET /api/v1/audit-logs; the logo's PUT and DELETE; R6.1: the sales summary; R6.1b: 9 sales reports; R6.1c: 6 purchases and vouchers reports; R6.1d: 2 stock movement reports
   });
 
   it('runs every documented example against the API, in order, with its status', async () => {

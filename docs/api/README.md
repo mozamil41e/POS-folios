@@ -68,6 +68,8 @@
 | `GET` | `/api/v1/reports/vouchers` | `reports.view` | سندات القبض والصرف (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/operating-expenses` | `reports.view` | المصروفات التشغيلية (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/revenues-expenses` | `reports.view` | الإيرادات والمصروفات (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/stock-movements` | `reports.view` | عمليات الأصناف خلال فترة (محسوب في الخادم من كل حركات الفترة) |
+| `GET` | `/api/v1/reports/wastage` | `reports.view` | إهلاك المنتجات (محسوب في الخادم من كل حركات الفترة) |
 
 ## Users
 

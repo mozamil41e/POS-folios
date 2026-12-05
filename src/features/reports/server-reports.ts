@@ -1,6 +1,7 @@
-import type { ReportPeriod } from '../../../shared/schemas/reports';
+import type { ReportQuery } from '../../../shared/schemas/reports';
 import type { Language, ServerReportName, ServerReports } from '../../../shared/types';
 import type { ReportDataset, ReportId } from './dataset';
+import { movementReportTables } from './movement-report-tables';
 import { purchaseReportTables } from './purchase-report-tables';
 import { salesReportsMessages } from './sales-reports-messages';
 import {
@@ -18,8 +19,8 @@ import {
 
 /**
  * The reports screen's reports computed by the server over every document of
- * the period: sales and returns (R6.1b) and purchases, suppliers and vouchers
- * (R6.1c, owner 2026-12-05), built here into the same tables the screen showed
+ * the period: sales and returns (R6.1b), purchases, suppliers and vouchers
+ * (R6.1c) and stock movements (R6.1d, owner 2026-12-05), built here into the same tables the screen showed
  * when it computed them from the latest documents it holds.
  */
 
@@ -40,20 +41,22 @@ export const SERVER_REPORT_PATHS = {
   suppliers_payables: 'supplier-payables',
   purchases_vat: 'purchases',
   purchases_by_supplier: 'purchases-by-supplier',
+  item_operations: 'stock-movements',
+  product_wastage: 'wastage',
 } as const satisfies Partial<Record<ReportId, ServerReportName>>;
 
 export type ServerReportId = keyof typeof SERVER_REPORT_PATHS;
 
 export const isServerReport = (id: ReportId): id is ServerReportId => id in SERVER_REPORT_PATHS;
 
-/** GET /api/v1/reports/<name> through the API client; null after a failure (already said). */
-export type LoadReport = <K extends ServerReportName>(name: K, period: ReportPeriod) => Promise<ServerReports[K] | null>;
+/** GET /api/v1/reports/<name> through the API client (the period, and one product where a report filters by it); null after a failure (already said). */
+export type LoadReport = <K extends ServerReportName>(name: K, query: ReportQuery) => Promise<ServerReports[K] | null>;
 
 /** A report with its figures, or without them yet (loading, failed). */
 export type ServerReportView = { [K in ServerReportName]: { name: K; data: ServerReports[K] | undefined } }[ServerReportName];
 
 /** Loads one report, keeping its name with its figures (one case per name keeps the types exact). */
-export async function fetchServerReport(name: ServerReportName, period: ReportPeriod, load: LoadReport): Promise<ServerReportView | null> {
+export async function fetchServerReport(name: ServerReportName, period: ReportQuery, load: LoadReport): Promise<ServerReportView | null> {
   switch (name) {
     case 'daily-sales': {
       const data = await load(name, period);
@@ -115,12 +118,21 @@ export async function fetchServerReport(name: ServerReportName, period: ReportPe
       const data = await load(name, period);
       return data && { name, data };
     }
+    case 'stock-movements': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'wastage': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
   }
 }
 
 function build(view: ServerReportView, lang: Language): ReportDataset {
   const f = formatFor(lang);
   const p = purchaseReportTables(lang);
+  const m = movementReportTables(lang);
   switch (view.name) {
     case 'daily-sales':
       return dailySales(view.data, f);
@@ -152,6 +164,10 @@ function build(view: ServerReportView, lang: Language): ReportDataset {
       return p.operatingExpenses(view.data);
     case 'revenues-expenses':
       return p.revenuesExpenses(view.data);
+    case 'stock-movements':
+      return m.stockMovements(view.data);
+    case 'wastage':
+      return m.wastage(view.data);
   }
 }
 

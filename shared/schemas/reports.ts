@@ -72,3 +72,20 @@ export function parseReportPeriod(query: Raw): Parsed<ReportPeriod> {
   if (from && to && to < from) return { ok: false, problems: [{ field: 'to', reason: 'INVALID_DATE', message: 'to must not be before from.' }] };
   return { ok: true, value: { ...(from ? { from } : {}), ...(to ? { to } : {}) } };
 }
+
+/** A report's period, and the one product it is about when the report has a product filter (R6.1d). */
+export interface ReportQuery extends ReportPeriod {
+  productId?: number;
+}
+
+export function parseReportQuery(query: Raw): Parsed<ReportQuery> {
+  const period = parseReportPeriod(query);
+  if (!period.ok) return period;
+  const raw = query.product_id;
+  if (isMissing(raw) || raw === '' || raw === 'all') return period;
+  const productId = Number(raw);
+  if (!Number.isInteger(productId) || productId < 1) {
+    return { ok: false, problems: [{ field: 'product_id', reason: 'INVALID_NUMBER', message: 'product_id must be a whole number above 0.' }] };
+  }
+  return { ok: true, value: { ...period.value, productId } };
+}

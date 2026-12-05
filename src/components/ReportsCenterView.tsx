@@ -20,14 +20,11 @@ import {
 } from 'lucide-react';
 import type {
   AuthUser,
-  Customer,
   Invoice,
   Language,
   OrganizationSettings,
   Product,
   Purchase,
-  StockMovement,
-  Supplier,
   Voucher,
   VoucherChannel,
   VoucherType,
@@ -48,7 +45,7 @@ import {
   type LoadReport,
   type ServerReportView,
 } from '../features/reports/server-reports';
-import type { ReportPeriod } from '../../shared/schemas/reports';
+import type { ReportQuery } from '../../shared/schemas/reports';
 
 interface ReportsCenterViewProps {
   lang: Language;
@@ -57,10 +54,7 @@ interface ReportsCenterViewProps {
   settings: OrganizationSettings;
   invoices: Invoice[];
   products: Product[];
-  customers: Customer[];
-  suppliers: Supplier[];
   purchases: Purchase[];
-  movements: StockMovement[];
   vouchers: Voucher[];
   onCreateVoucher: (payload: {
     voucher_type: VoucherType;
@@ -115,10 +109,7 @@ export function ReportsCenterView({
   settings,
   invoices,
   products,
-  customers,
-  suppliers,
   purchases,
-  movements,
   vouchers,
   onCreateVoucher,
   onVoidVoucher,
@@ -362,21 +353,28 @@ export function ReportsCenterView({
     return map;
   }, [products]);
 
-  // The sales, returns, purchases and vouchers reports come from the server,
-  // over every document of the period (R6.1b/c, owner 2026-12-05); the others
-  // are still computed here from the lists the workspace loads.
+  // The sales, returns, purchases, vouchers and stock movement reports come
+  // from the server, over every document of the period (R6.1b/c/d, owner
+  // 2026-12-05); the others are still computed here from the lists the
+  // workspace loads.
   const serverPath = activeReport && isServerReport(activeReport) ? SERVER_REPORT_PATHS[activeReport] : null;
   const badRange = Boolean(fromDate && toDate && fromDate > toDate);
+  // An item's operations are about one product when one is chosen.
+  const productId = serverPath === 'stock-movements' && selectedProductId !== 'all' ? Number(selectedProductId) : null;
   const serverReport = useQuery({
-    queryKey: ['report', serverPath, fromDate, toDate],
+    queryKey: ['report', serverPath, fromDate, toDate, productId],
     queryFn: () => {
-      const period: ReportPeriod = { ...(fromDate ? { from: fromDate } : {}), ...(toDate ? { to: toDate } : {}) };
+      const period: ReportQuery = {
+        ...(fromDate ? { from: fromDate } : {}),
+        ...(toDate ? { to: toDate } : {}),
+        ...(productId ? { productId } : {}),
+      };
       return serverPath ? fetchServerReport(serverPath, period, onLoadReport) : Promise.resolve(null);
     },
     enabled: serverPath !== null && !badRange,
   });
   const serverData = serverReport.data;
-  // A voucher added or voided here changes the server's figures: ask them again
+  // A voucher added or voided, or a write-off recorded, here changes the server's figures: ask them again
   // (the reports and the sales summary above them, which counts the vouchers too).
   const queryClient = useQueryClient();
   const refreshServerFigures = () => {
@@ -406,9 +404,6 @@ export function ReportsCenterView({
       inDateRange(v.voucher_date || v.created_at, fromDate, toDate)
     );
     const scopedVouchers = scopedAllVouchers.filter((v) => v.status !== 'void');
-    const scopedMovements = movements.filter((m) =>
-      inDateRange(m.created_at, fromDate, toDate)
-    );
 
     const calcInvoiceCogs = (inv: Invoice): number =>
       (inv.items ?? []).reduce((sum, item) => {
@@ -1092,133 +1087,6 @@ export function ReportsCenterView({
         };
       }
 
-      case 'item_operations': {
-        const productFiltered =
-          selectedProductId === 'all'
-            ? scopedMovements
-            : scopedMovements.filter((m) => String(m.product_id) === selectedProductId);
-        const added = productFiltered.filter((m) => m.qty_delta > 0).reduce((s, m) => s + m.qty_delta, 0);
-        const deducted = productFiltered.filter((m) => m.qty_delta < 0).reduce((s, m) => s + Math.abs(m.qty_delta), 0);
-
-        const typeLabel = (t: StockMovement['type']) => {
-          if (t === 'sale') return isAr ? 'بيع' : 'Sale';
-          if (t === 'purchase') return isAr ? 'توريد مشتريات' : 'Purchase';
-          if (t === 'return') return isAr ? 'مرتجع' : 'Return';
-          return isAr ? 'تسوية / إهلاك' : 'Adjustment';
-        };
-
-        return {
-          title: isAr ? 'تقرير عمليات صنف خلال فترة زمنية' : 'Product Operations Report (Period)',
-          subtitle: isAr
-            ? 'كشف تفصيلي لحركات الصنف (مبيعات، مشتريات، مرتجعات، تسويات) خلال الفترة المحددة'
-            : 'Detailed item card tracking sales, purchases, returns, and adjustments over a period',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          supportsProductFilter: true,
-          kpis: [
-            { label: isAr ? 'عدد العمليات' : 'Operations Count', value: String(productFiltered.length), tone: 'slate' },
-            { label: isAr ? 'الوارد (+)' : 'Qty In (+)', value: `+${added}`, tone: 'emerald' },
-            { label: isAr ? 'المنصرف (-)' : 'Qty Out (-)', value: `-${deducted}`, tone: 'amber' },
-            { label: isAr ? 'صافي الحركة' : 'Net Change', value: String(added - deducted), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'product', label: isAr ? 'الصنف' : 'Product', align: 'start' },
-            { key: 'type', label: isAr ? 'نوع العملية' : 'Operation', align: 'center' },
-            { key: 'delta', label: isAr ? 'الكمية' : 'Delta', align: 'center', mono: true },
-            { key: 'after', label: isAr ? 'الرصيد بعد' : 'Balance After', align: 'center', mono: true },
-            { key: 'ref', label: isAr ? 'المرجع' : 'Reference', align: 'start', mono: true },
-            { key: 'notes', label: isAr ? 'ملاحظات' : 'Notes', align: 'end' },
-          ],
-          rows: productFiltered.map((m) => ({
-            id: `mv-${m.id}`,
-            searchBlob: `${m.product_name_ar ?? ''} ${m.product_name_en ?? ''} ${m.sku ?? ''} ${m.reference_no} ${m.notes}`,
-            tone: m.qty_delta > 0 ? 'positive' : 'warning',
-            cells: {
-              date: formatDateTime(m.created_at, lang),
-              product: (isAr ? m.product_name_ar : m.product_name_en) || `#${m.product_id}`,
-              type: typeLabel(m.type),
-              delta: m.qty_delta > 0 ? `+${m.qty_delta}` : String(m.qty_delta),
-              after: String(m.balance_after),
-              ref: m.reference_no,
-              notes: m.notes || '—',
-            },
-          })),
-        };
-      }
-
-      case 'product_wastage': {
-        const wastageMovements = scopedMovements.filter(
-          (m) => m.type === 'adjustment' && m.qty_delta < 0
-        );
-        let totalWastedUnits = 0;
-        let totalLossValue = 0;
-
-        const rows: ReportRow[] = wastageMovements.map((m) => {
-          const prod = productMap.get(m.product_id);
-          const qty = Math.abs(m.qty_delta);
-          const unitCost = prod?.cost_price ?? 0;
-          const loss = qty * unitCost;
-          totalWastedUnits += qty;
-          totalLossValue += loss;
-
-          return {
-            id: `wst-${m.id}`,
-            searchBlob: `${m.product_name_ar ?? ''} ${m.product_name_en ?? ''} ${m.sku ?? ''} ${m.reference_no} ${m.notes}`,
-            tone: 'negative',
-            cells: {
-              date: formatDateTime(m.created_at, lang),
-              ref: m.reference_no,
-              sku: m.sku ?? prod?.sku ?? '—',
-              product: (isAr ? m.product_name_ar : m.product_name_en) || `#${m.product_id}`,
-              qty: String(qty),
-              unitCost: num(unitCost),
-              loss: num(loss),
-              notes: m.notes || '—',
-            },
-          };
-        });
-
-        return {
-          title: isAr ? 'تقرير إهلاك منتجات' : 'Product Wastage & Write-Off Report',
-          subtitle: isAr
-            ? 'حصر المنتجات التالفة والمنتهية وتسويات العجز مع حساب قيمة الخسارة بالتكلفة'
-            : 'Track damaged, expired, or written-off inventory units and total cost loss',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          supportsWastageCreate: true,
-          kpis: [
-            { label: isAr ? 'عمليات الإهلاك' : 'Wastage Entries', value: String(wastageMovements.length), tone: 'slate' },
-            { label: isAr ? 'إجمالي الكميات المهلكة' : 'Wasted Units', value: String(totalWastedUnits), tone: 'amber' },
-            { label: isAr ? 'خسارة الإهلاك (بالتكلفة)' : 'Cost Loss Value', value: money(totalLossValue), tone: 'red' },
-            { label: isAr ? 'نسبة من قيمة المخزون' : '% of Inventory Cost', value: `${inventoryCostValue > 0 ? ((totalLossValue / inventoryCostValue) * 100).toFixed(2) : '0.00'}%`, tone: 'amber' },
-          ],
-          columns: [
-            { key: 'date', label: isAr ? 'التاريخ' : 'Date', align: 'start', mono: true },
-            { key: 'ref', label: isAr ? 'المرجع' : 'Ref #', align: 'start', mono: true },
-            { key: 'sku', label: 'SKU', align: 'start', mono: true },
-            { key: 'product', label: isAr ? 'الصنف' : 'Product', align: 'start' },
-            { key: 'qty', label: isAr ? 'الكمية المهلكة' : 'Wasted Qty', align: 'center', mono: true },
-            { key: 'unitCost', label: isAr ? 'تكلفة الوحدة' : 'Unit Cost', align: 'end', mono: true },
-            { key: 'loss', label: isAr ? 'قيمة الخسارة' : 'Cost Loss', align: 'end', mono: true },
-            { key: 'notes', label: isAr ? 'السبب / ملاحظات' : 'Reason', align: 'end' },
-          ],
-          rows,
-          totals: {
-            date: '',
-            ref: '',
-            sku: '',
-            product: isAr ? 'إجمالي الإهلاك' : 'Wastage Totals',
-            qty: String(totalWastedUnits),
-            unitCost: '',
-            loss: num(totalLossValue),
-            notes: '',
-          },
-        };
-      }
-
       case 'expiring_products': {
         const nowMs = Date.now();
         const withExpiry = products
@@ -1350,11 +1218,9 @@ export function ReportsCenterView({
     invoices,
     isAr,
     lang,
-    movements,
     productMap,
     products,
     purchases,
-    selectedProductId,
     serverData,
     serverPending,
     toDate,
@@ -1619,6 +1485,7 @@ export function ReportsCenterView({
         notes: wastageForm.notes.trim() || (isAr ? 'إهلاك / تالف' : 'Product wastage write-off'),
       });
       if (!ok) return;
+      refreshServerFigures();
       setWastageForm((prev) => ({ ...prev, qty: '1', notes: '' }));
       setShowWastageModal(false);
     } finally {

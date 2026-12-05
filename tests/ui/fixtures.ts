@@ -17,7 +17,7 @@ import type {
   ServerReportName,
   ServerReports,
 } from '../../shared/types.ts';
-import type { ReportPeriod } from '../../shared/schemas/reports.ts';
+import type { ReportQuery } from '../../shared/schemas/reports.ts';
 
 // Vitest globals are off, so Testing Library cannot register its own cleanup.
 afterEach(() => {
@@ -245,6 +245,8 @@ export const EMPTY_REPORTS: ServerReports = {
   vouchers: { rows: [], row_count: 0, totals: { receipts: 0, payments: 0, active: 0 } },
   'operating-expenses': { rows: [], row_count: 0, totals: { total: 0, cash: 0, bank: 0 } },
   'revenues-expenses': { rows: [], row_count: 0, totals: { revenue: 0, expense: 0 } },
+  'stock-movements': { rows: [], row_count: 0, totals: { count: 0, qty_in: 0, qty_out: 0 } },
+  wastage: { rows: [], row_count: 0, totals: { qty: 0, loss: 0, stock_value: 0 } },
 };
 
 /**
@@ -254,7 +256,7 @@ export const EMPTY_REPORTS: ServerReports = {
  */
 export function fakeReports(reports: Partial<ServerReports> = {}) {
   const all: ServerReports = { ...EMPTY_REPORTS, ...reports };
-  const asked = vi.fn<(name: ServerReportName, period: ReportPeriod) => void>();
+  const asked = vi.fn<(name: ServerReportName, query: ReportQuery) => void>();
   const load: LoadReport = async (name, period) => {
     asked(name, period);
     return all[name];

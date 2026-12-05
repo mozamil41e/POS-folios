@@ -66,6 +66,11 @@ describe('sign-in screen (R1.9)', () => {
     const button = screen.getByRole('button', { name: 'Try again in 1:30' });
     expect(button.hasAttribute('disabled')).toBe(true);
 
+    // The countdown's interval starts in an effect that may run just after the
+    // message shows (it failed on a slow CI runner, 2026-12-05): let React
+    // finish its effects, and check the interval is there, before moving the clock.
+    await act(async () => {});
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
     act(() => {
       vi.advanceTimersByTime(30_000);
     });

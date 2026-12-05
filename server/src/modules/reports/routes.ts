@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { canViewCost } from '../../../../shared/permissions.ts';
-import { parseReportPeriod, parseReportRange } from '../../../../shared/schemas/reports.ts';
+import { parseReportPeriod, parseReportQuery, parseReportRange } from '../../../../shared/schemas/reports.ts';
 import type { AuthUser } from '../../../../shared/types.ts';
 import { requireAuth, requirePermission } from '../../middleware/auth.ts';
 import { sendData } from '../../shared/respond.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { MOVEMENT_REPORT_NAMES, movementReports } from './movement-reports.ts';
 import { PURCHASE_REPORT_NAMES, purchaseReports } from './purchase-reports.ts';
 import { SALES_REPORT_NAMES, salesReports } from './sales-reports.ts';
 import { salesSummary } from './service.ts';
@@ -40,6 +41,16 @@ export function createReportsRouter(): Router {
     router.get(`/api/v1/reports/${name}`, requireAuth(), requirePermission('reports.view'), async (req, res) => {
       const period = valueOrThrow(parseReportPeriod(req.query as Record<string, unknown>));
       sendData(res, await purchaseReports[name](period));
+    });
+  }
+
+  // The stock movement reports (R6.1d, 2026-12-05): the period, and product_id
+  // for the one product an item's operations are about.
+  for (const name of MOVEMENT_REPORT_NAMES) {
+    router.get(`/api/v1/reports/${name}`, requireAuth(), requirePermission('reports.view'), async (req, res) => {
+      const query = valueOrThrow(parseReportQuery(req.query as Record<string, unknown>));
+      const user = res.locals.authUser as AuthUser;
+      sendData(res, await movementReports[name](query, canViewCost(user)));
     });
   }
 

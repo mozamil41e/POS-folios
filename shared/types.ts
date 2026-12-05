@@ -633,6 +633,63 @@ export interface PurchaseReports {
 
 export type PurchaseReportName = keyof PurchaseReports;
 
+// ------------------------------------- stock movements reports (R6.1d, 2026-12-05)
+//
+// The reports screen's stock movement reports, computed by the server over
+// every movement of a period (a movement counts on its Riyadh day), instead of
+// the latest 80 the workspace loads.
+
+/** A stock movement with its product: what changed, the balance after it, the reference. */
+export interface StockMovementRow {
+  id: number;
+  created_at: string;
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  type: StockMovement['type'];
+  qty_delta: number;
+  balance_after: number;
+  reference_no: string;
+  notes: string;
+}
+
+export interface StockMovementsReport extends ReportList<StockMovementRow> {
+  /** The quantities that came in and went out (both positive). */
+  totals: { count: number; qty_in: number; qty_out: number };
+}
+
+/**
+ * A write-off (an adjustment that took stock out): the quantity and its value
+ * at the product's cost price today (movements keep no cost of their own).
+ */
+export interface WastageRow {
+  id: number;
+  created_at: string;
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  qty: number;
+  unit_cost: number | null;
+  loss: number | null;
+  reference_no: string;
+  notes: string;
+}
+
+export interface WastageReport extends ReportList<WastageRow> {
+  /** stock_value: the cost of everything in stock, to compare the loss with. */
+  totals: { qty: number; loss: number | null; stock_value: number | null };
+}
+
+/** Each stock movements report by the name in its path. */
+export interface MovementReports {
+  'stock-movements': StockMovementsReport;
+  wastage: WastageReport;
+}
+
+export type MovementReportName = keyof MovementReports;
+
 /** Every report the server computes for the reports screen (GET /api/v1/reports/<name>). */
-export type ServerReports = SalesReports & PurchaseReports;
+export type ServerReports = SalesReports & PurchaseReports & MovementReports;
 export type ServerReportName = keyof ServerReports;
