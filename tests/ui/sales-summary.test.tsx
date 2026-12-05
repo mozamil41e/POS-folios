@@ -134,13 +134,9 @@ describe('the summary above the reports', () => {
 });
 
 describe('the notice on the reports computed in the browser', () => {
-  it('appears once the screens hold the latest 100 invoices', () => {
+  // Gone with R6.1e (2026-12-05): every report reads every document on the server now.
+  it('never shows, however many invoices the screens hold', () => {
     renderReports({ invoices: Array.from({ length: 100 }, (_, i) => ({ ...INVOICE, id: 1000 + i, invoice_number: `INV-2026-${String(i).padStart(5, '0')}` })) });
-    expect(screen.getByRole('note').textContent).toContain('آخر 100 فاتورة');
-  });
-
-  it('stays away while there are fewer', () => {
-    renderReports({ invoices: [INVOICE] });
     expect(screen.queryByRole('note')).toBeNull();
   });
 });

@@ -118,10 +118,7 @@ export function InvoicesSettingsView(props: InvoicesSettingsViewProps) {
             lang={lang}
             currentUser={currentUser}
             settings={settings}
-            invoices={props.invoices}
             products={props.products}
-            purchases={props.purchases}
-            vouchers={props.vouchers}
             onCreateVoucher={props.onCreateVoucher}
             onVoidVoucher={props.onVoidVoucher}
             onStockMovement={props.onStockMovement}

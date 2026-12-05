@@ -5,6 +5,7 @@ import type { AuthUser } from '../../../../shared/types.ts';
 import { requireAuth, requirePermission } from '../../middleware/auth.ts';
 import { sendData } from '../../shared/respond.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
+import { FINANCIAL_REPORT_NAMES, financialReports } from './financial-reports.ts';
 import { MOVEMENT_REPORT_NAMES, movementReports } from './movement-reports.ts';
 import { PURCHASE_REPORT_NAMES, purchaseReports } from './purchase-reports.ts';
 import { SALES_REPORT_NAMES, salesReports } from './sales-reports.ts';
@@ -51,6 +52,16 @@ export function createReportsRouter(): Router {
       const query = valueOrThrow(parseReportQuery(req.query as Record<string, unknown>));
       const user = res.locals.authUser as AuthUser;
       sendData(res, await movementReports[name](query, canViewCost(user)));
+    });
+  }
+
+  // The financial statements (R6.1e, 2026-12-05), with the rules they always
+  // had; the ones that show costs refuse a user who may not see them.
+  for (const name of FINANCIAL_REPORT_NAMES) {
+    router.get(`/api/v1/reports/${name}`, requireAuth(), requirePermission('reports.view'), async (req, res) => {
+      const period = valueOrThrow(parseReportPeriod(req.query as Record<string, unknown>));
+      const user = res.locals.authUser as AuthUser;
+      sendData(res, await financialReports[name](period, canViewCost(user)));
     });
   }
 

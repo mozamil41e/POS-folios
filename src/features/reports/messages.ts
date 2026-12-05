@@ -1,9 +1,9 @@
 import { useLang } from '../../i18n-context';
 
 /**
- * The words of the sales summary computed by the server (R6.1, 2026-12-01),
- * and of the notice on the reports computed in the browser. Read with
- * useReportsWords(), or reportsMessages[lang] from the older reports screen.
+ * The words of the sales summary computed by the server (R6.1, 2026-12-01).
+ * Read with useReportsWords(), or reportsMessages[lang]. (The notice on the
+ * reports computed in the browser went with R6.1e: none are left.)
  * English must have the same keys.
  */
 const ar = {
@@ -71,8 +71,6 @@ const ar = {
   dayReturns: 'المرتجعات',
   dayNet: 'الصافي',
   // The notice on the reports computed in the browser
-  partialNotice: (count: number) =>
-    `تنبيه: كل التقارير محسوبة في الخادم من كل المستندات، إلا التقارير المالية (ميزان المراجعة، المركز المالي، الميزانية، صافي الربح، حركة الصندوق): ما زالت محسوبة في المتصفح من آخر ${count} فاتورة ومشترى فقط، فقد تنقص أرقامها.`,
 };
 
 const en: typeof ar = {
@@ -136,8 +134,6 @@ const en: typeof ar = {
   daySales: 'Sales',
   dayReturns: 'Returns',
   dayNet: 'Net',
-  partialNotice: (count) =>
-    `Note: every report is computed on the server from every document except the financial ones (trial balance, financial position, balance sheet, net profit, cash drawer): they are still computed in the browser from the latest ${count} invoices and purchases only, so their figures may fall short.`,
 };
 
 export const reportsMessages = { ar, en };

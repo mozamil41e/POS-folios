@@ -1,6 +1,7 @@
 import type { ReportQuery } from '../../../shared/schemas/reports';
 import type { Language, ServerReportName, ServerReports } from '../../../shared/types';
 import type { ReportDataset, ReportId } from './dataset';
+import { financialReportTables } from './financial-report-tables';
 import { movementReportTables } from './movement-report-tables';
 import { purchaseReportTables } from './purchase-report-tables';
 import { salesReportsMessages } from './sales-reports-messages';
@@ -20,7 +21,9 @@ import {
 /**
  * The reports screen's reports computed by the server over every document of
  * the period: sales and returns (R6.1b), purchases, suppliers and vouchers
- * (R6.1c) and stock movements (R6.1d, owner 2026-12-05), built here into the same tables the screen showed
+ * (R6.1c), stock movements (R6.1d) and the financial statements (R6.1e, owner
+ * 2026-12-05): every report of the screen but the three about the stock as it
+ * is now. Built here into the same tables the screen showed
  * when it computed them from the latest documents it holds.
  */
 
@@ -43,6 +46,11 @@ export const SERVER_REPORT_PATHS = {
   purchases_by_supplier: 'purchases-by-supplier',
   item_operations: 'stock-movements',
   product_wastage: 'wastage',
+  trial_balance: 'trial-balance',
+  financial_position: 'financial-position',
+  net_profit: 'net-profit',
+  drawer_ops: 'cash-drawer',
+  balance_sheet: 'balance-sheet',
 } as const satisfies Partial<Record<ReportId, ServerReportName>>;
 
 export type ServerReportId = keyof typeof SERVER_REPORT_PATHS;
@@ -126,6 +134,26 @@ export async function fetchServerReport(name: ServerReportName, period: ReportQu
       const data = await load(name, period);
       return data && { name, data };
     }
+    case 'trial-balance': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'financial-position': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'balance-sheet': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'net-profit': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'cash-drawer': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
   }
 }
 
@@ -133,6 +161,7 @@ function build(view: ServerReportView, lang: Language): ReportDataset {
   const f = formatFor(lang);
   const p = purchaseReportTables(lang);
   const m = movementReportTables(lang);
+  const fin = financialReportTables(lang);
   switch (view.name) {
     case 'daily-sales':
       return dailySales(view.data, f);
@@ -168,6 +197,16 @@ function build(view: ServerReportView, lang: Language): ReportDataset {
       return m.stockMovements(view.data);
     case 'wastage':
       return m.wastage(view.data);
+    case 'trial-balance':
+      return fin.trialBalance(view.data);
+    case 'financial-position':
+      return fin.financialPosition(view.data);
+    case 'balance-sheet':
+      return fin.balanceSheet(view.data);
+    case 'net-profit':
+      return fin.netProfit(view.data);
+    case 'cash-drawer':
+      return fin.cashDrawer(view.data);
   }
 }
 

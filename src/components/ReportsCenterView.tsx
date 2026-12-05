@@ -18,25 +18,14 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type {
-  AuthUser,
-  Invoice,
-  Language,
-  OrganizationSettings,
-  Product,
-  Purchase,
-  Voucher,
-  VoucherChannel,
-  VoucherType,
-} from '../../shared/types';
-import { formatDateTime, formatMoney } from '../i18n';
-import { WORKSPACE_LIST_LIMIT, holdsStock } from '../../shared/constants';
-import { reportsMessages } from '../features/reports/messages';
+import type { AuthUser, Language, OrganizationSettings, Product, VoucherChannel, VoucherType } from '../../shared/types';
+import { formatMoney } from '../i18n';
+import { holdsStock } from '../../shared/constants';
 import { hasPermission } from '../../shared/permissions';
-import { riyadhDate, riyadhDayOf, riyadhToday } from '../../shared/dates';
+import { riyadhDate, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { Modal } from '../ui/Modal';
-import type { ReportCategoryId, ReportDataset, ReportId, ReportRow } from '../features/reports/dataset';
+import type { ReportCategoryId, ReportDataset, ReportId } from '../features/reports/dataset';
 import {
   SERVER_REPORT_PATHS,
   fetchServerReport,
@@ -52,10 +41,7 @@ interface ReportsCenterViewProps {
   /** Voucher and wastage buttons follow this user's permissions. */
   currentUser: AuthUser;
   settings: OrganizationSettings;
-  invoices: Invoice[];
   products: Product[];
-  purchases: Purchase[];
-  vouchers: Voucher[];
   onCreateVoucher: (payload: {
     voucher_type: VoucherType;
     payment_channel: VoucherChannel;
@@ -75,7 +61,7 @@ interface ReportsCenterViewProps {
     reference_no?: string;
   }) => Promise<boolean>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
-  /** The reports computed by the server over every document of the period (R6.1b sales and returns, R6.1c purchases and vouchers). */
+  /** Every report but the three about the stock as it is now, computed by the server over every document of the period (R6.1b–e). */
   onLoadReport: LoadReport;
 }
 
@@ -96,21 +82,12 @@ function csvEscape(raw: string): string {
   return s;
 }
 
-function inDateRange(isoOrDate: string, fromDate: string, toDate: string): boolean {
-  const day = riyadhDayOf(isoOrDate);
-  if (fromDate && day < fromDate) return false;
-  if (toDate && day > toDate) return false;
-  return true;
-}
 
 export function ReportsCenterView({
   lang,
   currentUser,
   settings,
-  invoices,
   products,
-  purchases,
-  vouchers,
   onCreateVoucher,
   onVoidVoucher,
   onStockMovement,
@@ -347,12 +324,6 @@ export function ReportsCenterView({
     [isAr]
   );
 
-  const productMap = useMemo(() => {
-    const map = new Map<number, Product>();
-    for (const p of products) map.set(p.id, p);
-    return map;
-  }, [products]);
-
   // The sales, returns, purchases, vouchers and stock movement reports come
   // from the server, over every document of the period (R6.1b/c/d, owner
   // 2026-12-05); the others are still computed here from the lists the
@@ -391,71 +362,8 @@ export function ReportsCenterView({
       return serverReportDataset(view, state, lang);
     }
 
-    const scopedInvoices = invoices.filter((inv) =>
-      inDateRange(inv.created_at, fromDate, toDate)
-    );
-    const scopedSales = scopedInvoices.filter((i) => i.invoice_type_code === '388');
-    const scopedReturns = scopedInvoices.filter((i) => i.invoice_type_code === '381');
-    const scopedPurchases = purchases.filter((p) =>
-      inDateRange(p.received_at || p.created_at, fromDate, toDate)
-    );
-    // Void vouchers (R1.8) stay listed in the vouchers report but never count in totals.
-    const scopedAllVouchers = vouchers.filter((v) =>
-      inDateRange(v.voucher_date || v.created_at, fromDate, toDate)
-    );
-    const scopedVouchers = scopedAllVouchers.filter((v) => v.status !== 'void');
-
-    const calcInvoiceCogs = (inv: Invoice): number =>
-      (inv.items ?? []).reduce((sum, item) => {
-        const prod = productMap.get(item.product_id);
-        return sum + (prod?.cost_price ?? 0) * item.qty;
-      }, 0);
-
-    const grossSalesSub = scopedSales.reduce((s, i) => s + i.subtotal, 0);
-    const returnsSub = scopedReturns.reduce((s, i) => s + i.subtotal, 0);
-    const netSalesSub = grossSalesSub - returnsSub;
-
-    const outputVatSales = scopedSales.reduce((s, i) => s + i.vat_total, 0);
-    const outputVatReturns = scopedReturns.reduce((s, i) => s + i.vat_total, 0);
-    const netOutputVat = outputVatSales - outputVatReturns;
-
-    const grossCogs = scopedSales.reduce((s, i) => s + calcInvoiceCogs(i), 0);
-    const returnedCogs = scopedReturns.reduce((s, i) => s + calcInvoiceCogs(i), 0);
-    const netCogs = grossCogs - returnedCogs;
-    const grossProfit = netSalesSub - netCogs;
-
-    const receiptVouchers = scopedVouchers.filter((v) => v.voucher_type === 'receipt');
-    const paymentVouchers = scopedVouchers.filter((v) => v.voucher_type === 'payment');
-    const totalReceipts = receiptVouchers.reduce((s, v) => s + v.amount, 0);
-    const totalPayments = paymentVouchers.reduce((s, v) => s + v.amount, 0);
-
-    const purchasesSub = scopedPurchases.reduce((s, p) => s + p.subtotal, 0);
-    const purchasesInputVat = scopedPurchases.reduce((s, p) => s + p.vat_total, 0);
-    const purchasesGrand = scopedPurchases.reduce((s, p) => s + p.grand_total, 0);
-    const purchasesPaid = scopedPurchases.reduce((s, p) => s + p.paid_amount, 0);
-    const suppliersPayable = purchasesGrand - purchasesPaid;
-
-    const cashInSales = scopedSales.reduce((s, i) => s + i.cash_amount, 0);
-    const cashOutReturns = scopedReturns.reduce((s, i) => s + i.cash_amount, 0);
-    const cashInVouchers = receiptVouchers
-      .filter((v) => v.payment_channel === 'cash')
-      .reduce((s, v) => s + v.amount, 0);
-    const cashOutVouchers = paymentVouchers
-      .filter((v) => v.payment_channel === 'cash')
-      .reduce((s, v) => s + v.amount, 0);
-    const cashDrawerNet = cashInSales - cashOutReturns + cashInVouchers - cashOutVouchers;
-
-    const cardInSales = scopedSales.reduce((s, i) => s + i.card_amount, 0);
-    const cardOutReturns = scopedReturns.reduce((s, i) => s + i.card_amount, 0);
-    const bankInVouchers = receiptVouchers
-      .filter((v) => v.payment_channel === 'bank')
-      .reduce((s, v) => s + v.amount, 0);
-    const bankOutVouchers = paymentVouchers
-      .filter((v) => v.payment_channel === 'bank')
-      .reduce((s, v) => s + v.amount, 0);
-    const bankNet =
-      cardInSales - cardOutReturns + bankInVouchers - bankOutVouchers - purchasesPaid;
-
+    // Every report but the three about the stock as it is now comes from the
+    // server (R6.1b–e, 2026-12-05); these read the products the workspace holds, all of them.
     const inventoryCostValue = products.filter(holdsStock).reduce(
       (s, p) => s + (p.cost_price ?? 0) * Math.max(0, p.stock_qty),
       0
@@ -465,572 +373,11 @@ export function ReportsCenterView({
       0
     );
 
-    const netProfit = grossProfit + totalReceipts - totalPayments;
 
     const money = (n: number) => formatMoney(n, lang);
     const num = (n: number) => n.toFixed(2);
 
     switch (activeReport) {
-      case 'trial_balance': {
-        const accounts: Array<{
-          code: string;
-          name: string;
-          debitMove: number;
-          creditMove: number;
-        }> = [
-          {
-            code: '1101',
-            name: isAr ? 'الصندوق (درج النقدية)' : 'Cash Drawer',
-            debitMove: cashInSales + cashInVouchers,
-            creditMove: cashOutReturns + cashOutVouchers,
-          },
-          {
-            code: '1102',
-            name: isAr ? 'البنك وحساب مدى / الشبكة' : 'Bank & Mada POS Clearing',
-            debitMove: cardInSales + bankInVouchers,
-            creditMove: cardOutReturns + bankOutVouchers + purchasesPaid,
-          },
-          {
-            code: '1201',
-            name: isAr ? 'ضريبة القيمة المضافة للمدخلات' : 'Input VAT Recoverable',
-            debitMove: purchasesInputVat,
-            creditMove: 0,
-          },
-          {
-            code: '2101',
-            name: isAr ? 'ذمم الموردين الدائنة' : 'Accounts Payable (Suppliers)',
-            debitMove: purchasesPaid,
-            creditMove: purchasesGrand,
-          },
-          {
-            code: '2201',
-            name: isAr ? 'ضريبة القيمة المضافة للمخرجات' : 'Output VAT Payable',
-            debitMove: outputVatReturns,
-            creditMove: outputVatSales,
-          },
-          {
-            code: '4101',
-            name: isAr ? 'إيرادات المبيعات' : 'Sales Revenue',
-            debitMove: 0,
-            creditMove: grossSalesSub,
-          },
-          {
-            code: '4102',
-            name: isAr ? 'مردودات ومرتجعات المبيعات' : 'Sales Returns',
-            debitMove: returnsSub,
-            creditMove: 0,
-          },
-          {
-            code: '4201',
-            name: isAr ? 'إيرادات وسندات قبض أخرى' : 'Other Receipts & Funding',
-            debitMove: 0,
-            creditMove: totalReceipts,
-          },
-          {
-            code: '5101',
-            name: isAr ? 'المشتريات وتكلفة التوريد' : 'Purchases (Excl. VAT)',
-            debitMove: purchasesSub,
-            creditMove: 0,
-          },
-          {
-            code: '5201',
-            name: isAr ? 'المصروفات وسندات الصرف' : 'Operating Expenses & Payments',
-            debitMove: totalPayments,
-            creditMove: 0,
-          },
-        ];
-
-        let totalDebitMove = 0;
-        let totalCreditMove = 0;
-        let totalDebitBal = 0;
-        let totalCreditBal = 0;
-
-        const rows: ReportRow[] = accounts.map((acc) => {
-          const net = acc.debitMove - acc.creditMove;
-          const debitBal = net > 0 ? net : 0;
-          const creditBal = net < 0 ? Math.abs(net) : 0;
-          totalDebitMove += acc.debitMove;
-          totalCreditMove += acc.creditMove;
-          totalDebitBal += debitBal;
-          totalCreditBal += creditBal;
-
-          return {
-            id: acc.code,
-            searchBlob: `${acc.code} ${acc.name}`,
-            cells: {
-              code: acc.code,
-              account: acc.name,
-              debitMove: num(acc.debitMove),
-              creditMove: num(acc.creditMove),
-              debitBal: num(debitBal),
-              creditBal: num(creditBal),
-            },
-          };
-        });
-
-        const diff = Math.abs(totalDebitBal - totalCreditBal);
-
-        return {
-          title: isAr ? 'تقرير ميزان المراجعة' : 'Trial Balance Report',
-          subtitle: isAr
-            ? 'ملخص الأرصدة المدينة والدائنة لجميع الحسابات وفق قيود المبيعات والمشتريات والسندات'
-            : 'Balanced Debit & Credit summary across ledger accounts from sales, purchases, and vouchers',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'إجمالي الأرصدة المدينة' : 'Total Debit Balance', value: money(totalDebitBal), tone: 'emerald' },
-            { label: isAr ? 'إجمالي الأرصدة الدائنة' : 'Total Credit Balance', value: money(totalCreditBal), tone: 'slate' },
-            { label: isAr ? 'إجمالي الحركة المدين/الدائن' : 'Period Movement', value: money(totalDebitMove), tone: 'slate' },
-            {
-              label: isAr ? 'حالة التوازن' : 'Balance Variance',
-              value: diff < 0.05 ? (isAr ? 'متزن (0.00)' : 'Balanced (0.00)') : money(diff),
-              tone: diff < 0.05 ? 'emerald' : 'red',
-            },
-          ],
-          columns: [
-            { key: 'code', label: isAr ? 'رمز الحساب' : 'Code', align: 'start', mono: true },
-            { key: 'account', label: isAr ? 'اسم الحساب' : 'Account Name', align: 'start' },
-            { key: 'debitMove', label: isAr ? 'حركة مدين' : 'Debit Move', align: 'end', mono: true },
-            { key: 'creditMove', label: isAr ? 'حركة دائن' : 'Credit Move', align: 'end', mono: true },
-            { key: 'debitBal', label: isAr ? 'رصيد مدين' : 'Debit Balance', align: 'end', mono: true },
-            { key: 'creditBal', label: isAr ? 'رصيد دائن' : 'Credit Balance', align: 'end', mono: true },
-          ],
-          rows,
-          totals: {
-            code: '',
-            account: isAr ? 'الإجمالي العام لميزان المراجعة' : 'Trial Balance Totals',
-            debitMove: num(totalDebitMove),
-            creditMove: num(totalCreditMove),
-            debitBal: num(totalDebitBal),
-            creditBal: num(totalCreditBal),
-          },
-        };
-      }
-
-      case 'financial_position': {
-        const currentAssets = Math.max(0, cashDrawerNet) + Math.max(0, bankNet) + inventoryCostValue + purchasesInputVat;
-        const bankOverdraft = bankNet < 0 ? Math.abs(bankNet) : 0;
-        const cashOverdraft = cashDrawerNet < 0 ? Math.abs(cashDrawerNet) : 0;
-        const totalLiabilities = suppliersPayable + Math.max(0, netOutputVat) + bankOverdraft + cashOverdraft;
-        const netPosition = currentAssets - totalLiabilities;
-        const liquidityRatio =
-          totalLiabilities > 0 ? (currentAssets / totalLiabilities).toFixed(2) : '∞';
-
-        const positionItems = [
-          {
-            group: isAr ? 'الأصول المتداولة' : 'Current Assets',
-            item: isAr ? 'النقدية في الصندوق (الدرج)' : 'Cash in Drawer',
-            amount: cashDrawerNet,
-            share: currentAssets > 0 ? `${((Math.max(0, cashDrawerNet) / currentAssets) * 100).toFixed(1)}%` : '0%',
-            tone: cashDrawerNet >= 0 ? ('positive' as const) : ('negative' as const),
-          },
-          {
-            group: isAr ? 'الأصول المتداولة' : 'Current Assets',
-            item: isAr ? 'رصيد البنك / مدى (صافي التسويات)' : 'Bank & Mada Clearing Balance',
-            amount: bankNet,
-            share: currentAssets > 0 ? `${((Math.max(0, bankNet) / currentAssets) * 100).toFixed(1)}%` : '0%',
-            tone: bankNet >= 0 ? ('positive' as const) : ('warning' as const),
-          },
-          {
-            group: isAr ? 'الأصول المتداولة' : 'Current Assets',
-            item: isAr ? 'قيمة المخزون السلعي (بالتكلفة)' : 'Merchandise Inventory (at Cost)',
-            amount: inventoryCostValue,
-            share: currentAssets > 0 ? `${((inventoryCostValue / currentAssets) * 100).toFixed(1)}%` : '0%',
-            tone: 'positive' as const,
-          },
-          {
-            group: isAr ? 'الأصول المتداولة' : 'Current Assets',
-            item: isAr ? 'ضريبة المدخلات القابلة للاسترداد' : 'Recoverable Input VAT',
-            amount: purchasesInputVat,
-            share: currentAssets > 0 ? `${((purchasesInputVat / currentAssets) * 100).toFixed(1)}%` : '0%',
-            tone: 'positive' as const,
-          },
-          {
-            group: isAr ? 'الالتزامات المتداولة' : 'Current Liabilities',
-            item: isAr ? 'مستحقات وذمم الموردين' : 'Supplier Accounts Payable',
-            amount: -suppliersPayable,
-            share: totalLiabilities > 0 ? `${((suppliersPayable / totalLiabilities) * 100).toFixed(1)}%` : '0%',
-            tone: suppliersPayable > 0 ? ('warning' as const) : undefined,
-          },
-          {
-            group: isAr ? 'الالتزامات المتداولة' : 'Current Liabilities',
-            item: isAr ? 'صافي ضريبة المخرجات المستحقة' : 'Net Output VAT Payable',
-            amount: -Math.max(0, netOutputVat),
-            share: totalLiabilities > 0 ? `${((Math.max(0, netOutputVat) / totalLiabilities) * 100).toFixed(1)}%` : '0%',
-            tone: netOutputVat > 0 ? ('warning' as const) : undefined,
-          },
-        ];
-
-        return {
-          title: isAr ? 'الموقف المالي' : 'Financial Position',
-          subtitle: isAr
-            ? 'تقييم فوري للسيولة النقدية والمخزون مقابل الالتزامات الضريبية ومستحقات الموردين'
-            : 'Real-time liquidity, inventory asset value, and short-term payable obligations',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'إجمالي الأصول المتداولة' : 'Total Current Assets', value: money(currentAssets), tone: 'emerald' },
-            { label: isAr ? 'إجمالي الالتزامات' : 'Total Liabilities', value: money(totalLiabilities), tone: 'amber' },
-            { label: isAr ? 'صافي الموقف المالي' : 'Net Financial Position', value: money(netPosition), tone: netPosition >= 0 ? 'emerald' : 'red' },
-            { label: isAr ? 'نسبة التغطية والسيولة' : 'Current Ratio', value: `${liquidityRatio}x`, tone: 'slate' },
-          ],
-          columns: [
-            { key: 'group', label: isAr ? 'التصنيف' : 'Category', align: 'start' },
-            { key: 'item', label: isAr ? 'البند المالي' : 'Financial Line Item', align: 'start' },
-            { key: 'share', label: isAr ? 'النسبة من الفئة' : 'Category Share', align: 'center', mono: true },
-            { key: 'amount', label: isAr ? 'القيمة' : 'Value', align: 'end', mono: true },
-          ],
-          rows: positionItems.map((p, idx) => ({
-            id: `pos-${idx}`,
-            searchBlob: `${p.group} ${p.item}`,
-            tone: p.tone,
-            cells: {
-              group: p.group,
-              item: p.item,
-              share: p.share,
-              amount: money(p.amount),
-            },
-          })),
-          totals: {
-            group: '',
-            item: isAr ? 'صافي رأس المال العامل والموقف المالي' : 'Net Financial Position',
-            share: '',
-            amount: money(netPosition),
-          },
-        };
-      }
-
-      case 'net_profit': {
-        const lines: Array<{
-          code: string;
-          label: string;
-          amount: number;
-          percent: string;
-          tone?: 'positive' | 'negative' | 'warning';
-        }> = [
-          {
-            code: '01',
-            label: isAr ? 'إجمالي المبيعات (بدون ضريبة القيمة المضافة)' : 'Gross Sales Revenue (Excl. VAT)',
-            amount: grossSalesSub,
-            percent: '100.0%',
-            tone: 'positive',
-          },
-          {
-            code: '02',
-            label: isAr ? '(-) مرتجعات المبيعات (الإشعارات الدائنة)' : '(-) Sales Returns (Credit Notes)',
-            amount: -returnsSub,
-            percent: grossSalesSub > 0 ? `-${((returnsSub / grossSalesSub) * 100).toFixed(1)}%` : '0.0%',
-            tone: 'warning',
-          },
-          {
-            code: '03',
-            label: isAr ? '= صافي إيرادات المبيعات' : '= Net Sales Revenue',
-            amount: netSalesSub,
-            percent: netSalesSub > 0 ? '100.0%' : '0.0%',
-            tone: 'positive',
-          },
-          {
-            code: '04',
-            label: isAr ? '(-) تكلفة البضاعة المباعة (COGS)' : '(-) Cost of Goods Sold (COGS)',
-            amount: -netCogs,
-            percent: netSalesSub > 0 ? `-${((netCogs / netSalesSub) * 100).toFixed(1)}%` : '0.0%',
-            tone: 'negative',
-          },
-          {
-            code: '05',
-            label: isAr ? '= مجمل الربح التشغيلي' : '= Gross Profit',
-            amount: grossProfit,
-            percent: netSalesSub > 0 ? `${((grossProfit / netSalesSub) * 100).toFixed(1)}%` : '0.0%',
-            tone: grossProfit >= 0 ? 'positive' : 'negative',
-          },
-          {
-            code: '06',
-            label: isAr ? '(+) إيرادات أخرى وسندات قبض' : '(+) Other Revenues & Receipt Vouchers',
-            amount: totalReceipts,
-            percent: netSalesSub > 0 ? `+${((totalReceipts / netSalesSub) * 100).toFixed(1)}%` : '—',
-            tone: 'positive',
-          },
-          {
-            code: '07',
-            label: isAr ? '(-) مصروفات تشغيلية وسندات صرف' : '(-) Operating Expenses & Payment Vouchers',
-            amount: -totalPayments,
-            percent: netSalesSub > 0 ? `-${((totalPayments / netSalesSub) * 100).toFixed(1)}%` : '—',
-            tone: totalPayments > 0 ? 'negative' : undefined,
-          },
-          {
-            code: '08',
-            label: isAr ? '= صافي الربح النهائي للفترة' : '= Net Profit for Period',
-            amount: netProfit,
-            percent: netSalesSub > 0 ? `${((netProfit / netSalesSub) * 100).toFixed(1)}%` : '—',
-            tone: netProfit >= 0 ? 'positive' : 'negative',
-          },
-        ];
-
-        const netMargin = netSalesSub > 0 ? (netProfit / netSalesSub) * 100 : 0;
-
-        return {
-          title: isAr ? 'تقرير صافي الربح عن مدة زمنية' : 'Net Profit Report (Period)',
-          subtitle: isAr
-            ? 'قائمة الدخل الكاملة للفترة المحددة شاملة صافي المبيعات والتكلفة والمصروفات والإيرادات'
-            : 'Complete income statement for the selected period across revenue, COGS, and expenses',
-          supportsDateFilter: true,
-          supportsSearch: false,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'صافي المبيعات' : 'Net Sales', value: money(netSalesSub), tone: 'slate' },
-            { label: isAr ? 'مجمل الربح' : 'Gross Profit', value: money(grossProfit), tone: 'emerald' },
-            { label: isAr ? 'المصروفات التشغيلية' : 'Operating Expenses', value: money(totalPayments), tone: 'amber' },
-            { label: isAr ? 'صافي الربح للفترة' : 'Net Profit', value: `${money(netProfit)} (${netMargin.toFixed(1)}%)`, tone: netProfit >= 0 ? 'emerald' : 'red' },
-          ],
-          columns: [
-            { key: 'code', label: '#', align: 'center', mono: true },
-            { key: 'label', label: isAr ? 'البند المحاسبي (قائمة الدخل)' : 'Income Statement Line', align: 'start' },
-            { key: 'percent', label: isAr ? 'النسبة' : '% of Net Sales', align: 'center', mono: true },
-            { key: 'amount', label: isAr ? 'المبلغ' : 'Amount', align: 'end', mono: true },
-          ],
-          rows: lines.map((l) => ({
-            id: l.code,
-            searchBlob: l.label,
-            tone: l.tone,
-            cells: {
-              code: l.code,
-              label: l.label,
-              percent: l.percent,
-              amount: money(l.amount),
-            },
-          })),
-        };
-      }
-
-      case 'drawer_ops': {
-        interface DrawerEvent {
-          id: string;
-          iso: string;
-          ref: string;
-          opType: string;
-          party: string;
-          inflow: number;
-          outflow: number;
-        }
-        const events: DrawerEvent[] = [];
-
-        for (const inv of scopedInvoices) {
-          if (inv.cash_amount <= 0) continue;
-          const isReturn = inv.invoice_type_code === '381';
-          events.push({
-            id: `inv-${inv.id}`,
-            iso: inv.created_at,
-            ref: inv.invoice_number,
-            opType: isReturn
-              ? isAr
-                ? 'استرداد مرتجع نقدي'
-                : 'Cash Return Refund'
-              : isAr
-              ? 'قبض مبيعات نقدية'
-              : 'Cash POS Sale',
-            party: inv.customer_name,
-            inflow: isReturn ? 0 : inv.cash_amount,
-            outflow: isReturn ? inv.cash_amount : 0,
-          });
-        }
-
-        for (const v of scopedVouchers) {
-          if (v.payment_channel !== 'cash') continue;
-          const isReceipt = v.voucher_type === 'receipt';
-          events.push({
-            id: `vch-${v.id}`,
-            iso: v.created_at || `${v.voucher_date}T12:00:00.000Z`,
-            ref: v.voucher_number,
-            opType: isReceipt
-              ? isAr
-                ? 'سند قبض (تغذية درج)'
-                : 'Cash Receipt Voucher'
-              : isAr
-              ? 'سند صرف (نقدي من الدرج)'
-              : 'Cash Payment Voucher',
-            party: v.party_name,
-            inflow: isReceipt ? v.amount : 0,
-            outflow: isReceipt ? 0 : v.amount,
-          });
-        }
-
-        events.sort((a, b) => a.iso.localeCompare(b.iso));
-
-        let running = 0;
-        const computed = events.map((ev) => {
-          running += ev.inflow - ev.outflow;
-          return { ...ev, balance: running };
-        });
-        const totalIn = events.reduce((s, e) => s + e.inflow, 0);
-        const totalOut = events.reduce((s, e) => s + e.outflow, 0);
-
-        return {
-          title: isAr ? 'تقرير عمليات درج خلال فترة زمنية' : 'Cash Drawer Operations (Period)',
-          subtitle: isAr
-            ? 'تتبع دقيق لكل حركات الإيداع والسحب النقدي في درج الكاشير مع الرصيد التراكمي'
-            : 'Chronological cash drawer inflows, outflows, refunds, and running cash balance',
-          supportsDateFilter: true,
-          supportsSearch: true,
-          supportsVoucherCreate: true,
-          kpis: [
-            { label: isAr ? 'إجمالي المقبوضات النقدية' : 'Total Cash Inflows', value: money(totalIn), tone: 'emerald' },
-            { label: isAr ? 'إجمالي المصروفات والمرتجعات' : 'Total Cash Outflows', value: money(totalOut), tone: 'amber' },
-            { label: isAr ? 'صافي رصيد الدرج' : 'Closing Drawer Balance', value: money(running), tone: running >= 0 ? 'emerald' : 'red' },
-            { label: isAr ? 'عدد حركات الدرج' : 'Drawer Operations', value: String(events.length), tone: 'slate' },
-          ],
-          columns: [
-            { key: 'date', label: isAr ? 'التاريخ والوقت' : 'Timestamp', align: 'start', mono: true },
-            { key: 'ref', label: isAr ? 'المرجع' : 'Reference', align: 'start', mono: true },
-            { key: 'opType', label: isAr ? 'نوع العملية' : 'Operation', align: 'start' },
-            { key: 'party', label: isAr ? 'البيان / الطرف' : 'Party / Note', align: 'start' },
-            { key: 'inflow', label: isAr ? 'وارد (+)' : 'In (+)', align: 'end', mono: true },
-            { key: 'outflow', label: isAr ? 'منصرف (-)' : 'Out (-)', align: 'end', mono: true },
-            { key: 'balance', label: isAr ? 'الرصيد التراكمي' : 'Running Balance', align: 'end', mono: true },
-          ],
-          rows: computed.reverse().map((ev) => ({
-            id: ev.id,
-            searchBlob: `${ev.ref} ${ev.opType} ${ev.party}`,
-            tone: ev.inflow > 0 ? 'positive' : 'warning',
-            cells: {
-              date: formatDateTime(ev.iso, lang),
-              ref: ev.ref,
-              opType: ev.opType,
-              party: ev.party,
-              inflow: ev.inflow > 0 ? num(ev.inflow) : '—',
-              outflow: ev.outflow > 0 ? num(ev.outflow) : '—',
-              balance: num(ev.balance),
-            },
-          })),
-          totals: {
-            date: '',
-            ref: '',
-            opType: isAr ? 'إجمالي حركات الدرج' : 'Drawer Totals',
-            party: '',
-            inflow: num(totalIn),
-            outflow: num(totalOut),
-            balance: num(running),
-          },
-        };
-      }
-
-      case 'balance_sheet': {
-        const totalAssets =
-          Math.max(0, cashDrawerNet) +
-          Math.max(0, bankNet) +
-          inventoryCostValue +
-          purchasesInputVat;
-        const bankOverdraft = bankNet < 0 ? Math.abs(bankNet) : 0;
-        const cashOverdraft = cashDrawerNet < 0 ? Math.abs(cashDrawerNet) : 0;
-        const totalLiabilities =
-          suppliersPayable + Math.max(0, netOutputVat) + bankOverdraft + cashOverdraft;
-        const totalEquity = totalAssets - totalLiabilities;
-        const retainedBase = totalEquity - netProfit;
-
-        const bsRows = [
-          {
-            section: isAr ? 'أولاً: الأصول' : 'Assets',
-            account: isAr ? 'النقدية بالصندوق (درج الكاشير)' : 'Cash in Drawer',
-            amount: Math.max(0, cashDrawerNet),
-            tone: 'positive' as const,
-          },
-          {
-            section: isAr ? 'أولاً: الأصول' : 'Assets',
-            account: isAr ? 'النقدية بالبنك / شبكة مدى' : 'Bank & POS Terminal',
-            amount: Math.max(0, bankNet),
-            tone: 'positive' as const,
-          },
-          {
-            section: isAr ? 'أولاً: الأصول' : 'Assets',
-            account: isAr ? 'بضاعة آخر المدة (المخزون بالتكلفة)' : 'Ending Inventory (at Cost)',
-            amount: inventoryCostValue,
-            tone: 'positive' as const,
-          },
-          {
-            section: isAr ? 'أولاً: الأصول' : 'Assets',
-            account: isAr ? 'ضريبة مدخلات مستردة' : 'Input VAT Recoverable',
-            amount: purchasesInputVat,
-            tone: 'positive' as const,
-          },
-          {
-            section: isAr ? 'ثانياً: الالتزامات' : 'Liabilities',
-            account: isAr ? 'ذمم الموردين الدائنة' : 'Accounts Payable (Suppliers)',
-            amount: suppliersPayable,
-            tone: suppliersPayable > 0 ? ('warning' as const) : undefined,
-          },
-          {
-            section: isAr ? 'ثانياً: الالتزامات' : 'Liabilities',
-            account: isAr ? 'ضريبة القيمة المضافة المستحقة (مخرجات)' : 'Output VAT Payable',
-            amount: Math.max(0, netOutputVat),
-            tone: netOutputVat > 0 ? ('warning' as const) : undefined,
-          },
-          ...(bankOverdraft + cashOverdraft > 0
-            ? [
-                {
-                  section: isAr ? 'ثانياً: الالتزامات' : 'Liabilities',
-                  account: isAr ? 'سحب على المكشوف / تسويات خزينة' : 'Treasury Overdraft / Clearing',
-                  amount: bankOverdraft + cashOverdraft,
-                  tone: 'warning' as const,
-                },
-              ]
-            : []),
-          {
-            section: isAr ? 'ثالثاً: حقوق الملكية' : "Owner's Equity",
-            account: isAr ? 'رأس المال والأرصدة الافتتاحية للمخزون' : 'Opening Capital & Reserves',
-            amount: retainedBase,
-          },
-          {
-            section: isAr ? 'ثالثاً: حقوق الملكية' : "Owner's Equity",
-            account: isAr ? 'صافي ربح / (خسارة) الفترة' : 'Period Net Profit / (Loss)',
-            amount: netProfit,
-            tone: netProfit >= 0 ? ('positive' as const) : ('negative' as const),
-          },
-        ];
-
-        return {
-          title: isAr ? 'تقرير الميزانية' : 'Balance Sheet Report',
-          subtitle: isAr
-            ? 'الميزانية العمومية المهيكلة (الأصول = الالتزامات + حقوق الملكية) بناءً على أرصدة النظام'
-            : 'Structured Balance Sheet (Assets = Liabilities + Equity) derived from live system balances',
-          supportsDateFilter: false,
-          supportsSearch: true,
-          supportsVoucherCreate: false,
-          kpis: [
-            { label: isAr ? 'إجمالي الأصول' : 'Total Assets', value: money(totalAssets), tone: 'emerald' },
-            { label: isAr ? 'إجمالي الالتزامات' : 'Total Liabilities', value: money(totalLiabilities), tone: 'amber' },
-            { label: isAr ? 'إجمالي حقوق الملكية' : 'Total Equity', value: money(totalEquity), tone: 'slate' },
-            {
-              label: isAr ? 'توازن المعادلة المحاسبية' : 'Accounting Equation',
-              value: money(totalLiabilities + totalEquity),
-              tone: 'emerald',
-            },
-          ],
-          columns: [
-            { key: 'section', label: isAr ? 'الباب' : 'Section', align: 'start' },
-            { key: 'account', label: isAr ? 'البند' : 'Line Item', align: 'start' },
-            { key: 'amount', label: isAr ? 'الرصيد' : 'Balance', align: 'end', mono: true },
-          ],
-          rows: bsRows.map((r, i) => ({
-            id: `bs-${i}`,
-            searchBlob: `${r.section} ${r.account}`,
-            tone: r.tone,
-            cells: {
-              section: r.section,
-              account: r.account,
-              amount: money(r.amount),
-            },
-          })),
-          totals: {
-            section: '',
-            account: isAr
-              ? 'إجمالي الأصول = إجمالي الالتزامات وحقوق الملكية'
-              : 'Total Assets = Liabilities + Equity',
-            amount: money(totalAssets),
-          },
-        };
-      }
-
       case 'warehouse_stocktake': {
         const counted = products.filter(holdsStock);
         const totalUnits = counted.reduce((s, p) => s + Math.max(0, p.stock_qty), 0);
@@ -1214,17 +561,11 @@ export function ReportsCenterView({
     activeReport,
     badRange,
     expiryDaysFilter,
-    fromDate,
-    invoices,
     isAr,
     lang,
-    productMap,
     products,
-    purchases,
     serverData,
     serverPending,
-    toDate,
-    vouchers,
   ]);
 
   const filteredRows = useMemo(() => {
@@ -1494,18 +835,9 @@ export function ReportsCenterView({
   };
 
   // Directory View (Accordion Matching Reference Layout)
-  // These reports see only the latest invoices and purchases the workspace loads (R6.1, 2026-12-01).
-  const partial = invoices.length >= WORKSPACE_LIST_LIMIT || purchases.length >= WORKSPACE_LIST_LIMIT;
-  const partialNotice = partial && (
-    <p role="note" className="text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2">
-      {reportsMessages[lang].partialNotice(WORKSPACE_LIST_LIMIT)}
-    </p>
-  );
-
   if (!activeReport || !dataset) {
     return (
       <div className="space-y-3">
-        {partialNotice}
         {categories.map((cat) => {
           const isOpen = openCategories[cat.id];
           const Icon = cat.icon;
@@ -1583,8 +915,6 @@ export function ReportsCenterView({
   // Active Report Viewer
   return (
     <div className="space-y-4">
-      {/* The server's reports count every document: the notice is for the others. */}
-      {!serverPath && partialNotice}
       {/* Report Header & Actions */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3">

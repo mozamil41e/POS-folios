@@ -70,10 +70,7 @@ function renderReports(options: { load?: LoadReport; user?: ReturnType<typeof ad
         lang="ar"
         currentUser={options.user ?? admin()}
         settings={SETTINGS}
-        invoices={[]}
         products={[]}
-        purchases={[]}
-        vouchers={[]}
         onStockMovement={resolves(true)}
         onNotify={callback()}
         onLoadReport={options.load ?? fakeReports(REPORTS)}

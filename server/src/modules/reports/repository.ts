@@ -457,4 +457,62 @@ export const reports = {
       .executeTakeFirst();
     return { count: num(row?.count), qtyIn: num(row?.qty_in), qtyOut: num(row?.qty_out), outCost: num(row?.out_cost) };
   },
+
+  /**
+   * The cash drawer's movements of the period (R6.1e): every sale or credit
+   * note with a cash part (on its business day) and every active cash voucher
+   * (on its date), with the drawer's running balance over the whole period
+   * (a window sum, on MySQL 8 and MariaDB alike), latest first, at most
+   * `limit`. Order: the moment, then documents before vouchers, then id.
+   */
+  async drawerMovements(q: Executor, from: string, to: string, limit: number) {
+    const events = sql`
+      SELECT 'invoice' AS source, id, created_at AS at, invoice_number AS reference, invoice_type_code AS type, customer_name AS party,
+             CASE WHEN invoice_type_code = ${DOCUMENT_TYPES.CREDIT_NOTE} THEN 0 ELSE cash_amount END AS inflow,
+             CASE WHEN invoice_type_code = ${DOCUMENT_TYPES.CREDIT_NOTE} THEN cash_amount ELSE 0 END AS outflow
+      FROM invoices
+      WHERE cash_amount > 0 AND business_date >= ${from} AND business_date <= ${to}
+      UNION ALL
+      SELECT 'voucher', id, created_at, voucher_number, voucher_type, party_name,
+             CASE WHEN voucher_type = 'receipt' THEN amount ELSE 0 END,
+             CASE WHEN voucher_type = 'receipt' THEN 0 ELSE amount END
+      FROM vouchers
+      WHERE status = 'active' AND payment_channel = 'cash' AND voucher_date >= ${from} AND voucher_date <= ${to}`;
+    const { rows } = await sql<{ source: string; id: number; at: string; reference: string; type: string; party: string; inflow: number; outflow: number; balance: number }>`
+      SELECT b.* FROM (
+        SELECT e.*, SUM(e.inflow - e.outflow) OVER (ORDER BY e.at, e.source, e.id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS balance
+        FROM (${events}) e
+      ) b
+      ORDER BY b.at DESC, b.source DESC, b.id DESC
+      LIMIT ${limit}`.execute(q);
+    return rows.map((r) => ({
+      source: String(r.source),
+      id: num(r.id),
+      at: String(r.at),
+      reference: String(r.reference),
+      type: String(r.type),
+      party: String(r.party ?? ''),
+      inflow: num(r.inflow),
+      outflow: num(r.outflow),
+      balance: num(r.balance),
+    }));
+  },
+
+  /** The same movements counted and summed. */
+  async drawerTotals(q: Executor, from: string, to: string) {
+    const { rows } = await sql<{ count: number; inflow: number; outflow: number }>`
+      SELECT SUM(c) AS count, SUM(i) AS inflow, SUM(o) AS outflow FROM (
+        SELECT COUNT(*) AS c,
+               SUM(CASE WHEN invoice_type_code = ${DOCUMENT_TYPES.CREDIT_NOTE} THEN 0 ELSE cash_amount END) AS i,
+               SUM(CASE WHEN invoice_type_code = ${DOCUMENT_TYPES.CREDIT_NOTE} THEN cash_amount ELSE 0 END) AS o
+        FROM invoices WHERE cash_amount > 0 AND business_date >= ${from} AND business_date <= ${to}
+        UNION ALL
+        SELECT COUNT(*),
+               SUM(CASE WHEN voucher_type = 'receipt' THEN amount ELSE 0 END),
+               SUM(CASE WHEN voucher_type = 'receipt' THEN 0 ELSE amount END)
+        FROM vouchers WHERE status = 'active' AND payment_channel = 'cash' AND voucher_date >= ${from} AND voucher_date <= ${to}
+      ) t`.execute(q);
+    const row = rows[0];
+    return { count: num(row?.count), inflow: num(row?.inflow), outflow: num(row?.outflow) };
+  },
 };

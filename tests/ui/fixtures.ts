@@ -247,6 +247,11 @@ export const EMPTY_REPORTS: ServerReports = {
   'revenues-expenses': { rows: [], row_count: 0, totals: { revenue: 0, expense: 0 } },
   'stock-movements': { rows: [], row_count: 0, totals: { count: 0, qty_in: 0, qty_out: 0 } },
   wastage: { rows: [], row_count: 0, totals: { qty: 0, loss: 0, stock_value: 0 } },
+  'trial-balance': { accounts: [], totals: { debit: 0, credit: 0, debit_balance: 0, credit_balance: 0 } },
+  'financial-position': { items: [], totals: { current_assets: 0, liabilities: 0, net_position: 0, current_ratio: null } },
+  'balance-sheet': { rows: [], totals: { assets: 0, liabilities: 0, equity: 0 } },
+  'net-profit': { gross_sales: 0, returns: 0, net_sales: 0, cost: 0, gross_profit: 0, receipts: 0, payments: 0, net_profit: 0 },
+  'cash-drawer': { rows: [], row_count: 0, totals: { inflow: 0, outflow: 0, balance: 0 } },
 };
 
 /**

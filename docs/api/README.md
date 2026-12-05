@@ -70,6 +70,11 @@
 | `GET` | `/api/v1/reports/revenues-expenses` | `reports.view` | الإيرادات والمصروفات (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/stock-movements` | `reports.view` | عمليات الأصناف خلال فترة (محسوب في الخادم من كل حركات الفترة) |
 | `GET` | `/api/v1/reports/wastage` | `reports.view` | إهلاك المنتجات (محسوب في الخادم من كل حركات الفترة) |
+| `GET` | `/api/v1/reports/trial-balance` | `reports.view` | ميزان المراجعة (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/financial-position` | `reports.view` | الموقف المالي (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/net-profit` | `reports.view` | صافي الربح (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/cash-drawer` | `reports.view` | عمليات الدرج (محسوب في الخادم من كل مستندات الفترة) |
+| `GET` | `/api/v1/reports/balance-sheet` | `reports.view` | الميزانية (محسوب في الخادم من كل مستندات الفترة) |
 
 ## Users
 

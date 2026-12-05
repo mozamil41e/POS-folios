@@ -42,10 +42,7 @@ function renderReports(load: LoadReport) {
         lang="ar"
         currentUser={admin()}
         settings={SETTINGS}
-        invoices={[]}
         products={[JUICE, MEAT]}
-        purchases={[]}
-        vouchers={[]}
         onCreateVoucher={resolves(true)}
         onVoidVoucher={resolves(true)}
         onStockMovement={onStockMovement}

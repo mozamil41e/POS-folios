@@ -690,6 +690,82 @@ export interface MovementReports {
 
 export type MovementReportName = keyof MovementReports;
 
+// ------------------------------------- financial statements (R6.1e, 2026-12-05)
+//
+// The reports screen's financial statements, computed by the server over every
+// document of a period with the rules they always had (owner, 2026-12-05: the
+// accountant reviews them later, docs/ACCOUNTING_RULES.md). Cash and bank are
+// the period's movements only; stock is valued today at today's cost; the
+// cost of what was sold is each line's cost when sold. The screen gives each
+// line its words by its code.
+
+/** The trial balance's accounts. */
+export type TrialAccountCode = '1101' | '1102' | '1201' | '2101' | '2201' | '4101' | '4102' | '4201' | '5101' | '5201';
+
+export interface TrialBalanceReport {
+  accounts: Array<{ code: TrialAccountCode; debit: number; credit: number; debit_balance: number; credit_balance: number }>;
+  totals: { debit: number; credit: number; debit_balance: number; credit_balance: number };
+}
+
+/** Current assets and liabilities: cash, bank, stock and input VAT against suppliers and output VAT. */
+export type PositionItemCode = 'cash' | 'bank' | 'inventory' | 'input_vat' | 'payables' | 'output_vat';
+
+export interface FinancialPositionReport {
+  /** A liability is negative; share: the item's percent of its group (an asset's of the assets, a liability's of the liabilities). */
+  items: Array<{ code: PositionItemCode; amount: number; share: number }>;
+  /** current_ratio: assets over liabilities, null without liabilities. */
+  totals: { current_assets: number; liabilities: number; net_position: number; current_ratio: number | null };
+}
+
+/** The balance sheet's lines; overdraft appears only when cash or bank went below zero. */
+export type BalanceLineCode = 'cash' | 'bank' | 'inventory' | 'input_vat' | 'payables' | 'output_vat' | 'overdraft' | 'capital' | 'net_profit';
+
+export interface BalanceSheetReport {
+  rows: Array<{ code: BalanceLineCode; section: 'assets' | 'liabilities' | 'equity'; amount: number }>;
+  /** equity is assets less liabilities: the sheet balances by construction (a rule for the accountant to review). */
+  totals: { assets: number; liabilities: number; equity: number };
+}
+
+/** The income statement's figures, before VAT. */
+export interface NetProfitReport {
+  gross_sales: number;
+  returns: number;
+  net_sales: number;
+  cost: number;
+  gross_profit: number;
+  receipts: number;
+  payments: number;
+  net_profit: number;
+}
+
+/** A cash drawer movement: a cash sale or refund, or a cash voucher, with the drawer's running balance after it. */
+export interface DrawerRow {
+  kind: 'sale' | 'return' | 'receipt' | 'payment';
+  id: number;
+  at: string;
+  reference: string;
+  party: string;
+  inflow: number;
+  outflow: number;
+  balance: number;
+}
+
+export interface CashDrawerReport extends ReportList<DrawerRow> {
+  /** balance: in less out over the whole period (it starts from zero, as the screen always counted). */
+  totals: { inflow: number; outflow: number; balance: number };
+}
+
+/** Each financial statement by the name in its path. */
+export interface FinancialReports {
+  'trial-balance': TrialBalanceReport;
+  'financial-position': FinancialPositionReport;
+  'balance-sheet': BalanceSheetReport;
+  'net-profit': NetProfitReport;
+  'cash-drawer': CashDrawerReport;
+}
+
+export type FinancialReportName = keyof FinancialReports;
+
 /** Every report the server computes for the reports screen (GET /api/v1/reports/<name>). */
-export type ServerReports = SalesReports & PurchaseReports & MovementReports;
+export type ServerReports = SalesReports & PurchaseReports & MovementReports & FinancialReports;
 export type ServerReportName = keyof ServerReports;
