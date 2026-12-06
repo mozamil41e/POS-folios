@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { sanitizePermissions } from '../permissions';
 import type { PermissionKey } from '../types';
-import { emailField, fullNameField, newPasswordField, optionalNewPasswordField } from './auth';
-import { isMissing, phoneField, problemsOf, type InputReason, type Parsed, type Raw } from './common';
+import { toLatinDigits } from '../validation';
+import { emailField, emailFieldFor, fullNameField, newPasswordField, optionalNewPasswordField } from './auth';
+import { formatProblem, isMissing, phoneField, problemsOf, type FieldProblem, type InputReason, type Parsed, type Raw } from './common';
 
 /**
  * User account and role input rules (R2.4b). Same checks and messages as the
@@ -45,13 +46,16 @@ export interface UserDefaults {
   email: string;
   role_id: number | null;
   is_active: number;
+  /** Its phone as stored: kept unchanged, it is not judged by the newer rule (2026-12-06). */
+  phone?: string | null;
 }
 
-export const userFields = (password: z.ZodType<string>) =>
+/** An account's fields; an update passes the stored account, whose own email and phone are not judged again. */
+export const userFields = (password: z.ZodType<string>, existing?: UserDefaults) =>
   z.object({
     full_name: fullNameField,
-    email: emailField,
-    phone: phoneField,
+    email: existing ? emailFieldFor(existing.email) : emailField,
+    phone: phoneField(existing?.phone),
     password,
   });
 
@@ -59,7 +63,10 @@ export const userFields = (password: z.ZodType<string>) =>
 export function parseNewUser(raw: Raw): Parsed<UserInput> {
   const parsed = parse(userFields(newPasswordField), raw);
   if (!parsed.ok) return parsed;
-  return { ok: true, value: { ...parsed.value, role_id: toRoleId(raw.role_id), is_active: toActive(raw.is_active) } };
+  return {
+    ok: true,
+    value: { ...parsed.value, phone: toLatinDigits(parsed.value.phone), role_id: toRoleId(raw.role_id), is_active: toActive(raw.is_active) },
+  };
 }
 
 /**
@@ -67,12 +74,13 @@ export function parseNewUser(raw: Raw): Parsed<UserInput> {
  * not sent; the name and phone are always taken from the request.
  */
 export function parseUserUpdate(raw: Raw, existing: UserDefaults): Parsed<UserInput> {
-  const parsed = parse(userFields(optionalNewPasswordField), { ...raw, email: raw.email ?? existing.email });
+  const parsed = parse(userFields(optionalNewPasswordField, existing), { ...raw, email: raw.email ?? existing.email });
   if (!parsed.ok) return parsed;
   return {
     ok: true,
     value: {
       ...parsed.value,
+      phone: toLatinDigits(parsed.value.phone),
       role_id: toRoleId(raw.role_id ?? existing.role_id),
       is_active: raw.is_active === undefined ? (existing.is_active === 0 ? 0 : 1) : toActive(raw.is_active),
     },
@@ -107,32 +115,53 @@ const roleName = z.string().superRefine((value, ctx) => {
   if (reason) ctx.addIssue({ code: 'custom', message: ROLE_NAME_ERROR, params: { reason } });
 });
 
-function checkRoleName(value: RoleInput): Parsed<RoleInput> {
+/**
+ * The name's length, then the owner's formats (2026-12-06) on what was typed,
+ * before the English fields fall back to the Arabic ones: the Arabic name has
+ * Arabic letters, the English name and description none. Stored values
+ * (`kept`) are not judged again.
+ */
+function checkRole(value: RoleInput, typed: { name_en: string; description_en: string }, kept?: RoleDefaults): Parsed<RoleInput> {
   const checked = parse(z.object({ name_ar: roleName }), { name_ar: value.name_ar });
-  return checked.ok ? { ok: true, value } : checked;
+  if (!checked.ok) return checked;
+  const problems = [
+    formatProblem('name_ar', 'arabic', value.name_ar, kept?.name_ar),
+    formatProblem('name_en', 'english', typed.name_en, kept?.name_en),
+    formatProblem('description_en', 'english', typed.description_en, kept?.description_en),
+  ].filter((p): p is FieldProblem => p !== null);
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
 }
 
 /** POST /api/roles: the English name and description fall back to the Arabic ones. */
 export function parseNewRole(raw: Raw): Parsed<RoleInput> {
   const nameAr = text(raw.name_ar);
   const descAr = text(raw.description_ar);
-  return checkRoleName({
-    name_ar: nameAr,
-    name_en: text(raw.name_en) || nameAr,
-    description_ar: descAr,
-    description_en: text(raw.description_en) || descAr,
-    permissions: sanitizePermissions(raw.permissions),
-  });
+  const typed = { name_en: text(raw.name_en), description_en: text(raw.description_en) };
+  return checkRole(
+    {
+      name_ar: nameAr,
+      name_en: typed.name_en || nameAr,
+      description_ar: descAr,
+      description_en: typed.description_en || descAr,
+      permissions: sanitizePermissions(raw.permissions),
+    },
+    typed
+  );
 }
 
 /** PUT /api/roles/:id: fields not sent keep their value (as before). */
 export function parseRoleUpdate(raw: Raw, existing: RoleDefaults): Parsed<RoleInput> {
   const nameAr = text(raw.name_ar, existing.name_ar);
-  return checkRoleName({
-    name_ar: nameAr,
-    name_en: text(raw.name_en, existing.name_en) || nameAr,
-    description_ar: text(raw.description_ar, existing.description_ar),
-    description_en: text(raw.description_en, existing.description_en),
-    permissions: raw.permissions === undefined ? undefined : sanitizePermissions(raw.permissions),
-  });
+  const typed = { name_en: text(raw.name_en, existing.name_en), description_en: text(raw.description_en, existing.description_en) };
+  return checkRole(
+    {
+      name_ar: nameAr,
+      name_en: typed.name_en || nameAr,
+      description_ar: text(raw.description_ar, existing.description_ar),
+      description_en: typed.description_en,
+      permissions: raw.permissions === undefined ? undefined : sanitizePermissions(raw.permissions),
+    },
+    typed,
+    existing
+  );
 }

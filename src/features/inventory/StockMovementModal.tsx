@@ -5,6 +5,7 @@ import { useLang } from '../../i18n-context';
 import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
 import { useInventoryWords } from './messages';
 import type { MovementType, StockMovementPayload } from './types';
+import { numberKeys } from '../../ui/formats';
 
 const isMovementType = (value: string): value is MovementType => value === 'purchase' || value === 'adjustment' || value === 'return';
 
@@ -64,7 +65,7 @@ export function StockMovementModal({ product, onSubmit, onClose }: StockMovement
             )}
           </FormField>
           <FormField label={t.quantity}>
-            {(field) => <input {...field} required type="number" inputMode="numeric" step="1" value={qty} onChange={(e) => setQty(e.target.value)} className={`${FIELD_CLASS} font-mono`} />}
+            {(field) => <input {...field} required type="number" inputMode="numeric" step="1" onKeyDown={numberKeys({ decimal: false, negative: type === 'adjustment' })} value={qty} onChange={(e) => setQty(e.target.value)} className={`${FIELD_CLASS} font-mono`} />}
           </FormField>
           <FormField label={t.notes}>
             {(field) => <input {...field} type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t.notesPlaceholder} className={FIELD_CLASS} />}

@@ -2,6 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { useLang, useT } from '../../i18n-context';
 import { usePurchasesWords } from './messages';
 import type { DraftLine } from './types';
+import { numberKeys } from '../../ui/formats';
 
 const CELL_INPUT = 'h-10 font-mono px-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 tabular-nums';
 
@@ -48,6 +49,7 @@ export function PurchaseLines({ lines, onChange, onRemove }: PurchaseLinesProps)
                       type="number"
                       inputMode="numeric"
                       min="1"
+                      onKeyDown={numberKeys({ decimal: false })}
                       aria-label={t.lineQty(name)}
                       value={line.qty}
                       onChange={(e) => onChange(line.product_id, 'qty', Math.max(1, Number(e.target.value)))}
@@ -60,6 +62,7 @@ export function PurchaseLines({ lines, onChange, onRemove }: PurchaseLinesProps)
                       inputMode="decimal"
                       min="0"
                       step="0.01"
+                      onKeyDown={numberKeys()}
                       aria-label={t.lineCost(name)}
                       value={line.unit_cost}
                       onChange={(e) => onChange(line.product_id, 'unit_cost', Math.max(0, Number(e.target.value)))}

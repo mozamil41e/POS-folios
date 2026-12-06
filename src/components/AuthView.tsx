@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Eye, EyeOff, Globe, KeyRound, Lock, Mail, Moon, Sun, User } from 'lucide-react';
 import type { AuthUser, Language } from '../../shared/types';
 import { translations } from '../i18n';
-import { PASSWORD_MIN_LENGTH } from '../../shared/validation';
+import { EMAIL_PATTERN, PASSWORD_MIN_LENGTH } from '../../shared/validation';
 
 /** A pause imposed by the server (R1.9): 'account' = this email, 'network' = this IP. */
 interface SignInPause {
@@ -97,7 +97,10 @@ export function AuthView({
     setErrorMsg(null);
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    // The first administrator's address follows the owner's rule (2026-12-06);
+    // signing in checks only its shape, so an older account still signs in.
+    const emailRule = mode === 'setup' ? EMAIL_PATTERN : /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!cleanEmail || !emailRule.test(cleanEmail)) {
       setErrorMsg(
         isAr ? 'يرجى إدخال بريد إلكتروني صحيح' : 'Please enter a valid email address.'
       );

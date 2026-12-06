@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FontSizeLevel, OrganizationSettings } from '../types';
-import { isValidVatNumber } from '../validation';
-import { INPUT_LIMITS, isMissing, problemsOf, type InputReason, type Parsed, type Raw } from './common';
+import { isValidVatNumber, toLatinDigits } from '../validation';
+import { INPUT_LIMITS, inFormat, isMissing, problemsOf, type InputReason, type Parsed, type Raw } from './common';
 
 /**
  * Restaurant (organisation) and printing settings input rules (R2.4b). Same
@@ -11,6 +11,9 @@ import { INPUT_LIMITS, isMissing, problemsOf, type InputReason, type Parsed, typ
  *   (a) a value outside the allowed choices (paper width, rows per page, font
  *       size, auto print) is refused instead of being replaced silently.
  * A field that is not sent keeps its current value.
+ * Since 2026-12-06 (owner's options 1a and 3a): the Arabic name has Arabic
+ * letters, the English name none; the CR number is 10 digits, the building
+ * number 4 and the postal code 5. A value kept as stored is not judged.
  */
 export const THERMAL_WIDTHS = [58, 80] as const;
 export const TABLE_PAGE_SIZES = [5, 10, 20, 50] as const;
@@ -103,23 +106,28 @@ function choice<T extends string | number>(field: string, allowed: readonly T[],
 
 // Order of the fields = order of the checks, as in the legacy route: the
 // public link first, then the store name and VAT number, then the rest.
-export const settingsFields = z.object({
+// `kept`: the stored settings, whose own values are not judged again.
+const settingsFieldsFor = (kept?: SettingsDefaults) =>
+  z.object({
   public_base_url: checked(publicBaseUrl),
-  name_ar: checked(required('name_ar', INPUT_LIMITS.name)),
+  name_ar: checked(required('name_ar', INPUT_LIMITS.name)).superRefine(inFormat('name_ar', 'arabic', kept?.name_ar)),
   vat_number: checked(vatNumber),
-  name_en: checked(maxLength('name_en', INPUT_LIMITS.name)),
-  cr_number: checked(maxLength('cr_number', INPUT_LIMITS.crNumber)),
+  name_en: checked(maxLength('name_en', INPUT_LIMITS.name)).superRefine(inFormat('name_en', 'english', kept?.name_en)),
+  cr_number: checked(maxLength('cr_number', INPUT_LIMITS.crNumber)).superRefine(inFormat('cr_number', 'cr', kept?.cr_number)),
   street_ar: checked(maxLength('street_ar', INPUT_LIMITS.street)),
-  building_no: checked(maxLength('building_no', INPUT_LIMITS.buildingNo)),
+  building_no: checked(maxLength('building_no', INPUT_LIMITS.buildingNo)).superRefine(inFormat('building_no', 'buildingNo', kept?.building_no)),
   city_ar: checked(maxLength('city_ar', INPUT_LIMITS.city)),
-  postal_code: checked(maxLength('postal_code', INPUT_LIMITS.postalCode)),
+  postal_code: checked(maxLength('postal_code', INPUT_LIMITS.postalCode)).superRefine(inFormat('postal_code', 'postalCode', kept?.postal_code)),
   thermal_width_mm: choice('thermal_width_mm', THERMAL_WIDTHS, Number),
   auto_print_receipt: choice('auto_print_receipt', [0, 1] as const, (v) =>
     v === true || v === 1 || v === '1' ? 1 : v === false || v === 0 || v === '0' ? 0 : null
   ),
   font_size: choice('font_size', FONT_SIZES, (v) => v),
   table_page_size: choice('table_page_size', TABLE_PAGE_SIZES, Number),
-});
+  });
+
+/** The settings' fields (the API documentation's shape). */
+export const settingsFields = settingsFieldsFor();
 
 const PAGE_SIZE_LIST: readonly number[] = TABLE_PAGE_SIZES;
 
@@ -131,7 +139,7 @@ export function parseSettings(raw: Raw, current: SettingsDefaults): Parsed<Setti
     isMissing(raw[key]) ? String(current[key] ?? '').trim() : String(raw[key]).trim();
   const sent = (key: keyof SettingsInput, fallback: unknown) => (isMissing(raw[key]) ? fallback : raw[key]);
 
-  const parsed = settingsFields.safeParse({
+  const parsed = settingsFieldsFor(current).safeParse({
     public_base_url: text('public_base_url'),
     name_ar: text('name_ar'),
     vat_number: text('vat_number'),
@@ -151,6 +159,8 @@ export function parseSettings(raw: Raw, current: SettingsDefaults): Parsed<Setti
 
   const value = parsed.data;
   const url = normalisePublicBaseUrl(value.public_base_url);
-  return { ok: true, value: { ...value, public_base_url: url.ok ? url.url : '' } };
+  // Numbers typed with Arabic digits are stored with Latin ones.
+  const digits = { cr_number: toLatinDigits(value.cr_number), building_no: toLatinDigits(value.building_no), postal_code: toLatinDigits(value.postal_code) };
+  return { ok: true, value: { ...value, ...digits, public_base_url: url.ok ? url.url : '' } };
 }
 

@@ -8,10 +8,10 @@ const problems = (parsed: { ok: boolean; problems?: { field: string; reason: str
 describe('parseNewUser', () => {
   it('normalises the input as the legacy route did', () => {
     expect(
-      parseNewUser({ full_name: ' Ali ', email: ' ALI@Test.Local ', phone: ' 0500 ', password: 'pass-word', role_id: '3' })
+      parseNewUser({ full_name: ' Ali ', email: ' ALI@Test.Local ', phone: ' 0500000000 ', password: 'pass-word', role_id: '3' })
     ).toEqual({
       ok: true,
-      value: { full_name: 'Ali', email: 'ali@test.local', phone: '0500', password: 'pass-word', role_id: 3, is_active: 1 },
+      value: { full_name: 'Ali', email: 'ali@test.local', phone: '0500000000', password: 'pass-word', role_id: 3, is_active: 1 },
     });
   });
 

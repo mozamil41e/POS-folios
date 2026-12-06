@@ -37,7 +37,7 @@ describe('describeApiError (R1.10)', () => {
       'الاسم الكامل: أقصر من المسموح'
     );
     expect(describeApiError({ code: 'VALIDATION_FAILED', field: 'email', reason: 'INVALID_EMAIL' }, 'en')).toBe(
-      'Email is not a valid email address'
+      'Email is not a valid email address, e.g. name@example.com'
     );
   });
 

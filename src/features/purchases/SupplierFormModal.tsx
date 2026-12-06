@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
+import type { FormatKind } from '../../../shared/validation';
+import { useLang } from '../../i18n-context';
+import { FIELD_CLASS, fieldsOf, formatErrors, FormField, keypadFor, MODAL_PANEL, Modal, PARTY_FORMATS, PRIMARY_BUTTON, SECONDARY_BUTTON, typedValue } from '../../ui';
 import { usePurchasesWords } from './messages';
 import type { SupplierPayload } from './types';
+
+/** The owner's input rules for a supplier's fields (2026-12-06; the server checks them too). */
+const FORMATS: Partial<Record<keyof SupplierPayload, FormatKind>> = PARTY_FORMATS;
 
 const EMPTY: SupplierPayload = { name_ar: '', name_en: '', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '' };
 
@@ -16,17 +21,25 @@ interface SupplierFormModalProps {
 /** Adds a supplier (the server checks the VAT number's form). */
 export function SupplierFormModal({ onCreate, onCreated, onClose }: SupplierFormModalProps) {
   const t = usePurchasesWords();
+  const lang = useLang();
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  // Wrong formats show once a save was tried (Arabic in an English field at once).
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(form, FORMATS), lang, tried);
   const text = (key: keyof SupplierPayload, label: string, extra: { mono?: boolean; type?: string; required?: boolean } = {}) => (
-    <FormField label={label}>
+    <FormField label={label} error={errors[key]}>
       {(field) => (
         <input
           {...field}
+          {...keypadFor(FORMATS[key])}
           type={extra.type ?? 'text'}
           required={extra.required}
           value={form[key]}
-          onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
+          onChange={(e) => {
+            const value = typedValue(FORMATS[key], e.target.value);
+            setForm((prev) => ({ ...prev, [key]: value }));
+          }}
           className={`${FIELD_CLASS}${extra.mono ? ' font-mono' : ''}`}
         />
       )}
@@ -35,7 +48,8 @@ export function SupplierFormModal({ onCreate, onCreated, onClose }: SupplierForm
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.name_ar.trim() || saving) return;
+    setTried(true);
+    if (!ok || !form.name_ar.trim() || saving) return;
     setSaving(true);
     let id = 0;
     try {

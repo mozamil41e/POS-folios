@@ -4,7 +4,9 @@ import type { Category, Product, ProductKind } from '../../../shared/types';
 import { splitVatInclusive } from '../../../shared/money';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
-import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
+import { formatReason } from '../../../shared/validation';
+import { reasonText } from '../../api-errors';
+import { englishName, FIELD_CLASS, fieldsOf, formatErrors, FormField, MODAL_PANEL, Modal, numberKeys, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
 import { useInventoryWords } from './messages';
 import type { ProductPayload } from './types';
 
@@ -30,7 +32,8 @@ function initialForm(product: Product | null, categories: Category[]): Form {
     return {
       sku: product.sku,
       name_ar: product.name_ar,
-      name_en: product.name_en,
+      // Not the Arabic name the server copied when none was given.
+      name_en: englishName(product.name_en, product.name_ar),
       category_id: String(product.category_id ?? ''),
       unit_ar: product.unit_ar,
       unit_en: product.unit_en,
@@ -110,13 +113,19 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
   const [saving, setSaving] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
+  // The owner's input rules (2026-12-06): the SKU without spaces or Arabic, Arabic
+  // letters in the Arabic name, none in the English one; the stored values are not judged again.
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(form, { sku: 'sku', name_ar: 'arabic', name_en: 'english' }, product), lang, tried);
+  const [categoryError, setCategoryError] = useState<string | undefined>(undefined);
   const set = (key: Exclude<keyof Form, 'kind'>, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
   const kindLabel: Record<ProductKind, string> = { stocked: t.kindStocked, dish: t.kindDish, raw: t.kindRaw };
   const kindHint: Record<ProductKind, string> = { stocked: t.kindStockedHint, dish: t.kindDishHint, raw: t.kindRawHint };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    setTried(true);
+    if (!ok || saving) return;
     setSaving(true);
     try {
       const payload = payloadOf(form);
@@ -131,6 +140,10 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
   const addCategory = async () => {
     const name = newCategory.trim();
     if (!name || addingCategory || !onCreateCategory) return;
+    // A category's Arabic name has Arabic letters (owner, 2026-12-06).
+    const reason = formatReason('arabic', name);
+    setCategoryError(reason ? reasonText(reason, lang) : undefined);
+    if (reason) return;
     setAddingCategory(true);
     try {
       const id = await onCreateCategory({ name_ar: name, name_en: '' });
@@ -169,13 +182,13 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
         </fieldset>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FormField label={t.sku}>
+          <FormField label={t.sku} error={errors.sku}>
             {(field) => (
               <input {...field} required type="text" maxLength={64} value={form.sku} onChange={(e) => set('sku', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             )}
           </FormField>
 
-          <FormField label={t.category}>
+          <FormField label={t.category} error={categoryError}>
             {(field) => (
               <>
                 {/* A list instead of free text (R1.11c): no misspelled duplicates. */}
@@ -193,7 +206,10 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
                       type="text"
                       maxLength={60}
                       value={newCategory}
-                      onChange={(e) => setNewCategory(e.target.value)}
+                      onChange={(e) => {
+                        setNewCategory(e.target.value);
+                        setCategoryError(undefined);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
@@ -218,22 +234,22 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
             )}
           </FormField>
 
-          <FormField label={t.nameAr}>
+          <FormField label={t.nameAr} error={errors.name_ar}>
             {(field) => <input {...field} required type="text" maxLength={120} value={form.name_ar} onChange={(e) => set('name_ar', e.target.value)} className={FIELD_CLASS} />}
           </FormField>
-          <FormField label={t.nameEn}>
+          <FormField label={t.nameEn} error={errors.name_en}>
             {(field) => <input {...field} type="text" maxLength={120} value={form.name_en} onChange={(e) => set('name_en', e.target.value)} className={FIELD_CLASS} />}
           </FormField>
 
           <FormField label={t.costPrice}>
             {(field) => (
-              <input {...field} required type="number" inputMode="decimal" step="0.01" min="0" value={form.cost_price} onChange={(e) => set('cost_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+              <input {...field} required type="number" inputMode="decimal" step="0.01" min="0" onKeyDown={numberKeys()} value={form.cost_price} onChange={(e) => set('cost_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             )}
           </FormField>
           {form.kind !== 'raw' && (
             <FormField label={t.sellPriceInclVat} hint={t.sellPriceSplit(formatMoney(split.net, lang), formatMoney(split.vat, lang))}>
               {(field) => (
-                <input {...field} required type="number" inputMode="decimal" step="0.01" min="0.01" value={form.sell_price} onChange={(e) => set('sell_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+                <input {...field} required type="number" inputMode="decimal" step="0.01" min="0.01" onKeyDown={numberKeys()} value={form.sell_price} onChange={(e) => set('sell_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
             </FormField>
           )}
@@ -241,14 +257,14 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
           {!product && form.kind !== 'dish' && (
             <FormField label={t.initialStock}>
               {(field) => (
-                <input {...field} required type="number" inputMode="numeric" min="0" step="1" value={form.stock_qty} onChange={(e) => set('stock_qty', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+                <input {...field} required type="number" inputMode="numeric" min="0" step="1" onKeyDown={numberKeys({ decimal: false })} value={form.stock_qty} onChange={(e) => set('stock_qty', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
             </FormField>
           )}
           {form.kind !== 'dish' && (
             <FormField label={t.minStock}>
               {(field) => (
-                <input {...field} required type="number" inputMode="numeric" min="0" step="1" value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+                <input {...field} required type="number" inputMode="numeric" min="0" step="1" onKeyDown={numberKeys({ decimal: false })} value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
             </FormField>
           )}

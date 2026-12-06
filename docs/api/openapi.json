@@ -209,7 +209,7 @@
                   },
                   "email": {
                     "type": "string",
-                    "description": "A valid address (^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$); At most 160 characters. Stored in lower case."
+                    "description": "A valid address (^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\\.)+[A-Za-z]{2,}$); At most 160 characters. Stored in lower case."
                   },
                   "password": {
                     "type": "string",
@@ -479,18 +479,19 @@
                   },
                   "name_ar": {
                     "type": "string",
-                    "description": "Required (with vat_number); At most 120 characters."
+                    "description": "Must contain Arabic letters (English words may be added); required (with vat_number); At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "vat_number": {
                     "type": "string",
                     "description": "15 digits starting and ending with 3. Required."
                   },
                   "name_en": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "No Arabic letters; At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "cr_number": {
                     "type": "string",
-                    "description": "At most 30 characters."
+                    "description": "Empty or exactly 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "street_ar": {
                     "type": "string",
@@ -498,7 +499,7 @@
                   },
                   "building_no": {
                     "type": "string",
-                    "description": "At most 20 characters."
+                    "description": "Empty or exactly 4 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "city_ar": {
                     "type": "string",
@@ -506,7 +507,7 @@
                   },
                   "postal_code": {
                     "type": "string",
-                    "description": "At most 20 characters."
+                    "description": "Empty or exactly 5 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "thermal_width_mm": {
                     "enum": [
@@ -962,18 +963,18 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "2 to 60 characters."
+                    "description": "Must contain Arabic letters (English words may be added); 2 to 60 characters."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name."
                   },
                   "description_ar": {
                     "type": "string"
                   },
                   "description_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic description."
+                    "description": "No Arabic letters; not sent or empty: the Arabic description."
                   },
                   "permissions": {
                     "type": "array",
@@ -1104,18 +1105,18 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "2 to 60 characters."
+                    "description": "Must contain Arabic letters (English words may be added); 2 to 60 characters."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name. Not sent: keeps its current value."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. Not sent: keeps its current value."
                   },
                   "description_ar": {
                     "type": "string"
                   },
                   "description_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic description."
+                    "description": "No Arabic letters; not sent or empty: the Arabic description."
                   },
                   "permissions": {
                     "type": "array",
@@ -2876,11 +2877,11 @@
                   },
                   "email": {
                     "type": "string",
-                    "description": "At most 160 characters."
+                    "description": "A full address such as name@example.com; At most 160 characters. A stored value sent unchanged is kept."
                   },
                   "phone": {
                     "type": "string",
-                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                    "description": "Empty or 9 to 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "password": {
                     "type": "string",
@@ -3007,11 +3008,11 @@
                   },
                   "email": {
                     "type": "string",
-                    "description": "At most 160 characters."
+                    "description": "A full address such as name@example.com; At most 160 characters. A stored value sent unchanged is kept."
                   },
                   "phone": {
                     "type": "string",
-                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                    "description": "Empty or 9 to 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "password": {
                     "type": "string",
@@ -3178,11 +3179,11 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "Required; At most 120 characters."
+                    "description": "Must contain Arabic letters (English words may be added); required; At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "vat_number": {
                     "type": "string",
@@ -3190,11 +3191,11 @@
                   },
                   "cr_number": {
                     "type": "string",
-                    "description": "At most 30 characters."
+                    "description": "Empty or exactly 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "phone": {
                     "type": "string",
-                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                    "description": "Empty or 9 to 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "address_ar": {
                     "type": "string",
@@ -3451,11 +3452,11 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "Required; At most 120 characters."
+                    "description": "Must contain Arabic letters (English words may be added); required; At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "vat_number": {
                     "type": "string",
@@ -3463,11 +3464,11 @@
                   },
                   "cr_number": {
                     "type": "string",
-                    "description": "At most 30 characters."
+                    "description": "Empty or exactly 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "phone": {
                     "type": "string",
-                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                    "description": "Empty or 9 to 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "address_ar": {
                     "type": "string",
@@ -3563,15 +3564,15 @@
                 "properties": {
                   "email": {
                     "type": "string",
-                    "description": "Optional; a valid address; At most 160 characters."
+                    "description": "Empty or a full address such as name@example.com; At most 160 characters. A stored value sent unchanged is kept."
                   },
                   "name_ar": {
                     "type": "string",
-                    "description": "Required; At most 120 characters."
+                    "description": "Must contain Arabic letters (English words may be added); required; At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "vat_number": {
                     "type": "string",
@@ -3579,11 +3580,11 @@
                   },
                   "cr_number": {
                     "type": "string",
-                    "description": "At most 30 characters."
+                    "description": "Empty or exactly 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "phone": {
                     "type": "string",
-                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                    "description": "Empty or 9 to 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "address_ar": {
                     "type": "string",
@@ -3839,15 +3840,15 @@
                 "properties": {
                   "email": {
                     "type": "string",
-                    "description": "Optional; a valid address; At most 160 characters."
+                    "description": "Empty or a full address such as name@example.com; At most 160 characters. A stored value sent unchanged is kept."
                   },
                   "name_ar": {
                     "type": "string",
-                    "description": "Required; At most 120 characters."
+                    "description": "Must contain Arabic letters (English words may be added); required; At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name. At most 120 characters."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "vat_number": {
                     "type": "string",
@@ -3855,11 +3856,11 @@
                   },
                   "cr_number": {
                     "type": "string",
-                    "description": "At most 30 characters."
+                    "description": "Empty or exactly 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "phone": {
                     "type": "string",
-                    "description": "Digits (also Arabic), spaces, + - ( ); At most 30 characters."
+                    "description": "Empty or 9 to 10 digits (Arabic digits are stored as Latin ones). A stored value sent unchanged is kept."
                   },
                   "address_ar": {
                     "type": "string",
@@ -3955,11 +3956,11 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "Unique; At most 60 characters."
+                    "description": "Must contain Arabic letters (English words may be added); unique; At most 60 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. A stored value sent unchanged is kept."
                   }
                 },
                 "required": [
@@ -4111,20 +4112,23 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "At most 120 characters."
+                    "description": "Must contain Arabic letters (English words may be added); At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "sku": {
                     "type": "string",
-                    "description": "Barcode / SKU, unique; At most 64 characters."
+                    "description": "Barcode / SKU, unique; no spaces and no Arabic letters; At most 64 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "unit_ar": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Must contain Arabic letters (English words may be added); not sent or empty: حبة. At most 30 characters. A stored value sent unchanged is kept."
                   },
                   "unit_en": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "No Arabic letters; not sent or empty: Pcs. At most 30 characters. A stored value sent unchanged is kept."
                   },
                   "cost_price": {
                     "type": "number",
@@ -4170,11 +4174,11 @@
                   },
                   "category_ar": {
                     "type": "string",
-                    "description": "At most 60 characters."
+                    "description": "Must contain Arabic letters (English words may be added); At most 60 characters."
                   },
                   "category_en": {
                     "type": "string",
-                    "description": "At most 60 characters."
+                    "description": "No Arabic letters; At most 60 characters."
                   }
                 },
                 "required": [
@@ -4435,20 +4439,23 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "At most 120 characters."
+                    "description": "Must contain Arabic letters (English words may be added); At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "sku": {
                     "type": "string",
-                    "description": "Barcode / SKU, unique; At most 64 characters."
+                    "description": "Barcode / SKU, unique; no spaces and no Arabic letters; At most 64 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. At most 120 characters. A stored value sent unchanged is kept."
                   },
                   "unit_ar": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Must contain Arabic letters (English words may be added); not sent or empty: حبة. At most 30 characters. A stored value sent unchanged is kept."
                   },
                   "unit_en": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "No Arabic letters; not sent or empty: Pcs. At most 30 characters. A stored value sent unchanged is kept."
                   },
                   "cost_price": {
                     "type": "number",
@@ -4490,11 +4497,11 @@
                   },
                   "category_ar": {
                     "type": "string",
-                    "description": "At most 60 characters."
+                    "description": "Must contain Arabic letters (English words may be added); At most 60 characters."
                   },
                   "category_en": {
                     "type": "string",
-                    "description": "At most 60 characters."
+                    "description": "No Arabic letters; At most 60 characters."
                   }
                 }
               },
@@ -4647,11 +4654,11 @@
                 "properties": {
                   "name_ar": {
                     "type": "string",
-                    "description": "Unique; At most 60 characters."
+                    "description": "Must contain Arabic letters (English words may be added); unique; At most 60 characters. A stored value sent unchanged is kept."
                   },
                   "name_en": {
                     "type": "string",
-                    "description": "Not sent or empty: the Arabic name."
+                    "description": "No Arabic letters; not sent or empty: the Arabic name. A stored value sent unchanged is kept."
                   }
                 }
               },

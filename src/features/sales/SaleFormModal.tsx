@@ -12,6 +12,7 @@ import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_B
 import { useSalesWords } from './messages';
 import { SaleLines } from './SaleLines';
 import { isInvoiceSubtype, isPaymentMethod, type DraftSaleLine, type PendingSale, type SalePayload } from './types';
+import { numberKeys } from '../../ui/formats';
 
 interface SaleFormModalProps {
   products: Product[];
@@ -194,6 +195,7 @@ export function SaleFormModal(props: SaleFormModalProps) {
               inputMode="decimal"
               step="0.01"
               min="0"
+              onKeyDown={numberKeys()}
               max={totals.total}
               value={cashPart}
               onChange={(e) => setCashPart(e.target.value)}
@@ -235,6 +237,7 @@ export function SaleFormModal(props: SaleFormModalProps) {
                 inputMode="decimal"
                 min="0"
                 step="0.01"
+                onKeyDown={numberKeys()}
                 value={discount}
                 onChange={(e) => setDiscount(e.target.value)}
                 className="w-28 h-10 text-end font-mono px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"

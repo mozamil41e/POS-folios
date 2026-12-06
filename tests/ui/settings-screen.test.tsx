@@ -106,6 +106,26 @@ describe('the settings form', () => {
     );
   });
 
+  // The owner's formats (2026-12-06; the server refuses the same).
+  it('keeps the CR to its digits and saves nothing until it is 10 digits', async () => {
+    const { onUpdateSettings } = renderSettings();
+    fireEvent.change(field('السجل التجاري'), { target: { value: '١٠١٠-٢٠' } });
+    expect(field('السجل التجاري').value).toBe('101020');
+    fireEvent.change(field('اسم المتجر (إنجليزي)'), { target: { value: 'مطعم' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    const form = field('السجل التجاري').closest('form')!;
+    expect(form.textContent).toContain('يجب أن يكون 10 أرقام');
+    expect(form.textContent).toContain('بالحروف الإنجليزية فقط، دون حروف عربية');
+    expect(onUpdateSettings).not.toHaveBeenCalled();
+
+    fireEvent.change(field('السجل التجاري'), { target: { value: '١٠١٠٢٠٣٠٤٠' } });
+    fireEvent.change(field('اسم المتجر (إنجليزي)'), { target: { value: 'Al Hay Restaurant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() =>
+      expect(onUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ cr_number: '1010203040', name_en: 'Al Hay Restaurant' }))
+    );
+  });
+
   it('fills the address with this site on request', () => {
     renderSettings();
     fireEvent.click(screen.getByRole('button', { name: 'استخدام الرابط الحالي تلقائياً' }));

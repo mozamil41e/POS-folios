@@ -28,7 +28,8 @@ describe('customers', () => {
     const res = await send(
       'post',
       '/api/customers',
-      { name_ar: ' شركة الأفق ', vat_number: ' 300000000000003 ', phone: ' +966 50 000 0000 ', address_ar: 'الرياض' },
+      // A phone typed with Arabic digits is stored with Latin ones (owner, 2026-12-06).
+      { name_ar: ' شركة الأفق ', vat_number: ' 300000000000003 ', phone: ' ٠٥٠٠٠٠٠٠٠٠ ', address_ar: 'الرياض' },
       cashierToken
     );
     expect(res.status).toBe(201);
@@ -38,7 +39,7 @@ describe('customers', () => {
       name_ar: 'شركة الأفق',
       name_en: 'شركة الأفق', // falls back to the Arabic name
       vat_number: '300000000000003',
-      phone: '+966 50 000 0000',
+      phone: '0500000000',
     });
   });
 
@@ -100,7 +101,7 @@ describe('suppliers', () => {
 
   it('checks the email before the other fields, as before', async () => {
     const res = await send('post', '/api/suppliers', { name_ar: '', email: 'bad' });
-    expect(res.body).toEqual({ error: 'Email address is not valid.', code: 'VALIDATION_FAILED', field: 'email', reason: 'INVALID_EMAIL' });
+    expect(res.body).toEqual({ error: 'email is not a valid email address.', code: 'VALIDATION_FAILED', field: 'email', reason: 'INVALID_EMAIL' });
   });
 
   it('keeps every field that is not sent, and answers 404 with a code', async () => {

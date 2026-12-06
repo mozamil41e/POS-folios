@@ -1,7 +1,22 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { Customer } from '../../../shared/types';
-import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
+import type { FormatKind } from '../../../shared/validation';
+import { useLang } from '../../i18n-context';
+import {
+  englishName,
+  FIELD_CLASS,
+  fieldsOf,
+  formatErrors,
+  FormField,
+  keypadFor,
+  MODAL_PANEL,
+  Modal,
+  PARTY_FORMATS,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  typedValue,
+} from '../../ui';
 import { useSalesWords } from './messages';
 import type { CustomerPayload } from './types';
 
@@ -16,27 +31,39 @@ interface CustomerFormModalProps {
   onClose: () => void;
 }
 
+/** The owner's input rules for a customer's fields (2026-12-06; the server checks them too). */
+const FORMATS: Partial<Record<keyof CustomerPayload, FormatKind>> = PARTY_FORMATS;
+
 /** Adds or edits a customer (the server checks the VAT number and the phone). */
 export function CustomerFormModal({ customer, onCreate, onUpdate, onCreated, onClose }: CustomerFormModalProps) {
   const t = useSalesWords();
+  const lang = useLang();
   const [form, setForm] = useState<CustomerPayload>(() => ({
     name_ar: customer?.name_ar ?? '',
-    name_en: customer?.name_en ?? '',
+    // Not the Arabic name the server copied when none was given.
+    name_en: englishName(customer?.name_en, customer?.name_ar),
     vat_number: customer?.vat_number ?? '',
     cr_number: customer?.cr_number ?? '',
     address_ar: customer?.address_ar ?? '',
     phone: customer?.phone ?? '',
   }));
   const [saving, setSaving] = useState(false);
+  // Wrong formats show once a save was tried (Arabic in an English field at once).
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(form, FORMATS, customer), lang, tried);
   const text = (key: keyof CustomerPayload, label: string, extra: { mono?: boolean; type?: string; required?: boolean } = {}) => (
-    <FormField label={label}>
+    <FormField label={label} error={errors[key]}>
       {(field) => (
         <input
           {...field}
+          {...keypadFor(FORMATS[key])}
           type={extra.type ?? 'text'}
           required={extra.required}
           value={form[key]}
-          onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
+          onChange={(e) => {
+            const value = typedValue(FORMATS[key], e.target.value, customer?.[key]);
+            setForm((prev) => ({ ...prev, [key]: value }));
+          }}
           className={`${FIELD_CLASS}${extra.mono ? ' font-mono' : ''}`}
         />
       )}
@@ -45,7 +72,8 @@ export function CustomerFormModal({ customer, onCreate, onUpdate, onCreated, onC
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.name_ar.trim() || saving) return;
+    setTried(true);
+    if (!ok || !form.name_ar.trim() || saving) return;
     setSaving(true);
     try {
       if (customer) {

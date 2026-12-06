@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../validation';
+import { EMAIL_PATTERN, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../validation';
 import { INPUT_LIMITS, isMissing, problemsOf, type InputReason, type Parsed, type Raw } from './common';
 
 /**
@@ -9,7 +9,8 @@ import { INPUT_LIMITS, isMissing, problemsOf, type InputReason, type Parsed, typ
  */
 export const FULL_NAME_MIN_LENGTH = 2;
 export const FULL_NAME_MAX_LENGTH = 100;
-export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Since 2026-12-06 the owner's stricter address rule (shared/validation.ts).
+export { EMAIL_PATTERN };
 
 export const FULL_NAME_ERROR = `Full name must be between ${FULL_NAME_MIN_LENGTH} and ${FULL_NAME_MAX_LENGTH} characters.`;
 export const EMAIL_ERROR = 'Valid email address is required.';
@@ -39,17 +40,25 @@ export const fullNameField = z.preprocess(
   z.string().superRefine(check(lengthReason(FULL_NAME_MIN_LENGTH, FULL_NAME_MAX_LENGTH), FULL_NAME_ERROR))
 );
 
-/** Emails are compared in lower case everywhere (sign-in, lockout, accounts). */
-export const emailField = z.preprocess(
-  (value) => trimmed(value).toLowerCase(),
-  z.string().superRefine(
-    check((value) => {
-      if (value.length === 0) return 'REQUIRED';
-      if (value.length > INPUT_LIMITS.email) return 'TOO_LONG';
-      return EMAIL_PATTERN.test(value) ? null : 'INVALID_EMAIL';
-    }, EMAIL_ERROR)
-  )
-);
+/**
+ * Emails are compared in lower case everywhere (sign-in, lockout, accounts).
+ * An account's current address (`kept`) is not judged by the stricter rule of
+ * 2026-12-06, so an older account stays editable; sign-in checks no format.
+ */
+export const emailFieldFor = (kept?: string) =>
+  z.preprocess(
+    (value) => trimmed(value).toLowerCase(),
+    z.string().superRefine(
+      check((value) => {
+        if (value.length === 0) return 'REQUIRED';
+        if (value.length > INPUT_LIMITS.email) return 'TOO_LONG';
+        if (kept !== undefined && value === kept.trim().toLowerCase()) return null;
+        return EMAIL_PATTERN.test(value) ? null : 'INVALID_EMAIL';
+      }, EMAIL_ERROR)
+    )
+  );
+
+export const emailField = emailFieldFor();
 
 /** Passwords are never trimmed: spaces are part of the password. */
 const passwordText = (value: unknown) => (typeof value === 'string' ? value : '');

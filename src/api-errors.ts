@@ -86,6 +86,8 @@ const FIELD_LABELS: Record<string, Bilingual> = {
   payment_method: { ar: 'طريقة الدفع', en: 'Payment method' },
   invoice_subtype: { ar: 'نوع الفاتورة', en: 'Invoice type' },
   label: { ar: 'اسم الطلب المعلق', en: 'Held order name' },
+  description_ar: { ar: 'الوصف بالعربية', en: 'Arabic description' },
+  description_en: { ar: 'الوصف بالإنجليزية', en: 'English description' },
 };
 
 const REASONS: Record<string, Bilingual> = {
@@ -102,8 +104,15 @@ const REASONS: Record<string, Bilingual> = {
     ar: 'يجب أن يكون 15 رقماً يبدأ وينتهي بالرقم 3',
     en: 'must be 15 digits starting and ending with 3',
   },
-  INVALID_EMAIL: { ar: 'صيغة البريد غير صحيحة', en: 'is not a valid email address' },
-  INVALID_PHONE: { ar: 'أرقام ومسافات و + و - فقط', en: 'may contain digits, spaces, + and - only' },
+  INVALID_EMAIL: { ar: 'صيغة البريد غير صحيحة، مثل name@example.com', en: 'is not a valid email address, e.g. name@example.com' },
+  // The owner's formats of 2026-12-06 (shared/validation.ts).
+  INVALID_PHONE: { ar: 'أرقام فقط، من 9 إلى 10 خانات', en: 'must be 9 to 10 digits' },
+  ARABIC_REQUIRED: { ar: 'يجب أن يحتوي على حروف عربية', en: 'must contain Arabic letters' },
+  ARABIC_NOT_ALLOWED: { ar: 'بالحروف الإنجليزية فقط، دون حروف عربية', en: 'must not contain Arabic letters' },
+  INVALID_CR: { ar: 'يجب أن يكون 10 أرقام', en: 'must be 10 digits' },
+  INVALID_BUILDING_NO: { ar: 'يجب أن يكون 4 أرقام', en: 'must be 4 digits' },
+  INVALID_POSTAL_CODE: { ar: 'يجب أن يكون 5 أرقام', en: 'must be 5 digits' },
+  INVALID_SKU: { ar: 'دون مسافات ودون حروف عربية', en: 'must have no spaces and no Arabic letters' },
   INVALID_DATE: { ar: 'تاريخ غير صحيح', en: 'is not a valid date' },
   INVALID_CHOICE: { ar: 'قيمة غير مسموحة', en: 'is not an allowed value' },
   NOT_FOUND: { ar: 'غير موجود', en: 'was not found' },

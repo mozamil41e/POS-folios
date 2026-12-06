@@ -4,7 +4,7 @@ import type { AuthUser, ManagedUser, RoleRecord } from '../../../shared/types';
 import { ALL_PERMISSION_KEYS } from '../../../shared/permissions';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../../shared/validation';
 import { useLang } from '../../i18n-context';
-import { FIELD_CLASS, FormField, Modal } from '../../ui';
+import { FIELD_CLASS, fieldsOf, formatErrors, FormField, keypadFor, Modal, typedValue } from '../../ui';
 import { OVERLAY, PRIMARY_BUTTON, SECONDARY_BUTTON } from './styles';
 import type { UserPayload, UserUpdate } from './types';
 import { useUsersWords } from './messages';
@@ -37,13 +37,20 @@ function initialForm(user: ManagedUser | null, roles: RoleRecord[]) {
 /** Adds an account or edits one; closes only when the save succeeded. */
 export function UserFormModal({ user, roles, currentUser, onCreate, onUpdate, onClose }: UserFormModalProps) {
   const t = useUsersWords();
-  const isAr = useLang() === 'ar';
+  const lang = useLang();
+  const isAr = lang === 'ar';
   const [form, setForm] = useState(() => initialForm(user, roles));
   const [saving, setSaving] = useState(false);
+  // The owner's input rules (2026-12-06): a full email address, a phone of 9 to
+  // 10 digits; an account's own stored values are not judged again.
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(form, { email: 'email', phone: 'phone' }, user), lang, tried);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((prev) => ({ ...prev, [key]: value }));
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setTried(true);
+    if (!ok) return;
     setSaving(true);
     try {
       const base = { full_name: form.full_name, email: form.email, phone: form.phone, role_id: Number(form.role_id), is_active: form.is_active };
@@ -82,10 +89,11 @@ export function UserFormModal({ user, roles, currentUser, onCreate, onUpdate, on
             </FormField>
           </div>
 
-          <FormField label={t.email}>
+          <FormField label={t.email} error={errors.email}>
             {(field) => (
               <input
                 {...field}
+                {...keypadFor('email')}
                 name="user-form-email"
                 required
                 type="email"
@@ -98,18 +106,18 @@ export function UserFormModal({ user, roles, currentUser, onCreate, onUpdate, on
             )}
           </FormField>
 
-          <FormField label={t.phone}>
+          <FormField label={t.phone} error={errors.phone}>
             {(field) => (
               <input
                 {...field}
+                {...keypadFor('phone')}
                 name="user-form-phone"
                 type="tel"
-                inputMode="tel"
                 dir="ltr"
                 autoComplete="off"
                 placeholder="05xxxxxxxx"
                 value={form.phone}
-                onChange={(e) => set('phone', e.target.value)}
+                onChange={(e) => set('phone', typedValue('phone', e.target.value, user?.phone))}
                 className={`${FIELD_CLASS} font-mono`}
               />
             )}

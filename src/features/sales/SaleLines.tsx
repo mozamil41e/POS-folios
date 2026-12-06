@@ -3,6 +3,7 @@ import { saleLineAmounts } from '../../../shared/money';
 import { useLang, useT } from '../../i18n-context';
 import { useSalesWords } from './messages';
 import type { DraftSaleLine } from './types';
+import { numberKeys } from '../../ui/formats';
 
 interface SaleLinesProps {
   lines: DraftSaleLine[];
@@ -48,6 +49,7 @@ export function SaleLines({ lines, onQty, onRemove }: SaleLinesProps) {
                       type="number"
                       inputMode="numeric"
                       min="1"
+                      onKeyDown={numberKeys({ decimal: false })}
                       max={line.max_stock}
                       aria-label={t.lineQty(name)}
                       value={line.qty}

@@ -36,6 +36,7 @@ import {
   type ServerReportView,
 } from '../features/reports/server-reports';
 import type { ReportQuery } from '../../shared/schemas/reports';
+import { numberKeys } from '../ui/formats';
 
 interface ReportsCenterViewProps {
   lang: Language;
@@ -1333,8 +1334,10 @@ export function ReportsCenterView({
                   <input
                     required
                     type="number"
+                    inputMode="decimal"
                     min="0.01"
                     step="0.01"
+                    onKeyDown={numberKeys()}
                     value={voucherForm.amount}
                     onChange={(e) =>
                       setVoucherForm((p) => ({ ...p, amount: e.target.value }))
@@ -1435,8 +1438,10 @@ export function ReportsCenterView({
                 <input
                   required
                   type="number"
+                  inputMode="numeric"
                   min="1"
                   step="1"
+                  onKeyDown={numberKeys({ decimal: false })}
                   value={wastageForm.qty}
                   onChange={(e) => setWastageForm((p) => ({ ...p, qty: e.target.value }))}
                   className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"

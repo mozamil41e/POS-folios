@@ -182,6 +182,27 @@ describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
   });
 });
 
+// The owner's formats (2026-12-06; the server refuses the same).
+describe('POS terminal: the quick new customer', () => {
+  it('keeps the VAT number to its digits, and sends nothing until the name has Arabic letters and the number suits', async () => {
+    const { onCreateCustomer } = renderPos({ user: admin() });
+    fireEvent.click(screen.getByRole('button', { name: 'Standard Tax (B2B)' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ New Customer' }));
+    fireEvent.change(screen.getByPlaceholderText('Company Name (AR)'), { target: { value: 'Acme' } });
+    fireEvent.change(screen.getByPlaceholderText('VAT Number (15 digits)'), { target: { value: '٣٠٠ 123' } });
+    expect((screen.getByPlaceholderText('VAT Number (15 digits)') as HTMLInputElement).value).toBe('300123');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('must contain Arabic letters')).toBeTruthy();
+    expect(screen.getByText('must be 15 digits starting and ending with 3')).toBeTruthy();
+    expect(onCreateCustomer).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('Company Name (AR)'), { target: { value: 'شركة Acme' } });
+    fireEvent.change(screen.getByPlaceholderText('VAT Number (15 digits)'), { target: { value: '٣٠٠٠٠٠٠٠٠٠٠٠٠٠٣' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onCreateCustomer).toHaveBeenCalledWith(expect.objectContaining({ name_ar: 'شركة Acme', vat_number: '300000000000003' })));
+  });
+});
+
 describe('POS terminal: controls follow permissions (R1.6)', () => {
   it('hides the discount field from a cashier without pos.discount', () => {
     renderPos({ user: cashier() });

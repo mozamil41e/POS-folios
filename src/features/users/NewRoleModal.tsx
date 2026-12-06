@@ -3,7 +3,8 @@ import { X } from 'lucide-react';
 import type { PermissionKey, RoleRecord } from '../../../shared/types';
 import { ALL_PERMISSION_KEYS, PERMISSION_GROUPS } from '../../../shared/permissions';
 import { useLang } from '../../i18n-context';
-import { FIELD_CLASS, FormField, Modal } from '../../ui';
+import { hasArabic } from '../../../shared/validation';
+import { FIELD_CLASS, fieldsOf, formatErrors, FormField, Modal } from '../../ui';
 import { OVERLAY, PRIMARY_BUTTON, SECONDARY_BUTTON } from './styles';
 import type { RolePayload } from './types';
 import { useUsersWords } from './messages';
@@ -21,9 +22,13 @@ interface NewRoleModalProps {
 /** Creates a custom role with its permissions. */
 export function NewRoleModal({ onCreate, onCreated, onClose }: NewRoleModalProps) {
   const t = useUsersWords();
-  const isAr = useLang() === 'ar';
+  const lang = useLang();
+  const isAr = lang === 'ar';
   const [form, setForm] = useState<RolePayload>({ name_ar: '', name_en: '', description_ar: '', description_en: '', permissions: STARTING_PERMISSIONS });
   const [creating, setCreating] = useState(false);
+  // The owner's input rules (2026-12-06): Arabic letters in the Arabic name, none in the English one.
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(form, { name_ar: 'arabic', name_en: 'english' }), lang, tried);
 
   const toggle = (key: PermissionKey) =>
     setForm((prev) => ({
@@ -33,13 +38,15 @@ export function NewRoleModal({ onCreate, onCreated, onClose }: NewRoleModalProps
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setTried(true);
+    if (!ok) return;
     setCreating(true);
     try {
-      // The English name and description fall back to the Arabic ones.
+      // The English name and description fall back to the Arabic ones on the
+      // server; an Arabic description goes in the Arabic one only (2026-12-06).
       const created = await onCreate({
         ...form,
-        name_en: form.name_en || form.name_ar,
-        description_en: form.description_en || form.description_ar,
+        description_en: hasArabic(form.description_ar) ? '' : form.description_ar,
       });
       if (created) onCreated(created);
     } finally {
@@ -61,7 +68,7 @@ export function NewRoleModal({ onCreate, onCreated, onClose }: NewRoleModalProps
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FormField label={t.roleNameAr}>
+          <FormField label={t.roleNameAr} error={errors.name_ar}>
             {(field) => (
               <input
                 {...field}
@@ -74,7 +81,7 @@ export function NewRoleModal({ onCreate, onCreated, onClose }: NewRoleModalProps
               />
             )}
           </FormField>
-          <FormField label={t.roleNameEn}>
+          <FormField label={t.roleNameEn} error={errors.name_en}>
             {(field) => (
               <input
                 {...field}

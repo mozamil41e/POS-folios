@@ -159,19 +159,48 @@ describe("owner's option (a): length limits on the text fields", () => {
     expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field, reason: 'TOO_LONG' });
   });
 
-  it('accepts the limits exactly, and does not check formats', async () => {
-    const res = await put({
-      name_ar: 'ب'.repeat(120),
-      cr_number: 'CR-ABC-1',
-      building_no: '7',
-      postal_code: 'P.O. 1',
-    });
+  it('accepts the limits exactly', async () => {
+    const res = await put({ name_ar: 'ب'.repeat(120) });
     expect(res.status).toBe(200);
   });
 
   it('refuses a public link longer than 300 characters', async () => {
     const res = await put({ public_base_url: `https://example.com/${'a'.repeat(300)}` });
     expect(res.body).toMatchObject({ field: 'public_base_url', reason: 'TOO_LONG' });
+  });
+});
+
+// Owner, 2026-12-06 (options 1a and 3a): the national address and CR numbers
+// are digits of a fixed length; the names follow their language. A value kept
+// as stored is never judged again, so an older restaurant stays editable.
+describe("the owner's formats (2026-12-06)", () => {
+  it.each([
+    ['cr_number', 'CR-ABC-1', 'INVALID_CR'],
+    ['cr_number', '101010101', 'INVALID_CR'],
+    ['building_no', '7', 'INVALID_BUILDING_NO'],
+    ['building_no', '12a4', 'INVALID_BUILDING_NO'],
+    ['postal_code', 'P.O. 1', 'INVALID_POSTAL_CODE'],
+    ['postal_code', '123456', 'INVALID_POSTAL_CODE'],
+    ['name_ar', 'Mizan', 'ARABIC_REQUIRED'],
+    ['name_en', 'مطعم الميزان', 'ARABIC_NOT_ALLOWED'],
+  ])('refuses %s = %j (%s)', async (field, value, reason) => {
+    const res = await put({ [field]: value });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field, reason });
+  });
+
+  it('accepts them typed with Arabic digits, and stores Latin ones', async () => {
+    const res = await put({ cr_number: '١٠١٠١٠١٠١٠', building_no: '١٢٣٤', postal_code: '١٢٣٤٥' });
+    expect(res.status).toBe(200);
+    expect(await stored()).toMatchObject({ cr_number: '1010101010', building_no: '1234', postal_code: '12345' });
+  });
+
+  it('keeps older values editable: only a changed value must suit', async () => {
+    await t.run("UPDATE organization_settings SET cr_number = 'CR-OLD-1', postal_code = 'P.O. 1', name_en = 'مطعم' WHERE id = 1");
+    expect((await put({ table_page_size: 20 })).status).toBe(200);
+    const sentAsStored = await put({ cr_number: 'CR-OLD-1', postal_code: 'P.O. 1', name_en: 'مطعم', city_ar: 'جدة' });
+    expect(sentAsStored.status).toBe(200);
+    expect((await put({ cr_number: 'CR-NEW-2' })).body).toMatchObject({ field: 'cr_number', reason: 'INVALID_CR' });
   });
 });
 

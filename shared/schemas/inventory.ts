@@ -4,6 +4,7 @@ import type { ProductKind } from '../types';
 import {
   INPUT_LIMITS,
   amountField,
+  inFormat,
   isBlankNumber,
   isMissing,
   problemsOf,
@@ -73,15 +74,18 @@ function isRealDate(value: string): boolean {
 /**
  * The product's fields for a kind (owner, 2026-12-01): a raw material is
  * never sold, so its sell price may be 0; everything sold costs above 0.
- * Field order = the order problems are reported in.
+ * Field order = the order problems are reported in. The owner's formats
+ * (2026-12-06): Arabic name and unit with Arabic letters, English ones and the
+ * SKU without (the SKU also without spaces); `kept` (the stored product) is
+ * not judged again.
  */
-const productFieldsFor = (kind: ProductKind) =>
+const productFieldsFor = (kind: ProductKind, kept?: Partial<ProductDefaults>) =>
   z.object({
-  name_ar: requiredTextField('name_ar', INPUT_LIMITS.name),
-  sku: requiredTextField('sku', INPUT_LIMITS.sku),
-  name_en: textField('name_en', INPUT_LIMITS.name),
-  unit_ar: textField('unit_ar', INPUT_LIMITS.unit),
-  unit_en: textField('unit_en', INPUT_LIMITS.unit),
+  name_ar: requiredTextField('name_ar', INPUT_LIMITS.name).superRefine(inFormat('name_ar', 'arabic', kept?.name_ar)),
+  sku: requiredTextField('sku', INPUT_LIMITS.sku).superRefine(inFormat('sku', 'sku', kept?.sku)),
+  name_en: textField('name_en', INPUT_LIMITS.name).superRefine(inFormat('name_en', 'english', kept?.name_en)),
+  unit_ar: textField('unit_ar', INPUT_LIMITS.unit).superRefine(inFormat('unit_ar', 'arabic', kept?.unit_ar)),
+  unit_en: textField('unit_en', INPUT_LIMITS.unit).superRefine(inFormat('unit_en', 'english', kept?.unit_en)),
   cost_price: amountField('cost_price', false),
   sell_price: amountField('sell_price', kind !== PRODUCT_KINDS.RAW),
   tax_rate: z.preprocess(
@@ -119,7 +123,7 @@ export function parseProduct(raw: Raw, existing?: ProductDefaults): Parsed<Produ
   else if (raw.expiry_date === null || raw.expiry_date === '') expiry = null;
   else expiry = String(raw.expiry_date).trim();
 
-  const parsed = productFieldsFor(kind).safeParse({
+  const parsed = productFieldsFor(kind, existing).safeParse({
     name_ar: text('name_ar', existing?.name_ar ?? ''),
     sku: text('sku', existing?.sku ?? ''),
     name_en: text('name_en', existing?.name_en ?? ''),
@@ -194,8 +198,8 @@ export function parseCategoryRef(raw: Raw): Parsed<CategoryRef> {
   }
   const names = z
     .object({
-      category_ar: textField('category_ar', INPUT_LIMITS.category),
-      category_en: textField('category_en', INPUT_LIMITS.category),
+      category_ar: textField('category_ar', INPUT_LIMITS.category).superRefine(inFormat('category_ar', 'arabic')),
+      category_en: textField('category_en', INPUT_LIMITS.category).superRefine(inFormat('category_en', 'english')),
     })
     .safeParse({ category_ar: raw.category_ar, category_en: raw.category_en });
   if (!names.success) return fail(problemsOf(names.error));
@@ -214,8 +218,8 @@ const collapseSpaces = (s: string) => s.replace(/\s+/g, ' ');
 export function parseCategory(raw: Raw, existing?: CategoryInput): Parsed<CategoryInput> {
   const parsed = z
     .object({
-      name_ar: requiredTextField('name_ar', INPUT_LIMITS.category),
-      name_en: textField('name_en', INPUT_LIMITS.category),
+      name_ar: requiredTextField('name_ar', INPUT_LIMITS.category).superRefine(inFormat('name_ar', 'arabic', existing?.name_ar)),
+      name_en: textField('name_en', INPUT_LIMITS.category).superRefine(inFormat('name_en', 'english', existing?.name_en)),
     })
     .safeParse({
       name_ar: isMissing(raw.name_ar) ? (existing?.name_ar ?? '') : raw.name_ar,

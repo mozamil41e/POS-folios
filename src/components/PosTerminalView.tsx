@@ -32,6 +32,7 @@ import { isValidVatNumber } from '../../shared/validation';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../shared/money';
 import { newIdempotencyKey } from '../idempotency';
 import { useConfirm } from '../ui/ConfirmDialog';
+import { fieldsOf, formatErrors, keypadFor, numberKeys, typedValue } from '../ui/formats';
 
 // The products have no pictures, so each product card starts with a coloured
 // tile and its first letter. Each category has its own colour, taken from this
@@ -179,6 +180,8 @@ export function PosTerminalView({
   const [holding, setHolding] = useState(false);
   const [busyHeldCartId, setBusyHeldCartId] = useState<number | null>(null);
   const [savingCustomer, setSavingCustomer] = useState(false);
+  // The owner's input rules (2026-12-06), shown once a save was tried.
+  const [customerTried, setCustomerTried] = useState(false);
   const [showHeldDrawer, setShowHeldDrawer] = useState(false);
   const [showNewCustomer, setShowNewCustomer] = useState(false);
   const [newCustomer, setNewCustomer] = useState({
@@ -483,9 +486,12 @@ export function PosTerminalView({
     }
   };
 
+  const customerChecks = formatErrors(fieldsOf(newCustomer, { name_ar: 'arabic', vat_number: 'vat' }), lang, customerTried);
+
   const handleSaveNewCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCustomer.name_ar.trim() || savingCustomer) return;
+    setCustomerTried(true);
+    if (!customerChecks.ok || !newCustomer.name_ar.trim() || savingCustomer) return;
     setSavingCustomer(true);
     let id = 0;
     try {
@@ -497,6 +503,7 @@ export function PosTerminalView({
     if (!id) return;
     setCustomerId(id);
     setShowNewCustomer(false);
+    setCustomerTried(false);
     setNewCustomer({
       name_ar: '',
       name_en: '',
@@ -843,18 +850,23 @@ export function PosTerminalView({
                       onChange={(e) =>
                         setNewCustomer({ ...newCustomer, name_ar: e.target.value })
                       }
+                      aria-invalid={customerChecks.errors.name_ar ? true : undefined}
                       className="w-full h-11 text-base px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
                     />
+                    {customerChecks.errors.name_ar && <p className="text-xs text-red-600 dark:text-red-400">{customerChecks.errors.name_ar}</p>}
                     <input
                       required
                       type="text"
                       placeholder={isAr ? 'الرقم الضريبي (15 خانة)' : 'VAT Number (15 digits)'}
+                      {...keypadFor('vat')}
                       value={newCustomer.vat_number}
                       onChange={(e) =>
-                        setNewCustomer({ ...newCustomer, vat_number: e.target.value })
+                        setNewCustomer({ ...newCustomer, vat_number: typedValue('vat', e.target.value) })
                       }
+                      aria-invalid={customerChecks.errors.vat_number ? true : undefined}
                       className="w-full h-11 text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
                     />
+                    {customerChecks.errors.vat_number && <p className="text-xs text-red-600 dark:text-red-400">{customerChecks.errors.vat_number}</p>}
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
@@ -945,8 +957,10 @@ export function PosTerminalView({
                 <input
                   id="pos-discount"
                   type="number"
+                  inputMode="decimal"
                   min="0"
                   step="0.5"
+                  onKeyDown={numberKeys()}
                   value={discountInput}
                   onChange={(e) => setDiscountInput(e.target.value)}
                   className="w-28 h-11 text-end text-base font-mono px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 tabular-nums"
@@ -988,8 +1002,10 @@ export function PosTerminalView({
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   min="0"
                   step="1"
+                  onKeyDown={numberKeys()}
                   placeholder={totals.grandTotal.toFixed(2)}
                   value={cashTendered}
                   onChange={(e) => setCashTendered(e.target.value)}

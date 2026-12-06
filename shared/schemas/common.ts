@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FORMAT_MESSAGES, formatReason, type FormatKind } from '../validation';
 
 /**
  * Shared validation building blocks (R2.4a). Every rule carries a stable
@@ -28,6 +29,13 @@ export const INPUT_REASONS = [
   'FUTURE_DATE',
   // A dish holds no stock (owner, 2026-12-01).
   'NOT_STOCKED',
+  // The owner's formats of 2026-12-06 (shared/validation.ts).
+  'ARABIC_REQUIRED',
+  'ARABIC_NOT_ALLOWED',
+  'INVALID_CR',
+  'INVALID_BUILDING_NO',
+  'INVALID_POSTAL_CODE',
+  'INVALID_SKU',
 ] as const;
 
 export type InputReason = (typeof INPUT_REASONS)[number];
@@ -129,20 +137,34 @@ export function toNumberInput(value: unknown): unknown {
   return normalised === '' ? Number.NaN : Number(normalised);
 }
 
-/** Digits (Latin or Arabic), spaces, +, - and brackets; same rule as customers and suppliers (R1.10). */
-export const PHONE_PATTERN = /^[0-9٠-٩+\-\s()]+$/;
+/**
+ * A field's format problem (shared/validation.ts), or null. The value already
+ * stored (`kept`) is never judged by these newer rules: a record saved before
+ * them stays editable, and only a changed value must suit (owner, 2026-12-06).
+ */
+export function formatProblem(field: string, kind: FormatKind, value: string, kept?: unknown): FieldProblem | null {
+  if (!isMissing(kept) && value === String(kept).trim()) return null;
+  const reason = formatReason(kind, value);
+  return reason ? { field, reason, message: `${field} ${FORMAT_MESSAGES[reason]}` } : null;
+}
 
-/** Optional phone: '' or at most 30 characters matching PHONE_PATTERN. */
-export const phoneField = z.preprocess(
-  (v) => (isMissing(v) ? '' : String(v).trim()),
-  z
-    .string()
-    .refine((s) => s.length <= INPUT_LIMITS.phone, rule('TOO_LONG', `phone must be at most ${INPUT_LIMITS.phone} characters.`))
-    .refine(
-      (s) => s === '' || s.length > INPUT_LIMITS.phone || PHONE_PATTERN.test(s),
-      rule('INVALID_PHONE', 'Phone may contain digits, spaces, +, - and brackets only.')
-    )
-);
+/** formatProblem as a zod refinement, after the field's own rules. */
+export function inFormat(field: string, kind: FormatKind, kept?: unknown) {
+  return (value: string, ctx: z.RefinementCtx) => {
+    const problem = formatProblem(field, kind, value, kept);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem.message, params: { reason: problem.reason } });
+  };
+}
+
+/** Optional phone: '' or 9 to 10 digits (owner, 2026-12-06); the stored one (`kept`) is not judged. */
+export const phoneField = (kept?: unknown) =>
+  z.preprocess(
+    (v) => (isMissing(v) ? '' : String(v).trim()),
+    z
+      .string()
+      .refine((s) => s.length <= INPUT_LIMITS.phone, rule('TOO_LONG', `phone must be at most ${INPUT_LIMITS.phone} characters.`))
+      .superRefine(inFormat('phone', 'phone', kept))
+  );
 
 /** Text: anything sent becomes a trimmed string; too long → TOO_LONG. */
 export function textField(field: string, max: number) {

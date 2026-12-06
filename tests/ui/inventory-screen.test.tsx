@@ -192,6 +192,30 @@ describe('the product form', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  // The owner's formats (2026-12-06; the server refuses the same).
+  it('shows a SKU with a space and Arabic in the English name at once, and sends nothing wrong', async () => {
+    const { onCreateProduct } = renderInventory();
+    openNew();
+    fireEvent.change(field('SKU / Barcode'), { target: { value: 'RICE 10' } });
+    fireEvent.change(field('الاسم بالعربية'), { target: { value: 'Rice' } });
+    fireEvent.change(field('الاسم بالإنجليزية'), { target: { value: 'أرز' } });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('دون مسافات ودون حروف عربية');
+    expect(dialog.textContent).toContain('بالحروف الإنجليزية فقط، دون حروف عربية');
+    expect(dialog.textContent).not.toContain('يجب أن يحتوي على حروف عربية');
+    save();
+    expect(dialog.textContent).toContain('يجب أن يحتوي على حروف عربية');
+    expect(onCreateProduct).not.toHaveBeenCalled();
+
+    fireEvent.change(field('SKU / Barcode'), { target: { value: 'RICE-10' } });
+    fireEvent.change(field('الاسم بالعربية'), { target: { value: 'أرز Basmati' } });
+    fireEvent.change(field('الاسم بالإنجليزية'), { target: { value: 'Basmati Rice' } });
+    save();
+    await waitFor(() =>
+      expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ sku: 'RICE-10', name_ar: 'أرز Basmati', name_en: 'Basmati Rice' }))
+    );
+  });
+
   it('sends a 0% product as Z, with its expiry date', async () => {
     const { onCreateProduct } = renderInventory();
     openNew();

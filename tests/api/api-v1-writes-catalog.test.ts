@@ -23,12 +23,12 @@ const v1 = (method: 'post' | 'patch' | 'put' | 'delete' | 'get', path: string, b
 
 describe('customers and suppliers (v1)', () => {
   it('create and PATCH answer with the record only; fields not sent stay', async () => {
-    const created = await v1('post', '/api/v1/customers', { name_ar: 'شركة الأفق', vat_number: '300000000000003', phone: '0500' }, cashierToken);
+    const created = await v1('post', '/api/v1/customers', { name_ar: 'شركة الأفق', vat_number: '300000000000003', phone: '0500000000' }, cashierToken);
     expect(created.status).toBe(201);
     expect(Object.keys(created.body)).toEqual(['data']);
-    expect(created.body.data).toMatchObject({ name_ar: 'شركة الأفق', name_en: 'شركة الأفق', phone: '0500' });
+    expect(created.body.data).toMatchObject({ name_ar: 'شركة الأفق', name_en: 'شركة الأفق', phone: '0500000000' });
     const patched = await v1('patch', `/api/v1/customers/${created.body.data.id}`, { cr_number: '1010101010' });
-    expect(patched.body.data).toMatchObject({ phone: '0500', cr_number: '1010101010', vat_number: '300000000000003' });
+    expect(patched.body.data).toMatchObject({ phone: '0500000000', cr_number: '1010101010', vat_number: '300000000000003' });
 
     const supplier = await v1('post', '/api/v1/suppliers', { name_ar: 'مورد اللحوم', email: 'orders@meat.example' });
     expect(supplier.status).toBe(201);

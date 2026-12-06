@@ -8,6 +8,7 @@ import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_B
 import { usePurchasesWords } from './messages';
 import { PurchaseLines } from './PurchaseLines';
 import { isPaymentStatus, type DraftLine, type PurchasePayload } from './types';
+import { numberKeys } from '../../ui/formats';
 
 /** A product is added 10 at a time, at its current cost. */
 const ADD_QTY = 10;
@@ -147,6 +148,7 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
               inputMode="decimal"
               step="0.01"
               min="0"
+              onKeyDown={numberKeys()}
               value={paidUpFront}
               onChange={(e) => setPaidUpFront(e.target.value)}
               className="w-32 h-10 text-end font-mono px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"

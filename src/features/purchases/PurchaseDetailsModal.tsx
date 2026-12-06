@@ -6,6 +6,7 @@ import { useLang, useT } from '../../i18n-context';
 import { MODAL_PANEL, Modal, PRIMARY_BUTTON } from '../../ui';
 import { dueOf } from './InvoicesTab';
 import { usePurchasesWords } from './messages';
+import { numberKeys } from '../../ui/formats';
 
 interface PurchaseDetailsModalProps {
   purchase: Purchase;
@@ -99,6 +100,7 @@ export function PurchaseDetailsModal({ purchase, canPay, onPay, onClose }: Purch
                 inputMode="decimal"
                 step="0.01"
                 min="0.01"
+                onKeyDown={numberKeys()}
                 aria-label={t.paymentAmount}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}

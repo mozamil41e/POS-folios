@@ -80,14 +80,14 @@ describe('users and roles (v1)', () => {
     const res = await v1('post', '/api/v1/users', {
       full_name: 'Cashier One',
       email: 'c1@test.local',
-      phone: '0500',
+      phone: '0500000000',
       password: 'cashier-pass-1',
       role_id: cashierRoleId,
       is_active: true,
     });
     expect(res.status).toBe(201);
     expect(onlyData(res.body)).toEqual(['data']);
-    expect(res.body.data).toMatchObject({ email: 'c1@test.local', full_name: 'Cashier One', role: 'cashier', phone: '0500' });
+    expect(res.body.data).toMatchObject({ email: 'c1@test.local', full_name: 'Cashier One', role: 'cashier', phone: '0500000000' });
     expect(JSON.stringify(res.body)).not.toContain('password');
     userId = res.body.data.id;
   });
@@ -95,7 +95,7 @@ describe('users and roles (v1)', () => {
   it('PATCH changes only what is sent (name and phone stay)', async () => {
     const res = await v1('patch', `/api/v1/users/${userId}`, { is_active: false });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ full_name: 'Cashier One', phone: '0500', is_active: 0 });
+    expect(res.body.data).toMatchObject({ full_name: 'Cashier One', phone: '0500000000', is_active: 0 });
   });
 
   it('keeps the rules and codes, in the v1 envelope', async () => {

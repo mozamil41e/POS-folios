@@ -1,5 +1,6 @@
 import { useId, type InputHTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
+import { numberKeys } from './formats';
 
 /**
  * Small shared controls (R4.4), in the look the screens already use. The
@@ -140,6 +141,7 @@ export function MoneyInput({
         inputMode="decimal"
         min={rest.min ?? 0}
         step={rest.step ?? '0.01'}
+        onKeyDown={rest.onKeyDown ?? numberKeys()}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={`${FIELD} pe-12 font-mono tabular-nums text-end`}

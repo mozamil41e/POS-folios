@@ -3,7 +3,7 @@ import { CheckSquare, Lock, Trash2 } from 'lucide-react';
 import type { PermissionKey, RoleRecord } from '../../../shared/types';
 import { ALL_PERMISSION_KEYS, PERMISSION_GROUPS } from '../../../shared/permissions';
 import { useLang } from '../../i18n-context';
-import { FIELD_CLASS, FormField } from '../../ui';
+import { FIELD_CLASS, fieldsOf, formatErrors, FormField } from '../../ui';
 import { DANGER_BUTTON, PRIMARY_BUTTON, SECONDARY_BUTTON } from './styles';
 import type { RolePayload } from './types';
 import { useUsersWords } from './messages';
@@ -25,7 +25,8 @@ interface RoleEditorProps {
 /** One role's names, description and permission matrix. The administrator role is locked. */
 export function RoleEditor({ role, onSave, onDelete }: RoleEditorProps) {
   const t = useUsersWords();
-  const isAr = useLang() === 'ar';
+  const lang = useLang();
+  const isAr = lang === 'ar';
   const locked = role.slug === 'admin';
   const total = ALL_PERMISSION_KEYS.length;
   const [draft, setDraft] = useState<RolePayload>(() => ({
@@ -36,6 +37,10 @@ export function RoleEditor({ role, onSave, onDelete }: RoleEditorProps) {
     permissions: [...role.permissions],
   }));
   const [saving, setSaving] = useState(false);
+  // The owner's input rules (2026-12-06): Arabic letters in the Arabic name,
+  // none in the English name and description; the stored ones are not judged again.
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(draft, { name_ar: 'arabic', name_en: 'english', description_en: 'english' }, role), lang, tried);
 
   const togglePermission = (key: PermissionKey) => {
     if (locked) return;
@@ -58,6 +63,8 @@ export function RoleEditor({ role, onSave, onDelete }: RoleEditorProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setTried(true);
+    if (!ok) return;
     setSaving(true);
     try {
       await onSave(role.id, draft);
@@ -104,18 +111,18 @@ export function RoleEditor({ role, onSave, onDelete }: RoleEditorProps) {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <FormField label={t.roleNameAr}>
+        <FormField label={t.roleNameAr} error={errors.name_ar}>
           {(field) => (
             <input {...field} required type="text" disabled={locked} value={draft.name_ar} onChange={(e) => setDraft((prev) => ({ ...prev, name_ar: e.target.value }))} className={FIELD_CLASS} />
           )}
         </FormField>
-        <FormField label={t.roleNameEn}>
+        <FormField label={t.roleNameEn} error={errors.name_en}>
           {(field) => (
             <input {...field} type="text" disabled={locked} value={draft.name_en} onChange={(e) => setDraft((prev) => ({ ...prev, name_en: e.target.value }))} className={FIELD_CLASS} />
           )}
         </FormField>
         <div className="sm:col-span-2">
-          <FormField label={t.roleDescription}>
+          <FormField label={t.roleDescription} error={isAr ? undefined : errors.description_en}>
             {(field) => (
               <input
                 {...field}

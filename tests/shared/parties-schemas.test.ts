@@ -7,10 +7,11 @@ const problems = (parsed: { ok: boolean; problems?: { field: string; reason: str
   parsed.ok ? [] : (parsed.problems ?? []).map((p) => `${p.field}:${p.reason}`);
 
 describe('parseCustomer', () => {
+  // Since 2026-12-06 a phone is 9 to 10 digits, stored with Latin digits (owner's option 2a).
   it('trims, falls back to the Arabic name, and accepts an empty VAT number (cash customer)', () => {
-    expect(parseCustomer({ name_ar: ' عميل ', phone: ' ٠٥٠ ١٢٣ ' })).toEqual({
+    expect(parseCustomer({ name_ar: ' عميل ', phone: ' ٠٥٠١٢٣٤٥٦٧ ' })).toEqual({
       ok: true,
-      value: { name_ar: 'عميل', name_en: 'عميل', vat_number: '', cr_number: '', phone: '٠٥٠ ١٢٣', address_ar: '' },
+      value: { name_ar: 'عميل', name_en: 'عميل', vat_number: '', cr_number: '', phone: '0501234567', address_ar: '' },
     });
   });
 
@@ -23,6 +24,7 @@ describe('parseCustomer', () => {
     ]);
   });
 
+  // The stored phone '1' and CR '1' predate the owner's formats (2026-12-06): kept, they are not judged.
   it('keeps the current value of every field not sent (null counts as not sent)', () => {
     const existing: Customer = {
       id: 1,
@@ -34,9 +36,9 @@ describe('parseCustomer', () => {
       phone: '1',
       created_at: '',
     };
-    expect(parseCustomer({ phone: null, cr_number: '2' }, existing)).toEqual({
+    expect(parseCustomer({ phone: null, cr_number: '1010101010' }, existing)).toEqual({
       ok: true,
-      value: { name_ar: 'قديم', name_en: 'Old', vat_number: '300000000000003', cr_number: '2', phone: '1', address_ar: 'أ' },
+      value: { name_ar: 'قديم', name_en: 'Old', vat_number: '300000000000003', cr_number: '1010101010', phone: '1', address_ar: 'أ' },
     });
   });
 });

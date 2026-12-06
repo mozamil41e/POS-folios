@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Edit3, Plus, Trash2, X } from 'lucide-react';
 import type { Category, Language } from '../../../shared/types';
 import { translations } from '../../i18n';
-import { FIELD_CLASS, FormField, ICON_BUTTON, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON, useConfirm } from '../../ui';
+import { FIELD_CLASS, fieldsOf, formatErrors, FormField, ICON_BUTTON, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON, useConfirm } from '../../ui';
 import { inventoryMessages } from './messages';
 
 /**
@@ -167,10 +167,15 @@ function CategoryFormModal({
     name_en: category && category.name_en !== category.name_ar ? category.name_en : '',
   }));
   const [saving, setSaving] = useState(false);
+  // The owner's input rules (2026-12-06): Arabic letters in the Arabic name,
+  // none in the English one; the stored names are not judged again.
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(form, { name_ar: 'arabic', name_en: 'english' }, category), lang, tried);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.name_ar.trim() || saving) return;
+    setTried(true);
+    if (!ok || !form.name_ar.trim() || saving) return;
     setSaving(true);
     try {
       if (await onSave(form)) onClose();
@@ -191,10 +196,10 @@ function CategoryFormModal({
         {category && category.product_count > 0 && (
           <p className="p-2.5 rounded-lg text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300">{t.renameApplies(category.product_count)}</p>
         )}
-        <FormField label={t.catNameAr}>
+        <FormField label={t.catNameAr} error={errors.name_ar}>
           {(field) => <input {...field} required maxLength={60} value={form.name_ar} onChange={(e) => setForm({ ...form, name_ar: e.target.value })} className={FIELD_CLASS} />}
         </FormField>
-        <FormField label={t.catNameEnOptional}>
+        <FormField label={t.catNameEnOptional} error={errors.name_en}>
           {(field) => <input {...field} dir="ltr" maxLength={60} value={form.name_en} onChange={(e) => setForm({ ...form, name_en: e.target.value })} className={FIELD_CLASS} />}
         </FormField>
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">

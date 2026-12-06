@@ -240,6 +240,26 @@ describe('the user form', () => {
     expect(field('الاسم الكامل').value).toBe('ليلى');
   });
 
+  // The owner's formats (2026-12-06; the server refuses the same).
+  it('keeps the phone to its digits, and sends nothing with a wrong email or phone', async () => {
+    const { onCreateUser } = renderScreen();
+    fireEvent.click(screen.getByRole('button', { name: 'إضافة مستخدم' }));
+    fireEvent.change(field('الاسم الكامل'), { target: { value: 'ليلى' } });
+    fireEvent.change(field('البريد الإلكتروني'), { target: { value: 'laila@example' } });
+    fireEvent.change(field('رقم الجوال'), { target: { value: '+966 ٥٠٠' } });
+    fireEvent.change(field('كلمة المرور'), { target: { value: 'secret-pass-1' } });
+    expect(field('رقم الجوال').value).toBe('966500');
+    fireEvent.click(screen.getByRole('button', { name: 'إنشاء المستخدم' }));
+    expect(screen.getByRole('dialog').textContent).toContain('صيغة البريد غير صحيحة، مثل name@example.com');
+    expect(screen.getByRole('dialog').textContent).toContain('أرقام فقط، من 9 إلى 10 خانات');
+    expect(onCreateUser).not.toHaveBeenCalled();
+
+    fireEvent.change(field('البريد الإلكتروني'), { target: { value: 'laila@example.sa' } });
+    fireEvent.change(field('رقم الجوال'), { target: { value: '٠٥٠١٢٣٤٥٦٧' } });
+    fireEvent.click(screen.getByRole('button', { name: 'إنشاء المستخدم' }));
+    await waitFor(() => expect(onCreateUser).toHaveBeenCalledWith(expect.objectContaining({ email: 'laila@example.sa', phone: '0501234567' })));
+  });
+
   it('edits an account and keeps the password when the field is left empty', async () => {
     const { onUpdateUser } = renderScreen();
     fireEvent.click(within(row(SARA.full_name)).getByRole('button', { name: 'تعديل' }));
@@ -331,7 +351,9 @@ describe('roles and permissions', () => {
     await waitFor(() =>
       expect(onCreateRole).toHaveBeenCalledWith({
         name_ar: 'مشرف',
-        name_en: 'مشرف',
+        // The English name is no copy of the Arabic one any more: the server
+        // refuses Arabic letters there (owner, 2026-12-06) and fills it in itself.
+        name_en: '',
         description_ar: '',
         description_en: '',
         permissions: ['pos.access', 'sales.view', 'inventory.view'],

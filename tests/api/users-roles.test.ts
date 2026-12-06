@@ -115,10 +115,17 @@ describe('phone rule (owner option a: refused, not cut)', () => {
     expect(await userRow('letters@test.local')).toBeUndefined();
   });
 
-  it('accepts digits (also Arabic), spaces, + and - and stores the trimmed value', async () => {
-    const res = await asAdmin.post('/api/users', newUser({ email: 'phone@test.local', phone: '  +966 ٥٠-123 (4567) ' }));
+  // Owner, 2026-12-06 (option 2a): digits only, 9 to 10 of them; Arabic digits are stored as Latin ones.
+  it('accepts 9 to 10 digits (also Arabic) and stores them with Latin digits', async () => {
+    const res = await asAdmin.post('/api/users', newUser({ email: 'phone@test.local', phone: '  ٠٥٠١٢٣٤٥٦٧ ' }));
     expect(res.status).toBe(201);
-    expect((await userRow('phone@test.local'))?.phone).toBe('+966 ٥٠-123 (4567)');
+    expect((await userRow('phone@test.local'))?.phone).toBe('0501234567');
+    expect((await asAdmin.post('/api/users', newUser({ email: 'unified@test.local', phone: '920012345' }))).status).toBe(201);
+  });
+
+  it.each(['+966 501234567', '050 123 4567', '05012345', '05012345678'])('refuses the phone %j', async (phone) => {
+    const res = await asAdmin.post('/api/users', newUser({ email: 'refused@test.local', phone }));
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field: 'phone', reason: 'INVALID_PHONE' });
   });
 
   it('applies the same rule when a user is edited', async () => {
@@ -132,7 +139,18 @@ describe('phone rule (owner option a: refused, not cut)', () => {
     });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ field: 'phone', reason: 'TOO_LONG' });
-    expect((await userRow('phone@test.local'))?.phone).toBe('+966 ٥٠-123 (4567)');
+    expect((await userRow('phone@test.local'))?.phone).toBe('0501234567');
+  });
+
+  it('keeps an account saved before the rule editable: its stored phone and email are not judged again', async () => {
+    const id = (await userRow('phone@test.local'))?.id;
+    await t.run("UPDATE users SET phone = '+966 50 123', email = 'old@local' WHERE id = ?", [id]);
+    const kept = await asAdmin.put(`/api/users/${id}`, { full_name: 'Phone User', email: 'old@local', phone: '+966 50 123', role_id: cashierRoleId, is_active: true });
+    expect(kept.status).toBe(200);
+    const changed = await asAdmin.put(`/api/users/${id}`, { full_name: 'Phone User', email: 'old@local', phone: '+966 50 124', role_id: cashierRoleId, is_active: true });
+    expect(changed.body).toMatchObject({ field: 'phone', reason: 'INVALID_PHONE' });
+    const email = await asAdmin.put(`/api/users/${id}`, { full_name: 'Phone User', email: 'new@local', role_id: cashierRoleId, is_active: true });
+    expect(email.body).toMatchObject({ field: 'email', reason: 'INVALID_EMAIL' });
   });
 });
 

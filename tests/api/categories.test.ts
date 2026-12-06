@@ -73,8 +73,9 @@ describe('creating and renaming (R1.11c)', () => {
     const res = await api.post('/api/categories', { name_ar: 'مشويات  لحم' });
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'CATEGORY_EXISTS', field: 'name_ar' });
-    await api.post('/api/categories', { name_ar: 'Drinks' });
-    expect((await api.post('/api/categories', { name_ar: 'drinks' })).status).toBe(409);
+    // An English word inside an Arabic name is allowed (owner's option 1a, 2026-12-06).
+    await api.post('/api/categories', { name_ar: 'مشروبات Cola' });
+    expect((await api.post('/api/categories', { name_ar: 'مشروبات cola' })).status).toBe(409);
   });
 
   it('validates the name', async () => {

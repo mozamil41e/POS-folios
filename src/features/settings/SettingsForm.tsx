@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import type { FontSizeLevel, Language, OrganizationSettings } from '../../../shared/types';
-import { FIELD_CLASS, FormField, PRIMARY_BUTTON } from '../../ui';
+import type { FormatKind } from '../../../shared/validation';
+import { FIELD_CLASS, fieldsOf, formatErrors, FormField, keypadFor, PRIMARY_BUTTON, typedValue } from '../../ui';
 import { LogoSettings } from './LogoSettings';
 import { useSettingsWords } from './messages';
+
+/** The owner's input rules for the restaurant's fields (2026-12-06; the server checks them too). */
+const FORMATS: Partial<Record<TextKey, FormatKind>> = { name_ar: 'arabic', name_en: 'english', vat_number: 'vat', cr_number: 'cr' };
+type TextKey = 'name_ar' | 'name_en' | 'vat_number' | 'cr_number' | 'street_ar' | 'city_ar';
 
 const PAPER_WIDTHS = [80, 58] as const;
 const PAGE_SIZES = [5, 10, 20, 50] as const;
@@ -44,11 +49,16 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
     table_page_size: settings.table_page_size || 10,
   }));
   const [saving, setSaving] = useState(false);
+  // Wrong formats show once a save was tried; the stored values are not judged again.
+  const [tried, setTried] = useState(false);
+  const { errors, ok } = formatErrors(fieldsOf(form, FORMATS, settings), lang, tried);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((prev) => ({ ...prev, [key]: value }));
   const baseUrl = form.public_base_url.trim().replace(/\/+$/, '') || window.location.origin;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setTried(true);
+    if (!ok) return;
     setSaving(true);
     try {
       await onSave({ ...form, public_base_url: form.public_base_url.trim().replace(/\/+$/, ''), auto_print_receipt: form.auto_print_receipt ? 1 : 0 });
@@ -57,10 +67,18 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
     }
   };
 
-  const text = (key: 'name_ar' | 'name_en' | 'vat_number' | 'cr_number' | 'street_ar' | 'city_ar', label: string, extra: { required?: boolean; mono?: boolean } = {}) => (
-    <FormField label={label}>
+  const text = (key: TextKey, label: string, extra: { required?: boolean; mono?: boolean } = {}) => (
+    <FormField label={label} error={errors[key]}>
       {(field) => (
-        <input {...field} required={extra.required} type="text" value={form[key]} onChange={(e) => set(key, e.target.value)} className={`${FIELD_CLASS}${extra.mono ? ' font-mono' : ''}`} />
+        <input
+          {...field}
+          {...keypadFor(FORMATS[key])}
+          required={extra.required}
+          type="text"
+          value={form[key]}
+          onChange={(e) => set(key, typedValue(FORMATS[key], e.target.value, settings[key]))}
+          className={`${FIELD_CLASS}${extra.mono ? ' font-mono' : ''}`}
+        />
       )}
     </FormField>
   );

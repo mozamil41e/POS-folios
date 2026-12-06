@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import type { Customer, Supplier } from '../types';
-import { isValidVatNumber } from '../validation';
-import { EMAIL_PATTERN } from './auth';
-import { INPUT_LIMITS, PHONE_PATTERN, isMissing, problemsOf, rule, type Parsed, type Raw } from './common';
+import { isValidVatNumber, toLatinDigits } from '../validation';
+import { INPUT_LIMITS, inFormat, isMissing, problemsOf, rule, type Parsed, type Raw } from './common';
 
 /**
  * Customer and supplier input rules (R2.4b), moved from the hand-written
@@ -12,8 +11,11 @@ import { INPUT_LIMITS, PHONE_PATTERN, isMissing, problemsOf, rule, type Parsed, 
  *   - VAT number optional but valid when given (D12: 15 digits, 3…3);
  *     the same number may appear on several records (owner's option a:
  *     branches of one company share one VAT number);
- *   - phone: digits, spaces, + - ( ); supplier email optional but valid.
+ *   - phone and supplier email optional (their formats below).
  * On an update a field that is not sent keeps its current value.
+ * Since 2026-12-06 (owner's options 1a, 2a, 3a): the Arabic name has Arabic
+ * letters, the English name none; the phone is 9 to 10 digits; the CR number
+ * 10 digits; the email a full address. A value kept as stored is not judged.
  */
 export interface PartyInput {
   name_ar: string;
@@ -46,28 +48,23 @@ const vatNumber = text('vat_number', VAT_TEXT_MAX).refine(
   rule('INVALID_VAT', 'VAT number must be 15 digits starting and ending with 3.')
 );
 
-const phone = text('phone', INPUT_LIMITS.phone).refine(
-  (s) => s === '' || s.length > INPUT_LIMITS.phone || PHONE_PATTERN.test(s),
-  rule('INVALID_PHONE', 'Phone may contain digits, spaces, +, - and brackets only.')
-);
+type Stored = Partial<Record<keyof SupplierInput, string | null>>;
 
-const email = text('email', INPUT_LIMITS.email).refine(
-  (s) => s === '' || s.length > INPUT_LIMITS.email || EMAIL_PATTERN.test(s),
-  rule('INVALID_EMAIL', 'Email address is not valid.')
-);
+const email = (kept?: Stored) => text('email', INPUT_LIMITS.email).superRefine(inFormat('email', 'email', kept?.email));
 
-const partyShape = {
-  name_ar: nameAr,
-  name_en: text('name_en', INPUT_LIMITS.name),
+const partyShape = (kept?: Stored) => ({
+  name_ar: nameAr.superRefine(inFormat('name_ar', 'arabic', kept?.name_ar)),
+  name_en: text('name_en', INPUT_LIMITS.name).superRefine(inFormat('name_en', 'english', kept?.name_en)),
   vat_number: vatNumber,
-  cr_number: text('cr_number', INPUT_LIMITS.crNumber),
-  phone,
+  cr_number: text('cr_number', INPUT_LIMITS.crNumber).superRefine(inFormat('cr_number', 'cr', kept?.cr_number)),
+  phone: text('phone', INPUT_LIMITS.phone).superRefine(inFormat('phone', 'phone', kept?.phone)),
   address_ar: text('address_ar', INPUT_LIMITS.address),
-};
+});
 
-export const customerFields = z.object(partyShape);
+/** The fields of a new customer (an update passes what is stored). */
+export const customerFields = z.object(partyShape());
 // The legacy rule checked the supplier's email before the other fields.
-export const supplierFields = z.object({ email, ...partyShape });
+export const supplierFields = z.object({ email: email(), ...partyShape() });
 
 /** What was sent (trimmed), or the current value when the field was not sent. */
 function resolve<K extends string>(raw: Raw, keys: readonly K[], existing?: Partial<Record<K, string>>): Record<K, string> {
@@ -80,13 +77,16 @@ const PARTY_KEYS = ['name_ar', 'name_en', 'vat_number', 'cr_number', 'phone', 'a
 
 function finish<T extends PartyInput>(parsed: z.ZodSafeParseResult<T>): Parsed<T> {
   if (!parsed.success) return { ok: false, problems: problemsOf(parsed.error) };
-  return { ok: true, value: { ...parsed.data, name_en: parsed.data.name_en || parsed.data.name_ar } };
+  const v = parsed.data;
+  // Numbers typed with Arabic digits are stored with Latin ones.
+  return { ok: true, value: { ...v, name_en: v.name_en || v.name_ar, phone: toLatinDigits(v.phone), cr_number: toLatinDigits(v.cr_number) } };
 }
 
 export function parseCustomer(raw: Raw, existing?: Customer): Parsed<PartyInput> {
-  return finish(customerFields.safeParse(resolve(raw, PARTY_KEYS, existing)));
+  return finish(z.object(partyShape(existing)).safeParse(resolve(raw, PARTY_KEYS, existing)));
 }
 
 export function parseSupplier(raw: Raw, existing?: Supplier): Parsed<SupplierInput> {
-  return finish(supplierFields.safeParse(resolve(raw, [...PARTY_KEYS, 'email'] as const, existing)));
+  const fields = z.object({ email: email(existing), ...partyShape(existing) });
+  return finish(fields.safeParse(resolve(raw, [...PARTY_KEYS, 'email'] as const, existing)));
 }

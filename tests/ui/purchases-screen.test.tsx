@@ -258,7 +258,7 @@ describe('a new supplier', () => {
     const { onCreateSupplier } = renderPurchases({ suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
     fireEvent.click(screen.getByRole('button', { name: '+ إضافة مورد' }));
     fireEvent.change(field('اسم المورد (عربي)'), { target: { value: 'مخبز الحي' } });
-    fireEvent.change(field('الرقم الضريبي'), { target: { value: '300000000000099' } });
+    fireEvent.change(field('الرقم الضريبي'), { target: { value: '300000000000093' } });
     fireEvent.change(field('رقم الهاتف'), { target: { value: '0509999999' } });
     fireEvent.change(field('العنوان'), { target: { value: 'جدة' } });
     fireEvent.click(within(dialog()).getByRole('button', { name: 'حفظ المورد' }));
@@ -266,7 +266,7 @@ describe('a new supplier', () => {
       expect(onCreateSupplier).toHaveBeenCalledWith({
         name_ar: 'مخبز الحي',
         name_en: '',
-        vat_number: '300000000000099',
+        vat_number: '300000000000093',
         cr_number: '',
         phone: '0509999999',
         email: '',
@@ -276,6 +276,43 @@ describe('a new supplier', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
     expect(field('المورد').value).toBe('7');
+  });
+
+  // The owner's formats (2026-12-06; the server refuses the same).
+  it('shows Arabic in the English name at once, the other formats once saved, and sends nothing wrong', async () => {
+    const { onCreateSupplier } = renderPurchases();
+    fireEvent.click(screen.getByRole('button', { name: '+ إضافة مورد' }));
+    const errorOf = (label: string) => {
+      const note = field(label).getAttribute('aria-describedby');
+      return note ? (document.getElementById(note)?.textContent ?? '') : '';
+    };
+    fireEvent.change(field('اسم المورد (عربي)'), { target: { value: 'Bakery' } });
+    fireEvent.change(field('اسم المورد (إنجليزي)'), { target: { value: 'مخبز' } });
+    fireEvent.change(field('السجل التجاري'), { target: { value: '12345' } });
+    fireEvent.change(field('رقم الهاتف'), { target: { value: '05-0١٢٣' } });
+    fireEvent.change(field('البريد الإلكتروني'), { target: { value: 'sales@bakery' } });
+    expect(errorOf('اسم المورد (إنجليزي)')).toBe('بالحروف الإنجليزية فقط، دون حروف عربية');
+    expect(errorOf('اسم المورد (عربي)')).toBe('');
+    expect(field('رقم الهاتف').value).toBe('050123');
+
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'حفظ المورد' }));
+    expect(errorOf('اسم المورد (عربي)')).toBe('يجب أن يحتوي على حروف عربية');
+    expect(errorOf('السجل التجاري')).toBe('يجب أن يكون 10 أرقام');
+    expect(errorOf('رقم الهاتف')).toBe('أرقام فقط، من 9 إلى 10 خانات');
+    expect(errorOf('البريد الإلكتروني')).toBe('صيغة البريد غير صحيحة، مثل name@example.com');
+    expect(onCreateSupplier).not.toHaveBeenCalled();
+
+    fireEvent.change(field('اسم المورد (عربي)'), { target: { value: 'مخبز Bakery' } });
+    fireEvent.change(field('اسم المورد (إنجليزي)'), { target: { value: 'Bakery' } });
+    fireEvent.change(field('السجل التجاري'), { target: { value: '١٠١٠١٢٣٤٥٦' } });
+    fireEvent.change(field('رقم الهاتف'), { target: { value: '0501234567' } });
+    fireEvent.change(field('البريد الإلكتروني'), { target: { value: 'sales@bakery.sa' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'حفظ المورد' }));
+    await waitFor(() =>
+      expect(onCreateSupplier).toHaveBeenCalledWith(
+        expect.objectContaining({ name_ar: 'مخبز Bakery', name_en: 'Bakery', cr_number: '1010123456', phone: '0501234567', email: 'sales@bakery.sa' })
+      )
+    );
   });
 
   // Owner, 2026-12-06: as "+ عميل جديد" in a sale, a supplier can be added

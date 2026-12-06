@@ -18,6 +18,9 @@ function expectInvalid(res: request.Response, field: string, reason?: string) {
   expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field, ...(reason ? { reason } : {}) });
 }
 
+/** The same as one expectation, for a test that checks nothing else: expect(res).toMatchObject(invalid(...)). */
+const invalid = (field: string, reason: string) => ({ status: 400, body: expect.objectContaining({ code: 'VALIDATION_FAILED', field, reason }) });
+
 beforeAll(async () => {
   t = await createTestApp();
   adminToken = await registerFirstAdmin(t.app);
@@ -164,5 +167,99 @@ describe('stock movements and the ledger (R1.10, DB-11)', () => {
     expect(mismatches).toEqual([]);
     const row = (await t.one('SELECT stock_qty FROM products WHERE id = ?', [id])) as { stock_qty: number };
     expect(row.stock_qty).toBe(10 + 5 - 4 - 2); // D5: the credit note puts nothing back
+  });
+});
+
+// The owner's formats (2026-12-06, options 1a, 2a, 3a; shared/validation.ts):
+// Arabic letters in an Arabic name (an English word inside allowed), none in an
+// English one; phones of 9 to 10 digits; a CR number of 10; a full email; a SKU
+// without spaces or Arabic. A value kept as stored is never judged again.
+describe("the owner's formats (2026-12-06)", () => {
+  const product = (overrides: Record<string, unknown> = {}) => ({
+    sku: `FMT-${Math.random().toString(36).slice(2, 8)}`,
+    name_ar: 'برجر BBQ',
+    sell_price: 10,
+    stock_qty: 0,
+    ...overrides,
+  });
+
+  it.each([
+    ['name_ar', { name_ar: 'Burger' }, 'ARABIC_REQUIRED'],
+    ['name_en', { name_en: 'برجر' }, 'ARABIC_NOT_ALLOWED'],
+    ['unit_ar', { unit_ar: 'Pcs' }, 'ARABIC_REQUIRED'],
+    ['unit_en', { unit_en: 'حبة' }, 'ARABIC_NOT_ALLOWED'],
+    ['sku', { sku: 'SKU 1' }, 'INVALID_SKU'],
+    ['sku', { sku: 'رمز1' }, 'INVALID_SKU'],
+  ])('refuses a product whose %s does not suit (%j)', async (field, overrides, reason) => {
+    expect(await api.post('/api/products', product(overrides))).toMatchObject(invalid(field, reason));
+  });
+
+  it('accepts an English word inside an Arabic name, and English with digits and signs', async () => {
+    const res = await api.post('/api/products', product({ name_ar: 'بيبسي 330ml', name_en: 'Pepsi 330ml (can)', sku: 'PEP-330/1' }));
+    expect(res.status).toBe(201);
+  });
+
+  it('keeps a product saved before the rules editable: only a changed name must suit', async () => {
+    const created = await api.post('/api/products', product());
+    const id = created.body.product.id as number;
+    await t.run("UPDATE products SET name_ar = 'Burger', name_en = 'برجر', sku = 'OLD SKU 1' WHERE id = ?", [id]);
+    const kept = await api.put(`/api/products/${id}`, { name_ar: 'Burger', name_en: 'برجر', sku: 'OLD SKU 1', sell_price: 12 });
+    expect(kept.status).toBe(200);
+    expectInvalid(await api.put(`/api/products/${id}`, { name_en: 'برجر لحم' }), 'name_en', 'ARABIC_NOT_ALLOWED');
+  });
+
+  it('applies the same rules to a category named by a product (older clients, CSV)', async () => {
+    expect(await api.post('/api/products', product({ category_ar: 'Drinks' }))).toMatchObject(invalid('category_ar', 'ARABIC_REQUIRED'));
+    expect(await api.post('/api/products', product({ category_ar: 'مشروبات', category_en: 'مشروبات' }))).toMatchObject(
+      invalid('category_en', 'ARABIC_NOT_ALLOWED')
+    );
+  });
+
+  it.each([
+    ['name_ar', { name_ar: 'Al Ufuq Co' }, 'ARABIC_REQUIRED'],
+    ['name_en', { name_en: 'شركة الأفق' }, 'ARABIC_NOT_ALLOWED'],
+    ['phone', { phone: '+966500000000' }, 'INVALID_PHONE'],
+    ['phone', { phone: '0500 000 000' }, 'INVALID_PHONE'],
+    ['phone', { phone: '05000000' }, 'INVALID_PHONE'],
+    ['cr_number', { cr_number: '10101' }, 'INVALID_CR'],
+    ['cr_number', { cr_number: 'CR-1010101' }, 'INVALID_CR'],
+  ])('refuses a customer whose %s does not suit (%j)', async (field, overrides, reason) => {
+    expect(await api.post('/api/customers', { name_ar: 'شركة الأفق', ...overrides })).toMatchObject(invalid(field, reason));
+  });
+
+  it.each(['a@b', 'name@example', 'name@@example.com', 'name..x@example.com', '.name@example.com', 'اسم@example.com', 'name @example.com'])(
+    'refuses the supplier email %j',
+    async (email) => {
+      expect(await api.post('/api/suppliers', { name_ar: 'مورد', email })).toMatchObject(invalid('email', 'INVALID_EMAIL'));
+    }
+  );
+
+  it('accepts a full customer and supplier, with Arabic digits stored as Latin ones', async () => {
+    const customer = await api.post('/api/customers', { name_ar: 'شركة ABC', name_en: 'ABC Co.', phone: '920012345', cr_number: '١٠١٠١٠١٠١٠' });
+    expect(customer.status).toBe(201);
+    const stored = (await t.one('SELECT phone, cr_number FROM customers WHERE id = ?', [customer.body.customerId])) as Record<string, string>;
+    expect(stored).toEqual({ phone: '920012345', cr_number: '1010101010' });
+    expect((await api.post('/api/suppliers', { name_ar: 'مورد', email: 'Orders.Main+po@supplier-one.com.sa' })).status).toBe(201);
+  });
+
+  it('keeps a customer saved before the rules editable, as the form sends it back', async () => {
+    const created = await api.post('/api/customers', { name_ar: 'عميل قديم' });
+    const id = created.body.customerId as number;
+    await t.run("UPDATE customers SET phone = '+966 50 000 0000', cr_number = 'CR-1', name_en = 'عميل' WHERE id = ?", [id]);
+    const kept = await api.put(`/api/customers/${id}`, { name_ar: 'عميل قديم', name_en: 'عميل', phone: '+966 50 000 0000', cr_number: 'CR-1', address_ar: 'جدة' });
+    expect(kept.status).toBe(200);
+    expectInvalid(await api.put(`/api/customers/${id}`, { phone: '+966 50 000 0001' }), 'phone', 'INVALID_PHONE');
+  });
+
+  it('applies the rules to roles and categories, before the English names fall back to the Arabic ones', async () => {
+    expectInvalid(await api.post('/api/roles', { name_ar: 'Kitchen', permissions: [] }), 'name_ar', 'ARABIC_REQUIRED');
+    expectInvalid(await api.post('/api/roles', { name_ar: 'مطبخ', name_en: 'مطبخ', permissions: [] }), 'name_en', 'ARABIC_NOT_ALLOWED');
+    expectInvalid(await api.post('/api/roles', { name_ar: 'مطبخ', description_en: 'تحضير', permissions: [] }), 'description_en', 'ARABIC_NOT_ALLOWED');
+    const role = await api.post('/api/roles', { name_ar: 'مطبخ', description_ar: 'تحضير الطلبات', permissions: [] });
+    expect(role.status).toBe(201);
+    expectInvalid(await api.post('/api/categories', { name_ar: 'Grills' }), 'name_ar', 'ARABIC_REQUIRED');
+    expectInvalid(await api.post('/api/categories', { name_ar: 'مشويات', name_en: 'مشويات' }), 'name_en', 'ARABIC_NOT_ALLOWED');
+    const category = await api.post('/api/categories', { name_ar: 'مقبلات' });
+    expect(category.body.category.name_en).toBe('مقبلات'); // the fallback, as before
   });
 });

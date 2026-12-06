@@ -9,7 +9,7 @@ import { HELD_LABEL_MAX, INVOICE_SUBTYPES, SALE_PAYMENT_METHODS, checkoutFields 
 import { FONT_SIZES, TABLE_PAGE_SIZES, THERMAL_WIDTHS, settingsFields } from '../../../shared/schemas/settings.ts';
 import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH, userFields } from '../../../shared/schemas/users.ts';
 import { VOID_REASON_MAX, VOID_REASON_MIN, VOUCHER_CHANNELS, VOUCHER_KINDS, voucherFields } from '../../../shared/schemas/vouchers.ts';
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../../shared/validation.ts';
+import { DIGIT_LENGTHS, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PHONE_MAX_DIGITS, PHONE_MIN_DIGITS } from '../../../shared/validation.ts';
 import type { PermissionKey } from '../../../shared/types.ts';
 import { arrayOf, boolean, enumOf, fromZod, integer, number, object, string, type JsonSchema } from './schema.ts';
 
@@ -62,7 +62,14 @@ const notSent = 'Not sent: keeps its current value.';
 
 // ------------------------------------------------------------------- bodies
 const vat = '15 digits starting and ending with 3 (KSA VAT number), or empty.';
-const phone = `Digits (also Arabic), spaces, + - ( ); ${len(INPUT_LIMITS.phone)}`;
+// The owner's formats (2026-12-06). On a change, a stored value sent back unchanged is
+// kept even when it predates them; only a new value must suit.
+const kept = 'A stored value sent unchanged is kept.';
+const arabic = (rest: string) => `Must contain Arabic letters (English words may be added); ${rest}`;
+const english = (rest: string) => `No Arabic letters; ${rest}`;
+const digits = (count: number) => `Empty or exactly ${count} digits (Arabic digits are stored as Latin ones). ${kept}`;
+const phone = `Empty or ${PHONE_MIN_DIGITS} to ${PHONE_MAX_DIGITS} digits (Arabic digits are stored as Latin ones). ${kept}`;
+const email = `Empty or a full address such as name@example.com; ${len(INPUT_LIMITS.email)} ${kept}`;
 
 const setupBody = fromZod(setupFields, {
   required: ['full_name', 'email', 'password'],
@@ -81,7 +88,7 @@ const userBody = (update: boolean) =>
     required: update ? [] : ['full_name', 'email', 'password', 'role_id'],
     describe: {
       full_name: len(FULL_NAME_MAX_LENGTH, FULL_NAME_MIN_LENGTH),
-      email: len(INPUT_LIMITS.email),
+      email: `A full address such as name@example.com; ${len(INPUT_LIMITS.email)} ${kept}`,
       phone,
       password: update ? `A new password (${len(PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH)}); not sent or empty: unchanged.` : len(PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH),
     },
@@ -94,10 +101,10 @@ const userBody = (update: boolean) =>
 const roleBody = (update: boolean) =>
   object(
     {
-      name_ar: string(len(ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH)),
-      name_en: string(`Not sent or empty: the Arabic name.${update ? ` ${notSent}` : ''}`),
+      name_ar: string(arabic(len(ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH))),
+      name_en: string(english(`not sent or empty: the Arabic name.${update ? ` ${notSent}` : ''}`)),
       description_ar: string(),
-      description_en: string('Not sent or empty: the Arabic description.'),
+      description_en: string(english('not sent or empty: the Arabic description.')),
       permissions: arrayOf(enumOf(ALL_PERMISSION_KEYS), update ? 'Replaces the permissions; not sent: unchanged. The admin role always has all.' : 'Unknown keys are dropped.'),
     },
     update ? [] : ['name_ar']
@@ -106,13 +113,14 @@ const roleBody = (update: boolean) =>
 const settingsBody = fromZod(settingsFields, {
   describe: {
     public_base_url: `http(s) link for the receipt QR, saved without a trailing slash; ${len(INPUT_LIMITS.url)} ${notSent}`,
-    name_ar: `Required (with vat_number); ${len(INPUT_LIMITS.name)}`,
+    name_ar: arabic(`required (with vat_number); ${len(INPUT_LIMITS.name)} ${kept}`),
+    name_en: english(`${len(INPUT_LIMITS.name)} ${kept}`),
     vat_number: '15 digits starting and ending with 3. Required.',
-    cr_number: len(INPUT_LIMITS.crNumber),
+    cr_number: digits(DIGIT_LENGTHS.cr),
     street_ar: len(INPUT_LIMITS.street),
-    building_no: len(INPUT_LIMITS.buildingNo),
+    building_no: digits(DIGIT_LENGTHS.buildingNo),
     city_ar: len(INPUT_LIMITS.city),
-    postal_code: len(INPUT_LIMITS.postalCode),
+    postal_code: digits(DIGIT_LENGTHS.postalCode),
   },
   override: {
     thermal_width_mm: enumOf(THERMAL_WIDTHS, 'Paper width in mm.'),
@@ -123,23 +131,26 @@ const settingsBody = fromZod(settingsFields, {
 });
 
 const partyDescriptions = {
-  name_ar: `Required; ${len(INPUT_LIMITS.name)}`,
-  name_en: `Not sent or empty: the Arabic name. ${len(INPUT_LIMITS.name)}`,
+  name_ar: arabic(`required; ${len(INPUT_LIMITS.name)} ${kept}`),
+  name_en: english(`not sent or empty: the Arabic name. ${len(INPUT_LIMITS.name)} ${kept}`),
   vat_number: `${vat} The same number may appear on several records (branches).`,
-  cr_number: len(INPUT_LIMITS.crNumber),
+  cr_number: digits(DIGIT_LENGTHS.cr),
   phone,
   address_ar: len(INPUT_LIMITS.address),
 };
 const customerBody = (update: boolean) => fromZod(customerFields, { required: update ? [] : ['name_ar'], describe: partyDescriptions });
 const supplierBody = (update: boolean) =>
-  fromZod(supplierFields, { required: update ? [] : ['name_ar'], describe: { ...partyDescriptions, email: `Optional; a valid address; ${len(INPUT_LIMITS.email)}` } });
+  fromZod(supplierFields, { required: update ? [] : ['name_ar'], describe: { ...partyDescriptions, email } });
 
 const productBody = (update: boolean) =>
   fromZod(productFields, {
     required: update ? [] : ['sku', 'name_ar', 'sell_price', 'tax_rate'],
     describe: {
-      sku: `Barcode / SKU, unique; ${len(INPUT_LIMITS.sku)}`,
-      name_ar: len(INPUT_LIMITS.name),
+      sku: `Barcode / SKU, unique; no spaces and no Arabic letters; ${len(INPUT_LIMITS.sku)} ${kept}`,
+      name_ar: arabic(`${len(INPUT_LIMITS.name)} ${kept}`),
+      name_en: english(`not sent or empty: the Arabic name. ${len(INPUT_LIMITS.name)} ${kept}`),
+      unit_ar: arabic(`not sent or empty: حبة. ${len(INPUT_LIMITS.unit)} ${kept}`),
+      unit_en: english(`not sent or empty: Pcs. ${len(INPUT_LIMITS.unit)} ${kept}`),
       cost_price: `0 to ${INPUT_LIMITS.maxAmount}; hidden from users without cost permission.`,
       sell_price: `Above 0 (0 allowed for a raw material), at most ${INPUT_LIMITS.maxAmount}; VAT included: what the customer pays (VAT is taken out of it at checkout).`,
       min_stock_alert: 'Whole number.',
@@ -153,13 +164,19 @@ const productBody = (update: boolean) =>
       ),
       ...(update ? {} : { stock_qty: integer('Opening stock (recorded as a movement); later changes only through stock movements. None for a dish.') }),
       category_id: integer('An existing category; or send category_ar to find or create one by name.'),
-      category_ar: string(len(INPUT_LIMITS.category)),
-      category_en: string(len(INPUT_LIMITS.category)),
+      category_ar: string(arabic(len(INPUT_LIMITS.category))),
+      category_en: string(english(len(INPUT_LIMITS.category))),
     },
   });
 
 const categoryBody = (update: boolean) =>
-  object({ name_ar: string(`Unique; ${len(INPUT_LIMITS.category)}`), name_en: string('Not sent or empty: the Arabic name.') }, update ? [] : ['name_ar']);
+  object(
+    {
+      name_ar: string(arabic(`unique; ${len(INPUT_LIMITS.category)} ${kept}`)),
+      name_en: string(english(`not sent or empty: the Arabic name. ${kept}`)),
+    },
+    update ? [] : ['name_ar']
+  );
 
 const movementBody = object(
   {
