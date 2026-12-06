@@ -63,6 +63,48 @@ describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
     );
   });
 
+  // Owner, 2026-12-06: the till no longer keeps the last payment method, so a
+  // hurried cashier cannot issue the next invoice as card by mistake.
+  it('starts the next sale on cash after a card sale', async () => {
+    const { onCheckout } = renderPos();
+    addDishToCart();
+    fireEvent.click(screen.getByRole('button', { name: 'Mada / Card' }));
+    fireEvent.click(checkoutButton());
+    await waitFor(() => expect(cartIsEmpty()).toBe(true));
+
+    addDishToCart();
+    fireEvent.click(checkoutButton());
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(2));
+    expect(onCheckout.mock.calls[0][0]).toMatchObject({ payment_method: 'card', cash_amount: 0 });
+    expect(onCheckout.mock.calls[1][0]).toMatchObject({ payment_method: 'cash', cash_amount: PRODUCT.sell_price });
+  });
+
+  it('keeps the chosen payment method when the sale is rejected, for the retry', async () => {
+    const { onCheckout } = renderPos({ checkout: false });
+    addDishToCart();
+    fireEvent.click(screen.getByRole('button', { name: 'Mada / Card' }));
+    fireEvent.click(checkoutButton());
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(checkoutButton().hasAttribute('disabled')).toBe(false));
+
+    fireEvent.click(checkoutButton());
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(2));
+    expect(onCheckout.mock.calls[1][0]).toMatchObject({ payment_method: 'card' });
+  });
+
+  it('starts the next customer on cash after a cart is held (option 1b)', async () => {
+    const { onCheckout, onNotify } = renderPos();
+    addDishToCart();
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hold' }));
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Order placed on hold'));
+
+    addDishToCart();
+    fireEvent.click(checkoutButton());
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
+    expect(onCheckout.mock.calls[0][0]).toMatchObject({ payment_method: 'cash' });
+  });
+
   it('sends one sale only, even when checkout is clicked twice', async () => {
     let finish: (ok: boolean) => void = () => {};
     const { onCheckout } = renderPos();

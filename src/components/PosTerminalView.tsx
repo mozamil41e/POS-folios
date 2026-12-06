@@ -389,12 +389,16 @@ export function PosTerminalView({
         pendingSale.current = { signature, key: newIdempotencyKey() };
       }
       const ok = await onCheckout({ ...sale, idempotency_key: pendingSale.current.key });
-      // H1: a rejected sale keeps the cart so the cashier can fix it and retry.
+      // H1: a rejected sale keeps the cart so the cashier can fix it and retry,
+      // with the payment method chosen for it.
       if (ok) {
         pendingSale.current = null;
         setCart([]);
         setDiscountInput('0');
         setCashTendered('');
+        // Every sale starts on cash again, so a card or split payment is chosen
+        // for each customer afresh, never kept from the last one (owner, 2026-12-06).
+        setPaymentMethod('cash');
       }
     } finally {
       setSubmitting(false);
@@ -417,6 +421,9 @@ export function PosTerminalView({
       if (!ok) return;
       setCart([]);
       setDiscountInput('0');
+      // The next customer starts on cash too; a held cart keeps no payment
+      // method (owner's option 1b, 2026-12-06).
+      setPaymentMethod('cash');
       onNotify(isAr ? 'تم تعليق الفاتورة بنجاح' : 'Order placed on hold');
     } finally {
       setHolding(false);
