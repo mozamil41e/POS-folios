@@ -18,6 +18,9 @@ export interface ScreenRoute {
 }
 
 export const SCREEN_ROUTES: readonly ScreenRoute[] = [
+  // First, so it opens after signing in for everyone who reads the reports
+  // (owner's option 1a, 2026-12-06); the cashier still starts at the till.
+  { path: '/dashboard', section: 'dashboard', allowed: (u) => hasPermission(u, 'reports.view') },
   { path: '/pos', section: 'pos', allowed: (u) => hasPermission(u, 'pos.access') },
   { path: '/sales', section: 'sales', allowed: (u) => hasAnyPermission(u, ['sales.view', 'sales.return', 'customers.manage']) },
   {

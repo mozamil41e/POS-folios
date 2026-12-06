@@ -420,6 +420,12 @@ export interface SalesSummary {
   top_items: Array<{ product_id: number; name_ar: string; name_en: string; qty: number; total: number }>;
   /** Each day with sales or returns. */
   days: Array<{ date: string; invoices: number; sales: number; returns: number; net: number }>;
+  /**
+   * The sales invoices by the Riyadh hour they were issued, 0 to 23 (the
+   * dashboard, 2026-12-06): how many and their total with VAT; credit notes
+   * left out. Only the hours with a sale, earliest first.
+   */
+  hours: Array<{ hour: number; invoices: number; sales: number }>;
 }
 
 // ------------------------------------------- sales reports (R6.1b, 2026-12-05)

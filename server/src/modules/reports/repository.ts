@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import { DOCUMENT_TYPES, PRODUCT_KINDS } from '../../../../shared/constants.ts';
+import { RIYADH_UTC_OFFSET_MS } from '../../../../shared/dates.ts';
 import type { Executor } from '../../db/kysely.ts';
 
 /**
@@ -93,6 +94,27 @@ export const reports = {
   },
 
   /** The best sellers: quantity and line totals, returns taken off; whatever was all returned is left out. */
+  /**
+   * The sales invoices of a period by the Riyadh hour they were issued (the
+   * dashboard, 2026-12-06): how many, and their total with VAT. Credit notes
+   * are left out: the hour of a return says nothing of when customers come.
+   * Only the hours with a sale. The offset is a literal, so the grouped
+   * expression is the selected one on both engines.
+   */
+  async invoiceHours(q: Executor, from: string, to: string) {
+    const hour = sql<number>`HOUR(DATE_ADD(created_at, INTERVAL ${sql.lit(RIYADH_UTC_OFFSET_MS / 3_600_000)} HOUR))`;
+    const rows = await q
+      .selectFrom('invoices')
+      .select((eb) => [hour.as('hour'), eb.fn.countAll<number>().as('count'), eb.fn.sum<number>('grand_total').as('total')])
+      .where('business_date', '>=', from)
+      .where('business_date', '<=', to)
+      .where('invoice_type_code', '=', DOCUMENT_TYPES.SALES_INVOICE)
+      .groupBy(hour)
+      .orderBy(hour)
+      .execute();
+    return rows.map((r) => ({ hour: num(r.hour), count: num(r.count), total: num(r.total) }));
+  },
+
   async topItems(q: Executor, from: string, to: string, limit: number) {
     const sign = sql<number>`CASE WHEN i.invoice_type_code = ${DOCUMENT_TYPES.CREDIT_NOTE} THEN -1 ELSE 1 END`;
     const rows = await q

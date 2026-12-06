@@ -3,6 +3,7 @@ import type { Language } from '../shared/types';
 export const translations = {
   ar: {
     brand: 'ميزان POS',
+    navDashboard: 'الرئيسية',
     navPos: 'نقطة البيع',
     navSales: 'المبيعات',
     navInventory: 'المخزون',
@@ -120,6 +121,7 @@ export const translations = {
   },
   en: {
     brand: 'Mizan POS',
+    navDashboard: 'Dashboard',
     navPos: 'POS Terminal',
     navSales: 'Sales',
     navInventory: 'Inventory',

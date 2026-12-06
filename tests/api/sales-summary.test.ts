@@ -17,6 +17,11 @@ import { bearer, createTestApp, createUserWithRole, registerFirstAdmin, type Tes
 //               a purchase on credit: 10 juices at 4.00 + 15% = 40.00 + 6.00 = 46.00, unpaid;
 //               a payment voucher of 50.00 (and one of 30.00, voided).
 //   2026-11-20: a receipt voucher of 100.00.
+// The hours (the dashboard, 2026-12-06), stored in UTC, Riyadh 3 hours ahead:
+//   2026-11-20: 99 sales at 09:30 UTC (Riyadh 12), one at 21:30 UTC the day
+//               before (Riyadh 00:30), 5 at 20:45 UTC (Riyadh 23);
+//   2026-11-21: the two sales at 15:10 UTC (Riyadh 18), the credit note at
+//               16:00 UTC (Riyadh 19), which no hour counts.
 const D0 = '2026-11-19';
 const D1 = '2026-11-20';
 const D2 = '2026-11-21';
@@ -80,6 +85,11 @@ beforeAll(async () => {
   await must(voucher({ voucher_type: 'payment', amount: 30, voucher_date: D2 }), 201);
   const voided = (await t.one('SELECT id FROM vouchers WHERE amount = 30')) as { id: number };
   await must(api('post', `/api/vouchers/${voided.id}/void`, { reason: 'خطأ في المبلغ' }), 200);
+
+  await t.run("UPDATE invoices SET created_at = '2026-11-20 09:30:00.000' WHERE business_date = ? ORDER BY id LIMIT 99", [D1]);
+  await t.run("UPDATE invoices SET created_at = '2026-11-20 20:45:00.000' WHERE business_date = ? ORDER BY id DESC LIMIT 5", [D1]);
+  await t.run("UPDATE invoices SET created_at = '2026-11-19 21:30:00.000' WHERE business_date = ? AND created_at NOT IN ('2026-11-20 09:30:00.000', '2026-11-20 20:45:00.000')", [D1]);
+  await t.run("UPDATE invoices SET created_at = IF(invoice_type_code = '381', '2026-11-21 16:00:00.000', '2026-11-21 15:10:00.000') WHERE business_date = ?", [D2]);
 }, 120_000);
 afterAll(() => t.cleanup());
 
@@ -106,7 +116,20 @@ describe('the sales summary of a period', () => {
         { date: D1, invoices: 105, sales: 2415, returns: 0, net: 2415 },
         { date: D2, invoices: 2, sales: 63, returns: 23, net: 40 },
       ],
+      hours: [
+        { hour: 0, invoices: 1, sales: 23 },
+        { hour: 12, invoices: 99, sales: 2277 },
+        { hour: 18, invoices: 2, sales: 63 },
+        { hour: 23, invoices: 5, sales: 115 },
+      ],
     });
+  });
+
+  it('counts each sale in the Riyadh hour it was made, and no credit note', async () => {
+    const day2 = (await summary(`?from=${D2}&to=${D2}`)).body.data;
+    // The credit note of 19:00 counts in no hour.
+    expect(day2.hours).toEqual([{ hour: 18, invoices: 2, sales: 63 }]);
+    expect((await summary(`?from=${D0}&to=${D0}`)).body.data.hours).toHaveLength(1);
   });
 
   it('counts a return on the day it was issued, not on the day of the sale', async () => {
@@ -129,7 +152,7 @@ describe('the sales summary of a period', () => {
   it('is empty, not an error, for a period without documents', async () => {
     const res = await summary('?from=2025-01-01&to=2025-01-31');
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ sales: { count: 0, total: 0 }, top_items: [], days: [], vat_due: 0 });
+    expect(res.body.data).toMatchObject({ sales: { count: 0, total: 0 }, top_items: [], days: [], hours: [], vat_due: 0 });
   });
 });
 

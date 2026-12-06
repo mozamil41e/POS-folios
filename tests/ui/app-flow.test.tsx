@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/App.tsx';
-import type { BootstrapPayload, Invoice, OrganizationSettings, Product } from '../../shared/types.ts';
+import type { BootstrapPayload, Invoice, OrganizationSettings, Product, SalesSummary } from '../../shared/types.ts';
 import { admin, cashier, CATEGORIES, INVOICE, PRODUCT, SETTINGS } from './fixtures.ts';
 
 // R4.1 safety net: the whole app against a fake server, written against the
@@ -17,6 +17,22 @@ type Handler = (body: unknown) => { status: number; body?: unknown };
 
 let routes: Record<string, Handler>;
 const calls: string[] = [];
+
+/** The dashboard's figures (owner, 2026-12-06): a period without documents. */
+const EMPTY_SUMMARY: SalesSummary = {
+  from: '2026-12-06',
+  to: '2026-12-06',
+  sales: { count: 0, total: 0, discount: 0, vat: 0, net: 0 },
+  returns: { count: 0, total: 0, vat: 0, net: 0 },
+  after_returns: { total: 0, vat: 0, net: 0 },
+  payments: { cash: 0, card: 0 },
+  purchases: { count: 0, net: 0, vat: 0, total: 0, unpaid: 0 },
+  vouchers: { receipts: 0, payments: 0 },
+  vat_due: 0,
+  top_items: [],
+  days: [],
+  hours: [],
+};
 
 function json(status: number, body: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -44,6 +60,7 @@ beforeEach(() => {
     'GET /api/auth/status': () => ({ status: 200, body: { hasUsers: true, setupTokenRequired: false } }),
     'POST /api/auth/login': () => ({ status: 200, body: { token: 'token-1', user: admin() } }),
     'GET /api/bootstrap': () => ({ status: 200, body: workspace }),
+    'GET /api/v1/reports/sales-summary': () => ({ status: 200, body: { data: EMPTY_SUMMARY } }),
   };
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
@@ -67,7 +84,10 @@ async function signIn() {
   fireEvent.change(await screen.findByLabelText('البريد الإلكتروني'), { target: { value: 'admin@test.local' } });
   fireEvent.change(screen.getByLabelText('كلمة المرور'), { target: { value: 'admin-pass-123' } });
   fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
-  // The till opens with the product of the workspace.
+  // The manager starts on the dashboard (owner, 2026-12-06), then opens the
+  // till, which shows the product of the workspace.
+  await screen.findByRole('heading', { name: 'الرئيسية', level: 1 });
+  fireEvent.click(screen.getByRole('button', { name: 'نقطة البيع' }));
   return screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
 }
 
@@ -148,6 +168,7 @@ describe('the app end to end (R4.1 safety net)', () => {
 
   it('stays signed in after a reload: the cookie session opens the till directly (R4.3)', async () => {
     routes['GET /api/auth/me'] = () => ({ status: 200, body: { user: admin() } });
+    window.history.replaceState(null, '', '/pos');
     render(<App />);
     expect(await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) })).toBeTruthy();
     expect(calls).not.toContain('POST /api/auth/login');
@@ -157,6 +178,7 @@ describe('the app end to end (R4.1 safety net)', () => {
     document.cookie = 'mizan_csrf=csrf-abc';
     routes['GET /api/auth/me'] = () => ({ status: 200, body: { user: admin() } });
     routes['POST /api/invoices'] = () => ({ status: 201, body: { invoice: INVOICE, products: [PRODUCT], invoices: [INVOICE], movements: [] } });
+    window.history.replaceState(null, '', '/pos');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) }));
     fireEvent.click(screen.getByRole('button', { name: 'إتمام الدفع وطباعة الفاتورة' }));
@@ -168,6 +190,7 @@ describe('the app end to end (R4.1 safety net)', () => {
   it('signs out through the server, which clears the cookie, and shows the sign-in screen (R4.3)', async () => {
     routes['GET /api/auth/me'] = () => ({ status: 200, body: { user: admin() } });
     routes['POST /api/auth/logout'] = () => ({ status: 200, body: { ok: true } });
+    window.history.replaceState(null, '', '/pos');
     render(<App />);
     await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
     fireEvent.click(screen.getByRole('button', { name: admin().full_name }));
@@ -186,6 +209,7 @@ describe('the app end to end (R4.1 safety net)', () => {
     fireEvent.change(await screen.findByLabelText('البريد الإلكتروني'), { target: { value: 'admin@test.local' } });
     fireEvent.change(screen.getByLabelText('كلمة المرور'), { target: { value: 'admin-pass-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'نقطة البيع' }));
     expect(await screen.findByRole('button', { name: /صنف آخر/ })).toBeTruthy();
   });
 });
@@ -195,15 +219,27 @@ describe('one link per screen (R4.2)', () => {
     routes['GET /api/auth/me'] = () => ({ status: 200, body: { user } });
   };
 
-  it('opens the till at /pos from the site root', async () => {
+  it('opens the dashboard at /dashboard from the site root for whoever reads the reports (owner, 2026-12-06)', async () => {
     signedInAs();
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'الرئيسية', level: 1 })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
+    expect(calls).toContain('GET /api/v1/reports/sales-summary');
+  });
+
+  it('sends a cashier who opens /dashboard to the till: the dashboard needs reports.view', async () => {
+    signedInAs(cashier());
+    window.history.replaceState(null, '', '/dashboard');
     render(<App />);
     await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
     await waitFor(() => expect(window.location.pathname).toBe('/pos'));
+    expect(screen.queryByRole('button', { name: 'الرئيسية' })).toBeNull();
+    expect(calls).not.toContain('GET /api/v1/reports/sales-summary');
   });
 
   it('gives each screen its link, and the back button returns to the previous one', async () => {
     signedInAs();
+    window.history.replaceState(null, '', '/pos');
     render(<App />);
     await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) });
     fireEvent.click(screen.getByRole('button', { name: 'المبيعات' }));

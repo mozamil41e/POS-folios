@@ -20,6 +20,12 @@ vi.mock('../../src/components/PosTerminalView.tsx', () => ({
     return null;
   },
 }));
+vi.mock('../../src/features/dashboard/DashboardView.tsx', () => ({
+  DashboardView: (props: Props) => {
+    seen.dashboard = props;
+    return null;
+  },
+}));
 vi.mock('../../src/features/sales/SalesView.tsx', () => ({
   SalesView: (props: Props) => {
     seen.sales = props;
@@ -115,8 +121,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Screen = 'pos' | 'sales' | 'inventory' | 'purchases' | 'settings';
-const PATHS: Record<Screen, string> = { pos: '/pos', sales: '/sales', inventory: '/inventory', purchases: '/purchases', settings: '/settings' };
+type Screen = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'settings';
+const PATHS: Record<Screen, string> = { dashboard: '/dashboard', pos: '/pos', sales: '/sales', inventory: '/inventory', purchases: '/purchases', settings: '/settings' };
 
 async function open(screenKey: Screen) {
   window.history.replaceState(null, '', PATHS[screenKey]);
@@ -267,18 +273,25 @@ describe('the audit log and the session', () => {
     expect(screen.getByRole('alert').textContent).not.toBe('');
   });
 
-  // R6.1 (2026-12-01): the sales summary computed by the server.
-  it('reads the sales summary of a period', async () => {
+  // R6.1 (2026-12-01): the sales summary computed by the server, read by the
+  // dashboard since 2026-12-06 (the reports screen no longer shows it).
+  it('reads the sales summary of a period for the dashboard', async () => {
     routes['GET /api/v1/reports/sales-summary'] = () => ({ status: 200, body: { data: { from: '2026-11-01', to: '2026-11-30', vat_due: 12 } } });
-    await open('settings');
-    expect(await save('settings', 'onLoadSalesSummary', { from: '2026-11-01', to: '2026-11-30' })).toEqual({ from: '2026-11-01', to: '2026-11-30', vat_due: 12 });
+    await open('dashboard');
+    expect(seen.dashboard.pageSize).toBe(SETTINGS.table_page_size || 10);
+    expect(await save('dashboard', 'onLoad', { from: '2026-11-01', to: '2026-11-30' })).toEqual({ from: '2026-11-01', to: '2026-11-30', vat_due: 12 });
     expect(lastSent().query).toBe('?from=2026-11-01&to=2026-11-30');
+  });
+
+  it('gives the reports screen no sales summary any more', async () => {
+    await open('settings');
+    expect(seen.settings.onLoadSalesSummary).toBeUndefined();
   });
 
   it('says when the sales summary cannot be read', async () => {
     routes['GET /api/v1/reports/sales-summary'] = () => ({ status: 500, body: { error: 'boom' } });
-    await open('settings');
-    expect(await save('settings', 'onLoadSalesSummary', { from: '2026-11-01', to: '2026-11-01' })).toBeNull();
+    await open('dashboard');
+    expect(await save('dashboard', 'onLoad', { from: '2026-11-01', to: '2026-11-01' })).toBeNull();
     // The server's own message when it sends one; the fallback words otherwise.
     expect(screen.getByRole('alert').textContent).not.toBe('');
   });

@@ -1314,7 +1314,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "The sales summary of a period, from every document: sales, returns, payments, profit (cost permission), purchases, vouchers, VAT due, best sellers, days. from and to are Riyadh dates (default today), at most 366 days",
+        "summary": "The sales summary of a period, from every document: sales, returns, payments, profit (cost permission), purchases, vouchers, VAT due, best sellers, days, and the sales by Riyadh hour. from and to are Riyadh dates (default today), at most 366 days",
         "description": "Permission reports.view.",
         "operationId": "getApiV1ReportsSalesSummary",
         "x-permission": "reports.view",

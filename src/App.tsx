@@ -32,6 +32,7 @@ import { settingsActions } from './features/settings/actions';
  * purchases screens, which matters on the SUNMI's older Chrome. A page left
  * open across a deploy reloads itself into the new build (src/stale-build.ts).
  */
+const DashboardView = lazyScreen(() => import('./features/dashboard/DashboardView').then((m) => m.DashboardView));
 const SalesView = lazyScreen(() => import('./features/sales/SalesView').then((m) => m.SalesView));
 const InventoryView = lazyScreen(() => import('./features/inventory/InventoryView').then((m) => m.InventoryView));
 const PurchasesView = lazyScreen(() => import('./features/purchases/PurchasesView').then((m) => m.PurchasesView));
@@ -219,6 +220,7 @@ function PosWorkspace({
   // The same permissions as the links (src/routes.ts), one entry per section.
   const navItems = useMemo(() => {
     const labels: Record<NavSection, string> = {
+      dashboard: t.navDashboard,
       pos: t.navPos,
       sales: t.navSales,
       inventory: t.navInventory,
@@ -361,6 +363,8 @@ function PosWorkspace({
               </div>
             }
           >
+            {section === 'dashboard' && <DashboardView pageSize={data.settings.table_page_size || 10} onLoad={settingsSaves.loadSalesSummary} />}
+
             {section === 'pos' && (
               <PosTerminalView
                 lang={lang}
@@ -464,7 +468,6 @@ function PosWorkspace({
                 onUploadLogo={settingsSaves.uploadLogo}
                 onRemoveLogo={settingsSaves.removeLogo}
                 onLoadAuditLogs={settingsSaves.loadAuditLogs}
-                onLoadSalesSummary={settingsSaves.loadSalesSummary}
                 onLoadReport={settingsSaves.loadReport}
                 onDownloadBackup={settingsSaves.downloadBackup}
                 onLoadBackupStatus={settingsSaves.loadBackupStatus}

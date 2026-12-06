@@ -1,12 +1,15 @@
 import { useLang } from '../../i18n-context';
 
 /**
- * The words of the sales summary computed by the server (R6.1, 2026-12-01).
- * Read with useReportsWords(), or reportsMessages[lang]. (The notice on the
- * reports computed in the browser went with R6.1e: none are left.)
- * English must have the same keys.
+ * The words of the dashboard (owner, 2026-12-06): the sales summary computed
+ * by the server (R6.1, 2026-12-01), moved here from the reports screen, with
+ * its comparisons and charts. Read with useDashboardWords(), or
+ * dashboardMessages[lang]. English must have the same keys.
  */
 const ar = {
+  // The page
+  dashTitle: 'الرئيسية',
+  dashSubtitle: 'أرقام المطعم في الفترة المختارة، محسوبة في الخادم من كل المستندات',
   title: 'ملخص المبيعات',
   subtitle: 'محسوب في الخادم من كل الفواتير والمرتجعات والمشتريات والسندات في الفترة',
   period: 'الفترة',
@@ -27,10 +30,36 @@ const ar = {
   netSales: 'صافي المبيعات بعد المرتجعات',
   netSalesSub: 'شامل الضريبة',
   invoices: 'عدد الفواتير',
+  average: 'متوسط الفاتورة',
+  averageSub: 'شامل الضريبة',
+  returnsSub: (count: number) => `${count} إشعار دائن`,
   vatDue: 'الضريبة المستحقة (تقريبية)',
   vatDueSub: 'ضريبة المبيعات ناقص ضريبة المشتريات',
   grossProfit: 'مجمل الربح',
   grossProfitSub: 'قبل الضريبة، بتكلفة لحظة البيع',
+  // The comparison with the period before (owner's option 3a)
+  vsYesterday: 'عن أمس',
+  vsDayBefore: 'عن اليوم السابق',
+  vsLastWeek: 'عن نفس الأيام من الأسبوع الماضي',
+  vsLastMonth: 'عن نفس الأيام من الشهر الماضي',
+  vsPrevious: 'عن الفترة السابقة بنفس الطول',
+  noCompare: 'لا أرقام للمقارنة في الفترة السابقة',
+  // The charts
+  showTable: 'عرض كجدول',
+  showChart: 'عرض كرسم',
+  chartFailed: 'تعذّر تحميل هذا الرسم.',
+  trendTitle: 'صافي المبيعات اليومية',
+  trendSub: (from: string, to: string) => `آخر 30 يوماً: من ${from} إلى ${to}`,
+  inPeriod: 'الفترة المختارة',
+  beforePeriod: 'الأيام قبلها',
+  hoursTitle: 'المبيعات حسب الساعة',
+  hoursSub: 'فواتير البيع بساعة إصدارها بتوقيت الرياض، والمرتجعات غير محسوبة',
+  hour: 'الساعة',
+  splitTitle: 'نقدي مقابل شبكة',
+  splitSub: 'بعد المرتجعات، والدفع المقسّم موزّع على الجزأين',
+  share: 'النسبة',
+  noPayments: 'لا مدفوعات في هذه الفترة.',
+  topItemsSub: 'بالكمية، والمرتجعات مخصومة',
   // The statements
   sales: 'المبيعات',
   salesTotal: 'الإجمالي شامل الضريبة',
@@ -70,12 +99,13 @@ const ar = {
   daySales: 'المبيعات',
   dayReturns: 'المرتجعات',
   dayNet: 'الصافي',
-  // The notice on the reports computed in the browser
 };
 
 const en: typeof ar = {
+  dashTitle: 'Dashboard',
+  dashSubtitle: "The restaurant's figures for the period, computed by the server from every document",
   title: 'Sales summary',
-  subtitle: "Computed by the server from every invoice, return, purchase and voucher of the period",
+  subtitle: 'Computed by the server from every invoice, return, purchase and voucher of the period',
   period: 'Period',
   today: 'Today',
   yesterday: 'Yesterday',
@@ -93,10 +123,34 @@ const en: typeof ar = {
   netSales: 'Net sales after returns',
   netSalesSub: 'VAT included',
   invoices: 'Invoices',
+  average: 'Average sale',
+  averageSub: 'VAT included',
+  returnsSub: (count) => `${count} credit ${count === 1 ? 'note' : 'notes'}`,
   vatDue: 'VAT due (estimate)',
   vatDueSub: 'Output VAT less input VAT',
   grossProfit: 'Gross profit',
   grossProfitSub: 'Before VAT, at the cost when sold',
+  vsYesterday: 'vs yesterday',
+  vsDayBefore: 'vs the day before',
+  vsLastWeek: 'vs the same days last week',
+  vsLastMonth: 'vs the same days last month',
+  vsPrevious: 'vs the same number of days before',
+  noCompare: 'Nothing to compare with in the period before',
+  showTable: 'Show as a table',
+  showChart: 'Show as a chart',
+  chartFailed: 'Could not load this chart.',
+  trendTitle: 'Net sales by day',
+  trendSub: (from, to) => `Last 30 days: ${from} to ${to}`,
+  inPeriod: 'The period chosen',
+  beforePeriod: 'The days before it',
+  hoursTitle: 'Sales by hour',
+  hoursSub: 'Sales invoices by the Riyadh hour they were issued; returns not counted',
+  hour: 'Hour',
+  splitTitle: 'Cash and card',
+  splitSub: 'After returns; a split payment counts in both',
+  share: 'Share',
+  noPayments: 'No payments in this period.',
+  topItemsSub: 'By quantity, returns taken off',
   sales: 'Sales',
   salesTotal: 'Total, VAT included',
   discounts: 'Discounts',
@@ -136,6 +190,6 @@ const en: typeof ar = {
   dayNet: 'Net',
 };
 
-export const reportsMessages = { ar, en };
+export const dashboardMessages = { ar, en };
 
-export const useReportsWords = () => reportsMessages[useLang()];
+export const useDashboardWords = () => dashboardMessages[useLang()];

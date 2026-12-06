@@ -3,6 +3,7 @@ import {
   ChartColumn,
   CircleUser,
   Globe,
+  LayoutDashboard,
   LogOut,
   Moon,
   Package,
@@ -14,9 +15,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-export type NavSection = 'pos' | 'sales' | 'inventory' | 'purchases' | 'invoices';
+export type NavSection = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'invoices';
 
 const SECTION_ICONS: Record<NavSection, LucideIcon> = {
+  dashboard: LayoutDashboard,
   pos: ShoppingCart,
   sales: Receipt,
   inventory: Package,

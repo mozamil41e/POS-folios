@@ -15,9 +15,7 @@ import type {
 } from '../../../shared/types';
 import { hasPermission } from '../../../shared/permissions';
 import { ReportsCenterView } from '../../components/ReportsCenterView';
-import type { ReportRange } from '../../../shared/schemas/reports';
-import type { BackupStatus, SalesSummary } from '../../../shared/types';
-import { SalesSummaryPanel } from '../reports/SalesSummaryPanel';
+import type { BackupStatus } from '../../../shared/types';
 import type { LoadReport } from '../reports/server-reports';
 import { LanguageContext } from '../../i18n-context';
 import { Tabs, type TabItem } from '../../ui';
@@ -62,8 +60,6 @@ interface InvoicesSettingsViewProps {
   onRemoveLogo: () => Promise<boolean>;
   /** One page of the audit log (R3.4); null when the request failed. */
   onLoadAuditLogs: (query: AuditLogQuery) => Promise<AuditLogPage | null>;
-  /** The sales summary computed by the server (R6.1); shown above the reports when given. */
-  onLoadSalesSummary?: (range: ReportRange) => Promise<SalesSummary | null>;
   /** The reports computed by the server (R6.1b/c, 2026-12-05). */
   onLoadReport: LoadReport;
   /** The backup (R8.6): download one, and when the latest was taken. */
@@ -117,7 +113,6 @@ export function InvoicesSettingsView(props: InvoicesSettingsViewProps) {
 
         {tab === 'reports' && canReports ? (
           <div className="space-y-6">
-          {props.onLoadSalesSummary && <SalesSummaryPanel pageSize={pageSize} onLoad={props.onLoadSalesSummary} />}
           <ReportsCenterView
             lang={lang}
             currentUser={currentUser}

@@ -10,7 +10,7 @@ import { inventoryMessages } from '../../src/features/inventory/messages.ts';
 import { purchasesMessages } from '../../src/features/purchases/messages.ts';
 import { salesMessages } from '../../src/features/sales/messages.ts';
 import { settingsMessages } from '../../src/features/settings/messages.ts';
-import { reportsMessages } from '../../src/features/reports/messages.ts';
+import { dashboardMessages } from '../../src/features/dashboard/messages.ts';
 import { salesReportsMessages } from '../../src/features/reports/sales-reports-messages.ts';
 import { purchaseReportsMessages } from '../../src/features/reports/purchase-reports-messages.ts';
 import { movementReportsMessages } from '../../src/features/reports/movement-report-tables.ts';
@@ -89,7 +89,7 @@ describe('the dictionary (R4.5)', () => {
     ['purchases', purchasesMessages],
     ['sales', salesMessages],
     ['settings', settingsMessages],
-    ['reports', reportsMessages],
+    ['dashboard', dashboardMessages],
     ['sales reports', salesReportsMessages],
     ['purchase reports', purchaseReportsMessages],
     ['movement reports', movementReportsMessages],

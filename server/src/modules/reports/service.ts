@@ -31,8 +31,9 @@ function totalsOf(rows: readonly InvoiceDayRow[]) {
  */
 export async function salesSummary(range: ReportRange, withCost: boolean): Promise<SalesSummary> {
   const { from, to } = range;
-  const [days, costs, topItems, purchases, vouchers] = await Promise.all([
+  const [days, hours, costs, topItems, purchases, vouchers] = await Promise.all([
     reports.invoiceDays(kysely, from, to),
+    reports.invoiceHours(kysely, from, to),
     withCost ? reports.costs(kysely, from, to) : Promise.resolve(new Map<string, number>()),
     reports.topItems(kysely, from, to, TOP_ITEMS),
     reports.purchases(kysely, from, to),
@@ -84,5 +85,6 @@ export async function salesSummary(range: ReportRange, withCost: boolean): Promi
     vat_due: roundMoney(afterReturns.vat - purchaseVat),
     top_items: topItems.map((item) => ({ ...item, qty: roundQty(item.qty), total: roundMoney(item.total) })),
     days: [...byDay.entries()].map(([date, d]) => ({ date, invoices: d.invoices, sales: d.sales, returns: d.returns, net: roundMoney(d.sales - d.returns) })),
+    hours: hours.map((h) => ({ hour: h.hour, invoices: h.count, sales: roundMoney(h.total) })),
   };
 }
