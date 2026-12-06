@@ -51,6 +51,13 @@ export const holdsStock = (product: { kind: ProductKind }): boolean => product.k
  */
 export const WORKSPACE_LIST_LIMIT = 100;
 
+/**
+ * The most invoices one CSV file of the ledger holds (R6.4, owner's option a,
+ * 2026-12-06): about two months at 900 a day. Past it the file holds the
+ * oldest of them and the screen says how many were left out.
+ */
+export const INVOICE_EXPORT_LIMIT = 50_000;
+
 export const VOUCHER_TYPES = {
   RECEIPT: 'receipt',
   PAYMENT: 'payment',

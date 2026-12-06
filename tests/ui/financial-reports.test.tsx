@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
 import type { ServerReports } from '../../shared/types.ts';
-import { SETTINGS, admin, callback, fakeReports, resolves, withQueries } from './fixtures.ts';
+import { parseCsv } from '../../shared/csv.ts';
+import { datasetCsv, type ReportDataset } from '../../src/features/reports/dataset.ts';
+import { SETTINGS, admin, callback, catchFiles, fakeReports, resolves, withQueries } from './fixtures.ts';
 
 // The reports screen's financial statements, computed by the server with the
 // rules they always had (R6.1e, 2026-12-05): the screen gives each line its
@@ -45,7 +47,7 @@ const REPORTS: Partial<ServerReports> = {
   },
 };
 
-function renderReports() {
+function renderReports(onNotify = callback()) {
   render(
     withQueries()(
       <ReportsCenterView
@@ -56,18 +58,61 @@ function renderReports() {
         onCreateVoucher={resolves(true)}
         onVoidVoucher={resolves(true)}
         onStockMovement={resolves(true)}
-        onNotify={callback()}
+        onNotify={onNotify}
         onLoadReport={fakeReports(REPORTS)}
       />
     )
   );
   for (const header of screen.getAllByRole('button').filter((b) => b.getAttribute('aria-expanded') === 'false')) fireEvent.click(header);
+  return onNotify;
 }
 
 const openReport = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const kpi = (label: string) => screen.getAllByText(label)[0].parentElement?.textContent ?? '';
 const row = (text: string) => screen.getByText(text).closest('tr')?.textContent ?? '';
 const totalsRow = () => [...document.querySelectorAll('tr')].pop()?.textContent ?? '';
+
+describe('the CSV file of a report (R6.4)', () => {
+  const exportReport = async (name: string, shown: string): Promise<string[][]> => {
+    const files = catchFiles();
+    const onNotify = renderReports();
+    openReport(name);
+    await screen.findByText(shown);
+    fireEvent.click(screen.getByRole('button', { name: 'تصدير CSV' }));
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('تم تصدير التقرير بصيغة CSV'));
+    return parseCsv(await files[0].text()).filter((r) => r.length > 1);
+  };
+
+  it('writes the amounts the screen shows with their currency as plain numbers, the totals too', async () => {
+    const rows = await exportReport('الموقف المالي', 'النقدية في الصندوق (الدرج)');
+    expect(rows[0]).toEqual(['التصنيف', 'البند المالي', 'النسبة من الفئة', 'القيمة']);
+    expect(rows.find((r) => r[1] === 'النقدية في الصندوق (الدرج)')).toEqual(['الأصول المتداولة', 'النقدية في الصندوق (الدرج)', '83.9%', '2365.00']);
+    // A negative amount stays a number, never text.
+    expect(rows.find((r) => r[1] === 'مستحقات وذمم الموردين')?.[3]).toBe('-23.00');
+    expect(rows.at(-1)).toEqual(['', 'صافي رأس المال العامل والموقف المالي', '', '2288.78']);
+  });
+
+  it("writes each time as Riyadh's date and time, whatever the digits on screen", async () => {
+    const rows = await exportReport('تقرير عمليات درج خلال فترة زمنية', 'PAY-2026-00001');
+    expect(rows.find((r) => r[1] === 'PAY-2026-00001')?.slice(0, 2)).toEqual(['2026-11-21 13:00', 'PAY-2026-00001']);
+    expect(rows.find((r) => r[1] === 'CN-2026-00001')?.[0]).toBe('2026-11-21 12:00');
+  });
+
+  it('keeps every cell a spreadsheet would run as text', () => {
+    const dataset: ReportDataset = {
+      title: '', subtitle: '', supportsDateFilter: false, supportsSearch: false, supportsVoucherCreate: false, kpis: [],
+      columns: [{ key: 'party', label: 'الجهة' }, { key: 'amount', label: 'المبلغ' }],
+      rows: [{ id: '1', searchBlob: '', cells: { party: '=HYPERLINK("http://x","y")', amount: '-46.00' } }],
+      totals: { party: '@SUM(A1)', amount: '1,234.00 ر.س' },
+      rawTotals: { amount: '1234.00' },
+    };
+    expect(parseCsv(datasetCsv(dataset, dataset.rows))).toEqual([
+      ['الجهة', 'المبلغ'],
+      [`'=HYPERLINK("http://x","y")`, '-46.00'],
+      ["'@SUM(A1)", '1234.00'],
+    ]);
+  });
+});
 
 describe('the financial statements come from the server', () => {
   it('shows the trial balance with its accounts, and says it balances', async () => {

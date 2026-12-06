@@ -319,6 +319,24 @@ describe('the audit log and the session', () => {
     expect(screen.getByRole('alert').textContent).not.toBe('');
   });
 
+  // R6.4: the ledger's CSV file takes every document its filters keep.
+  it('reads every document of the ledger for its file, with the filters on screen', async () => {
+    const file = { rows: [{ ...SOLD }], row_count: 1, limit: 50_000 };
+    routes['GET /api/v1/invoices/export'] = () => ({ status: 200, body: { data: file } });
+    await open('sales');
+    expect(await save('sales', 'onExportInvoices', { q: 'شركة', from: '2026-11-01', to: '2026-11-30', payment: 'split' })).toEqual(file);
+    expect(new URLSearchParams(lastSent().query).toString()).toBe(new URLSearchParams({ q: 'شركة', from: '2026-11-01', to: '2026-11-30', payment: 'split' }).toString());
+    expect(await save('sales', 'onExportInvoices', {})).toEqual(file);
+    expect(lastSent().query).toBe('');
+  });
+
+  it('says when the file cannot be made', async () => {
+    routes['GET /api/v1/invoices/export'] = () => ({ status: 500, body: { error: 'boom' } });
+    await open('sales');
+    expect(await save('sales', 'onExportInvoices', {})).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
   it('ends the session on a 401 without a message', async () => {
     routes['POST /api/products'] = () => ({ status: 401, body: { error: 'Authentication required.' } });
     await open('inventory');

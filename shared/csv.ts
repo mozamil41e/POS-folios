@@ -88,10 +88,26 @@ function quoteCell(value: string, delimiter: CsvDelimiter): string {
   return /["\r\n]/.test(value) || value.includes(delimiter) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
+/** What Excel, LibreOffice and Google Sheets run as a formula when a cell starts with it. */
+const FORMULA_START = /^[=+\-@\t\r]/;
+/** A plain number (negative, or a percentage, too): kept, so the sheet can add it up. */
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?%?$/;
+
+/**
+ * A cell as text that cannot run (R6.4, SEC-13): a customer named
+ * =HYPERLINK("http://…") would otherwise be a live formula when the file is
+ * opened. A leading apostrophe keeps it text (OWASP's CSV injection advice);
+ * the cost is that a name really starting with one of these shows it.
+ */
+export function safeCell(value: string): string {
+  return FORMULA_START.test(value) && !PLAIN_NUMBER.test(value) ? `'${value}` : value;
+}
+
 /**
  * Writes rows as CSV with Windows line endings and a UTF-8 byte-order mark,
- * so Excel opens Arabic text correctly.
+ * so Excel opens Arabic text correctly. Every export goes through it: each
+ * cell is made safe (safeCell), then quoted when needed.
  */
 export function toCsv(rows: readonly (readonly string[])[], delimiter: CsvDelimiter = ','): string {
-  return `﻿${rows.map((r) => r.map((c) => quoteCell(c, delimiter)).join(delimiter)).join('\r\n')}\r\n`;
+  return `﻿${rows.map((r) => r.map((c) => quoteCell(safeCell(c), delimiter)).join(delimiter)).join('\r\n')}\r\n`;
 }

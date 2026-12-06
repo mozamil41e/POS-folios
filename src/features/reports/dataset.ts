@@ -1,3 +1,5 @@
+import { toCsv } from '../../../shared/csv';
+
 /**
  * The shape every report of the reports screen takes (moved out of
  * src/components/ReportsCenterView.tsx in R6.1b, 2026-12-05): the reports
@@ -57,6 +59,12 @@ export interface ReportColumn {
 export interface ReportRow {
   id: string;
   cells: Record<string, string>;
+  /**
+   * What the CSV file gets instead of a cell the screen formats (R6.4): an
+   * amount with its currency as a plain number, a date in the user's digits
+   * as Riyadh's YYYY-MM-DD HH:mm, so the sheet can add and sort them.
+   */
+  raw?: Record<string, string>;
   searchBlob: string;
   voucherId?: number;
   tone?: 'positive' | 'negative' | 'warning';
@@ -81,6 +89,23 @@ export interface ReportDataset {
   columns: ReportColumn[];
   rows: ReportRow[];
   totals?: Record<string, string>;
+  /** The same for the totals row. */
+  rawTotals?: Record<string, string>;
   /** A line above the figures: the report is loading, failed, or shows only part of its rows. */
   notice?: { text: string; tone: 'info' | 'warning' };
+}
+
+/**
+ * A report as a CSV file (R6.4): its headings, the rows asked for (the ones
+ * the search keeps), then its totals, each cell raw when the screen formats
+ * it, through the shared writer (safe from formulas, SEC-13).
+ */
+export function datasetCsv(dataset: ReportDataset, rows: readonly ReportRow[]): string {
+  const keys = dataset.columns.map((c) => c.key);
+  const line = (cells: Record<string, string>, raw: Record<string, string> = {}) => keys.map((k) => raw[k] ?? cells[k] ?? '');
+  return toCsv([
+    dataset.columns.map((c) => c.label),
+    ...rows.map((row) => line(row.cells, row.raw)),
+    ...(dataset.totals ? [line(dataset.totals, dataset.rawTotals)] : []),
+  ]);
 }

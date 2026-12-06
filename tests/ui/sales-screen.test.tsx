@@ -3,9 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { LedgerPage, LedgerQuery } from '../../src/features/sales/types.ts';
-import { riyadhToday } from '../../shared/dates.ts';
+import { parseCsv } from '../../shared/csv.ts';
+import { riyadhDateTime, riyadhToday } from '../../shared/dates.ts';
 import type { AuthUser, Customer, Invoice, InvoiceItem, Language, Product } from '../../shared/types.ts';
-import { CUSTOMER, DRINK, INVOICE, PRODUCT, SETTINGS, admin, callback, fakeLedger, makeUser, resolves, withQueries } from './fixtures.ts';
+import { CUSTOMER, DRINK, INVOICE, PRODUCT, SETTINGS, admin, callback, catchFiles, fakeExport, fakeLedger, makeUser, resolves, withQueries } from './fixtures.ts';
 
 // R4.6d: what the sales screen does, written before it was split into
 // src/features/sales and kept green after. Figures worked out by hand. Since
@@ -42,7 +43,7 @@ const SALE_SPLIT: Invoice = {
 const INVOICES = [SALE_TODAY, SALE_OLD, CREDIT, SALE_SPLIT];
 
 function renderSales(
-  options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean; server?: Invoice[]; ledgerFails?: boolean } = {}
+  options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean; server?: Invoice[]; ledgerFails?: boolean; exportLimit?: number } = {}
 ) {
   const ok = options.ok ?? true;
   let customers = CUSTOMERS;
@@ -53,6 +54,7 @@ function renderSales(
     onLoadInvoices: options.ledgerFails
       ? vi.fn<(query: LedgerQuery) => Promise<LedgerPage | null>>(async () => null)
       : fakeLedger(options.server ?? INVOICES),
+    onExportInvoices: fakeExport(options.server ?? INVOICES, options.exportLimit),
     onCreateSale: resolves(ok),
     onCreditNote: resolves(ok),
     // As in App: the new customer is in the list before the save resolves.
@@ -450,7 +452,72 @@ describe('the buttons follow the permissions', () => {
     expect(screen.queryByRole('button', { name: '+ فاتورة مبيعات' })).toBeNull();
     expect(screen.queryByRole('button', { name: '+ إضافة عميل' })).toBeNull();
     expect(within(row(SALE_TODAY.invoice_number)).queryByRole('button', { name: 'إصدار إشعار دائن (381)' })).toBeNull();
+    // The ledger's file is for the reports' readers (owner, 2026-12-06), not the cashier.
+    expect(screen.queryByRole('button', { name: 'تصدير CSV' })).toBeNull();
+  });
+
+  it('gives the CSV file to those who read the reports', async () => {
+    renderSales({ user: makeUser(['sales.view', 'reports.view']) });
+    await ledgerShown();
     expect(screen.getByRole('button', { name: 'تصدير CSV' })).toBeTruthy();
+  });
+});
+
+describe('the CSV file of the ledger (R6.4)', () => {
+  const exportButton = () => screen.getByRole('button', { name: 'تصدير CSV' });
+
+  it('holds every document the filters keep, not only the page, in Arabic, safe from formulas', async () => {
+    const formula: Invoice = { ...SALE_TODAY, id: 30, invoice_number: 'INV-2026-00030', customer_name: '=HYPERLINK("http://x","y")', created_at: '2026-12-06T17:18:00.000Z' };
+    const many: Invoice[] = Array.from({ length: 25 }, (_, i) => ({ ...INVOICE, id: 100 + i, invoice_number: `INV-2026-${String(100 + i).padStart(5, '0')}` }));
+    const files = catchFiles();
+    const { onExportInvoices, onNotify } = renderSales({ server: [CREDIT, SALE_SPLIT, formula, ...many] });
+    await screen.findByText('INV-2026-00124');
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('تم تصدير 28 فاتورة'));
+    expect(onExportInvoices).toHaveBeenCalledWith({});
+    const rows = parseCsv(await files[0].text());
+    expect(rows[0]).toEqual([
+      'رقم الفاتورة', 'النوع', 'التاريخ والوقت', 'العميل', 'الرقم الضريبي للعميل', 'طريقة الدفع', 'الصافي قبل الضريبة',
+      'الخصم', 'الضريبة', 'الإجمالي', 'المدفوع نقداً', 'المدفوع شبكة', 'الفاتورة الأصلية', 'الكاشير',
+    ]);
+    // 28 documents and a line ending after the last one.
+    expect(rows.slice(1).filter((r) => r.length > 1)).toHaveLength(28);
+    const byNumber = new Map(rows.slice(1).map((r) => [r[0], r]));
+    expect(byNumber.get(CREDIT.invoice_number)).toEqual([
+      'CN-2026-00001', 'إشعار دائن (381)', riyadhDateTime(CREDIT.created_at), CUSTOMER.name_ar, CUSTOMER.vat_number, 'مدى / شبكة',
+      '60.00', '0.00', '9.00', '69.00', '0.00', '69.00', 'INV-2026-00022', 'سارة',
+    ]);
+    expect(byNumber.get(SALE_SPLIT.invoice_number)?.slice(5, 12)).toEqual(['مقسم', '13.91', '0.00', '2.09', '16.00', '10.00', '6.00']);
+    // The formula stays text; the time is Riyadh's, as a spreadsheet reads it.
+    expect(byNumber.get('INV-2026-00030')?.slice(1, 4)).toEqual(['فاتورة بيع (388)', '2026-12-06 20:18', `'=HYPERLINK("http://x","y")`]);
+  });
+
+  it("takes the filters on screen", async () => {
+    catchFiles();
+    const { onExportInvoices, onNotify } = renderSales();
+    await ledgerShown();
+    fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: 'split' } });
+    await screen.findByText(SALE_SPLIT.invoice_number);
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('تم تصدير 1 فاتورة'));
+    expect(onExportInvoices).toHaveBeenCalledWith({ payment: 'split' });
+  });
+
+  it('says when the file was cut, and how to get the rest', async () => {
+    catchFiles();
+    const { onNotify } = renderSales({ exportLimit: 2 });
+    await ledgerShown();
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('الملف فيه أول 2 فاتورة من 4، ضيّق الفترة لتصدير الباقي'));
+  });
+
+  it('saves no empty file', async () => {
+    const files = catchFiles();
+    const { onNotify } = renderSales({ server: [] });
+    await screen.findByText('لا توجد فواتير مبيعات مطابقة');
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('لا توجد فواتير مطابقة للتصدير', 'error'));
+    expect(files).toHaveLength(0);
   });
 });
 

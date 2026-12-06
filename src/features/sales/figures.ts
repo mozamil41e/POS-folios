@@ -1,5 +1,6 @@
-import type { Customer, Invoice, PaymentMethod } from '../../../shared/types';
-import { riyadhDayOf } from '../../../shared/dates';
+import type { Customer, Invoice, InvoiceExportRow, PaymentMethod } from '../../../shared/types';
+import { toCsv } from '../../../shared/csv';
+import { riyadhDateTime, riyadhDayOf } from '../../../shared/dates';
 import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
 import { roundMoney } from '../../../shared/money';
 
@@ -174,19 +175,40 @@ export function customerRows(customers: Customer[], invoices: Invoice[], search:
     .map((c) => ({ ...c, ...(totals.get(c.id) ?? { count: 0, netTotal: 0, lastDate: '' }) }));
 }
 
-/** The ledger as CSV for Excel (UTF-8 with BOM), as before R4.6d. */
-export function ledgerCsv(invoices: Invoice[]): string {
-  const headers = ['Invoice Number', 'Type', 'Date', 'Customer', 'Customer VAT', 'Payment Method', 'Subtotal', 'VAT', 'Grand Total'];
-  const rows = invoices.map((inv) => [
-    inv.invoice_number,
-    inv.invoice_type_code === '381' ? 'Credit Note (381)' : 'Sale (388)',
-    inv.created_at,
-    `"${inv.customer_name.replace(/"/g, '""')}"`,
-    inv.customer_vat,
-    inv.payment_method,
-    inv.subtotal.toFixed(2),
-    inv.vat_total.toFixed(2),
-    inv.grand_total.toFixed(2),
+/** The words of the ledger's CSV file: its headings, the two kinds of document, the payment methods. */
+export interface LedgerCsvWords {
+  csvHeadings: readonly string[];
+  csvSale: string;
+  csvCreditNote: string;
+  payment: Record<PaymentMethod, string>;
+}
+
+/**
+ * The ledger's CSV file (R6.4): every document exported, in the user's
+ * language, through the shared writer (safe from formulas, SEC-13). Amounts
+ * are plain numbers and times Riyadh's YYYY-MM-DD HH:mm, so the sheet can add
+ * and sort them; amounts as stored (a credit note's are positive, its type
+ * says what it is).
+ */
+export function ledgerCsv(rows: readonly InvoiceExportRow[], words: LedgerCsvWords): string {
+  const amount = (n: number) => n.toFixed(2);
+  return toCsv([
+    words.csvHeadings,
+    ...rows.map((inv) => [
+      inv.invoice_number,
+      inv.invoice_type_code === '381' ? words.csvCreditNote : words.csvSale,
+      riyadhDateTime(inv.created_at),
+      inv.customer_name,
+      inv.customer_vat,
+      words.payment[inv.payment_method],
+      amount(inv.subtotal),
+      amount(inv.discount_total),
+      amount(inv.vat_total),
+      amount(inv.grand_total),
+      amount(inv.cash_amount),
+      amount(inv.card_amount),
+      inv.related_invoice_number ?? '',
+      inv.cashier_name ?? '',
+    ]),
   ]);
-  return '﻿' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
 }

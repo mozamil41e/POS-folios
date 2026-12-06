@@ -1,3 +1,4 @@
+import { riyadhDateTime } from '../../../shared/dates';
 import { roundMoney } from '../../../shared/money';
 import type { Language, SalesReports } from '../../../shared/types';
 import { formatDateTime, formatMoney } from '../../i18n';
@@ -147,6 +148,7 @@ export function creditNotes(d: SalesReports['credit-notes'] | undefined, f: Form
       id: `ret-${inv.id}`,
       searchBlob: `${inv.invoice_number} ${inv.related_invoice_number ?? ''} ${inv.customer_name}`,
       tone: 'warning',
+      raw: { date: riyadhDateTime(inv.created_at) },
       cells: {
         no: inv.invoice_number,
         ref: inv.related_invoice_number || w.dash,
@@ -286,6 +288,7 @@ export function grossProfit(d: SalesReports['gross-profit'] | undefined, f: Form
         id: String(inv.id),
         searchBlob: `${inv.invoice_number} ${inv.customer_name}`,
         ...(tone ? { tone } : {}),
+        raw: { date: riyadhDateTime(inv.created_at) },
         cells: {
           invNo: inv.invoice_number,
           date: formatDateTime(inv.created_at, f.lang),

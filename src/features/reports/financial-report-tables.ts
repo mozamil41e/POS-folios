@@ -1,3 +1,4 @@
+import { riyadhDateTime } from '../../../shared/dates';
 import type { BalanceLineCode, FinancialReports, Language, PositionItemCode } from '../../../shared/types';
 import { formatDateTime, formatMoney } from '../../i18n';
 import type { ReportDataset, ReportRow } from './dataset';
@@ -86,9 +87,10 @@ export function financialReportTables(lang: Language) {
             searchBlob: `${group} ${w.positionItems[p.code]}`,
             ...(rowTone ? { tone: rowTone } : {}),
             cells: { group, item: w.positionItems[p.code], share: `${p.share.toFixed(1)}%`, amount: money(p.amount) },
+            raw: { amount: num(p.amount) },
           };
         }),
-        ...(t ? { totals: { group: '', item: w.positionTotals, share: '', amount: money(t.net_position) } } : {}),
+        ...(t ? { totals: { group: '', item: w.positionTotals, share: '', amount: money(t.net_position) }, rawTotals: { amount: num(t.net_position) } } : {}),
       };
     },
 
@@ -157,6 +159,7 @@ export function financialReportTables(lang: Language) {
           id: `${ev.kind === 'sale' || ev.kind === 'return' ? 'inv' : 'vch'}-${ev.id}`,
           searchBlob: `${ev.reference} ${w.drawerKinds[ev.kind]} ${ev.party}`,
           tone: ev.inflow > 0 ? 'positive' : 'warning',
+          raw: { date: riyadhDateTime(ev.at) },
           cells: {
             date: formatDateTime(ev.at, lang),
             ref: ev.reference,
@@ -201,9 +204,10 @@ export function financialReportTables(lang: Language) {
             searchBlob: `${w.sections[r.section]} ${w.sheetLines[r.code]}`,
             ...(rowTone ? { tone: rowTone } : {}),
             cells: { section: w.sections[r.section], account: w.sheetLines[r.code], amount: money(r.amount) },
+            raw: { amount: num(r.amount) },
           };
         }),
-        ...(t ? { totals: { section: '', account: w.sheetTotals, amount: money(t.assets) } } : {}),
+        ...(t ? { totals: { section: '', account: w.sheetTotals, amount: money(t.assets) }, rawTotals: { amount: num(t.assets) } } : {}),
       };
     },
   };

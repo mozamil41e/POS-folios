@@ -142,7 +142,7 @@ export function purchaseReportTables(lang: Language) {
             },
           };
         }),
-        ...(net !== undefined ? { totals: { no: '', date: '', type: w.netVouchers, channel: '', party: '', category: '', amount: money(net) } } : {}),
+        ...(net !== undefined ? { totals: { no: '', date: '', type: w.netVouchers, channel: '', party: '', category: '', amount: money(net) }, rawTotals: { amount: num(net) } } : {}),
       };
     },
 
@@ -171,7 +171,7 @@ export function purchaseReportTables(lang: Language) {
           tone: 'negative',
           cells: { no: v.voucher_number, date: v.voucher_date, category: v.category, party: v.party_name, channel: v.payment_channel === 'bank' ? w.bank : w.cash, amount: num(v.amount) },
         })),
-        ...(t ? { totals: { no: '', date: '', category: w.totalOperatingExpenses, party: '', channel: '', amount: money(t.total) } } : {}),
+        ...(t ? { totals: { no: '', date: '', category: w.totalOperatingExpenses, party: '', channel: '', amount: money(t.total) }, rawTotals: { amount: num(t.total) } } : {}),
       };
     },
 

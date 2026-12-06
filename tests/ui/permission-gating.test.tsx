@@ -6,7 +6,7 @@ import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.ts
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { AuthUser } from '../../shared/types.ts';
-import { admin, callback, cashier, fakeLedger, INVOICE, makeUser, PRODUCT, resolves, SETTINGS, withQueries } from './fixtures.ts';
+import { admin, callback, cashier, fakeExport, fakeLedger, INVOICE, makeUser, PRODUCT, resolves, SETTINGS, withQueries } from './fixtures.ts';
 
 // The server already refuses these actions (requirePermission); these tests
 // cover the reported bug: a cashier was still shown the buttons.
@@ -34,6 +34,7 @@ function renderInventory(user: AuthUser, save = true) {
 async function renderSales(user: AuthUser) {
   const handlers = {
     onLoadInvoices: fakeLedger([INVOICE]),
+    onExportInvoices: fakeExport([INVOICE]),
     onCreateSale: resolves(true),
     onCreditNote: resolves(true),
     onCreateCustomer: resolves(1),

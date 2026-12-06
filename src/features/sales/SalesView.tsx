@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { BarChart3, Download, FilePlus2, ReceiptText, UserPlus, Users } from 'lucide-react';
-import type { AuthUser, Customer, Invoice, Language, LedgerInvoice, OrganizationSettings, Product } from '../../../shared/types';
+import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
+import type { AuthUser, Customer, Invoice, InvoiceExport, Language, LedgerInvoice, OrganizationSettings, Product } from '../../../shared/types';
 import { isSellable } from '../../../shared/constants';
 import { riyadhToday } from '../../../shared/dates';
 import { hasPermission } from '../../../shared/permissions';
+import { saveFile } from '../../download';
 import { formatMoney, translations } from '../../i18n';
 import { LanguageContext } from '../../i18n-context';
 import { KpiCard, KpiStrip, PRIMARY_BUTTON, SECONDARY_BUTTON, Tabs, useConfirm } from '../../ui';
@@ -28,6 +30,8 @@ export interface SalesViewProps {
   invoices: Invoice[];
   /** A page of the ledger from the server (GET /api/v1/invoices); null after a failure, already reported. */
   onLoadInvoices: (query: LedgerQuery) => Promise<LedgerPage | null>;
+  /** Every document the ledger's filters keep, for its CSV file (R6.4, reports.view); null after a failure, already reported. */
+  onExportInvoices: (filter: InvoiceFilter) => Promise<InvoiceExport | null>;
   onCreateSale: (payload: SalePayload) => Promise<boolean>;
   onCreditNote: (invoiceId: number) => Promise<boolean>;
   onCreateCustomer: (payload: CustomerPayload) => Promise<number>;
@@ -59,6 +63,7 @@ export function SalesView(props: SalesViewProps) {
     customers,
     invoices,
     onLoadInvoices,
+    onExportInvoices,
     onCreateSale,
     onCreditNote,
     onCreateCustomer,
@@ -75,6 +80,8 @@ export function SalesView(props: SalesViewProps) {
   const canDiscount = hasPermission(currentUser, 'pos.discount');
   const canReturn = hasPermission(currentUser, 'sales.return');
   const canManageCustomers = hasPermission(currentUser, 'customers.manage');
+  // The ledger's file is for the reports' readers (owner, 2026-12-06), not the cashier.
+  const canExport = hasPermission(currentUser, 'reports.view');
 
   const [section, setSection] = useState<Section>('ledger');
   const [filters, setFilters] = useState<LedgerFilters>(NO_FILTERS);
@@ -85,6 +92,7 @@ export function SalesView(props: SalesViewProps) {
   /** The customer form: null closed, { customer: null } a new one. */
   const [customerForm, setCustomerForm] = useState<{ customer: Customer | null } | null>(null);
   const [returningId, setReturningId] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
   // R2.5a: the Idempotency-Key of the sale being sent, kept while the same sale is retried.
   const pendingSale = useRef<PendingSale | null>(null);
 
@@ -103,14 +111,23 @@ export function SalesView(props: SalesViewProps) {
     setPage(1);
   };
 
-  // The page on screen (owner, 2026-12-05: the whole export comes with R6.4).
-  const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([ledgerCsv(ledger.rows)], { type: 'text/csv;charset=utf-8;' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mizan-sales-${riyadhToday()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  // Every document the filters on screen keep, not only the page (R6.4).
+  const exportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const file = await onExportInvoices(ledger.filter);
+      if (!file) return;
+      if (file.rows.length === 0) {
+        onNotify(t.nothingToExport, 'error');
+        return;
+      }
+      const csv = ledgerCsv(file.rows, { ...t, payment: { cash: common.cash, card: common.card, split: common.split } });
+      saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `mizan-sales-${riyadhToday()}.csv`);
+      onNotify(file.row_count > file.rows.length ? t.exportCut(file.rows.length, file.row_count) : t.exported(file.rows.length));
+    } finally {
+      setExporting(false);
+    }
   };
 
   const issueReturn = async (inv: Invoice) => {
@@ -145,10 +162,12 @@ export function SalesView(props: SalesViewProps) {
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{t.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 self-start">
-            <button type="button" onClick={exportCsv} className={`${SECONDARY_BUTTON} whitespace-nowrap`}>
-              <Download className="w-4 h-4" aria-hidden="true" />
-              {t.exportCsv}
-            </button>
+            {canExport && (
+              <button type="button" onClick={() => void exportCsv()} disabled={exporting} className={`${SECONDARY_BUTTON} whitespace-nowrap`}>
+                <Download className="w-4 h-4" aria-hidden="true" />
+                {exporting ? t.exporting : t.exportCsv}
+              </button>
+            )}
             {canManageCustomers && (
               <button type="button" onClick={() => setCustomerForm({ customer: null })} className={`${SECONDARY_BUTTON} whitespace-nowrap`}>
                 <UserPlus className="w-4 h-4" aria-hidden="true" />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectDelimiter, isBlankRow, parseCsv, toCsv } from '../../shared/csv.ts';
+import { detectDelimiter, isBlankRow, parseCsv, safeCell, toCsv } from '../../shared/csv.ts';
 import { IMPORT_COLUMNS, importTemplateCsv, mapImportHeader } from '../../shared/schemas/product-import.ts';
 
 // R2.4a: the CSV reader behind the product import.
@@ -29,6 +29,25 @@ describe('parseCsv (R2.4a)', () => {
     const rows = parseCsv('h\n\nx\n');
     expect(rows).toEqual([['h'], [''], ['x']]);
     expect(isBlankRow(rows[1])).toBe(true);
+  });
+});
+
+describe('cells safe from formulas (R6.4, SEC-13)', () => {
+  it('keeps as text whatever a spreadsheet would run', () => {
+    for (const cell of ['=HYPERLINK("http://x","y")', '+1+1', '-2+3', '@SUM(A1)', '\t=1', '\r=1', '=', '-', '-عميل']) {
+      expect({ cell, safe: safeCell(cell) }).toEqual({ cell, safe: `'${cell}` });
+    }
+  });
+
+  it('leaves numbers, negative ones and percentages, and plain text as they are', () => {
+    for (const cell of ['46.00', '-46.00', '0', '-0.5', '12.5%', '-3.0%', 'شاورما', 'INV-2026-00042', '2026-12-06 20:18', '', ' =1', "'quoted"]) {
+      expect({ cell, safe: safeCell(cell) }).toEqual({ cell, safe: cell });
+    }
+  });
+
+  it('is applied by toCsv to every cell, before quoting', () => {
+    expect(toCsv([['=1+1', '-46.00', '=HYPERLINK("a","b")']])).toBe('﻿\'=1+1,-46.00,"\'=HYPERLINK(""a"",""b"")"\r\n');
+    expect(parseCsv(toCsv([['=cmd|calc', 'عميل']]))).toEqual([["'=cmd|calc", 'عميل']]);
   });
 });
 

@@ -25,6 +25,18 @@ export function riyadhDayOf(value: string): string {
   return Number.isNaN(time) ? value.slice(0, 10) : riyadhDate(new Date(time));
 }
 
+/**
+ * A stored time stamp as Riyadh's date and time, YYYY-MM-DD HH:mm: what a
+ * CSV file carries (R6.4), which a spreadsheet reads as a date and sorts,
+ * whatever the language of the screen. Anything else is kept as it is.
+ */
+export function riyadhDateTime(value: string): string {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return value;
+  const local = new Date(time + RIYADH_UTC_OFFSET_MS).toISOString();
+  return `${local.slice(0, 10)} ${local.slice(11, 16)}`;
+}
+
 /** Today in Riyadh as YYYY-MM-DD. */
 export const riyadhToday = (): string => riyadhDate(new Date());
 

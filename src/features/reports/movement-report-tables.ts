@@ -1,3 +1,4 @@
+import { riyadhDateTime } from '../../../shared/dates';
 import type { Language, MovementReports, StockMovement } from '../../../shared/types';
 import { formatDateTime, formatMoney } from '../../i18n';
 import type { ReportDataset } from './dataset';
@@ -110,6 +111,7 @@ export function movementReportTables(lang: Language) {
           id: `mv-${m.id}`,
           searchBlob: `${m.name_ar} ${m.name_en} ${m.sku} ${m.reference_no} ${m.notes}`,
           tone: m.qty_delta > 0 ? 'positive' : 'warning',
+          raw: { date: riyadhDateTime(m.created_at) },
           cells: {
             date: formatDateTime(m.created_at, lang),
             product: nameOf(m),
@@ -156,6 +158,7 @@ export function movementReportTables(lang: Language) {
           id: `wst-${m.id}`,
           searchBlob: `${m.name_ar} ${m.name_en} ${m.sku} ${m.reference_no} ${m.notes}`,
           tone: 'negative',
+          raw: { date: riyadhDateTime(m.created_at) },
           cells: {
             date: formatDateTime(m.created_at, lang),
             ref: m.reference_no,

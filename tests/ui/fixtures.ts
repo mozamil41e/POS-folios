@@ -11,6 +11,7 @@ import type {
   Category,
   Customer,
   Invoice,
+  InvoiceExport,
   OrganizationSettings,
   PermissionKey,
   Product,
@@ -18,6 +19,7 @@ import type {
   ServerReports,
 } from '../../shared/types.ts';
 import type { ReportQuery } from '../../shared/schemas/reports.ts';
+import type { InvoiceFilter } from '../../shared/schemas/invoice-list.ts';
 
 // Vitest globals are off, so Testing Library cannot register its own cleanup.
 afterEach(() => {
@@ -205,14 +207,7 @@ export function withQueries() {
 export function fakeLedger(invoices: Invoice[]) {
   return vi.fn<(query: LedgerQuery) => Promise<LedgerPage | null>>(async (query) => {
     const returned = new Map(invoices.filter((i) => i.invoice_type_code === '381').map((i) => [i.related_invoice_number, i.invoice_number]));
-    const q = query.q?.toLowerCase();
-    const kept = invoices
-      .filter((i) => !q || [i.invoice_number, i.customer_name, i.customer_vat, i.uuid].some((text) => text.toLowerCase().includes(q)))
-      .filter((i) => !query.from || riyadhDayOf(i.created_at) >= query.from)
-      .filter((i) => !query.to || riyadhDayOf(i.created_at) <= query.to)
-      .filter((i) => !query.type || i.invoice_type_code === query.type)
-      .filter((i) => !query.payment || i.payment_method === query.payment)
-      .sort((a, b) => b.id - a.id);
+    const kept = keptBy(invoices, query).sort((a, b) => b.id - a.id);
     const start = (query.page - 1) * query.pageSize;
     return {
       rows: kept.slice(start, start + query.pageSize).map((i) => ({
@@ -221,6 +216,47 @@ export function fakeLedger(invoices: Invoice[]) {
       })),
       total: kept.length,
     };
+  });
+}
+
+/**
+ * The files a screen saves (saveFile, src/download.ts): jsdom has no object
+ * URLs and cannot follow the link, so each Blob is kept here instead.
+ */
+export function catchFiles(): Blob[] {
+  const files: Blob[] = [];
+  Object.defineProperty(URL, 'createObjectURL', {
+    value: vi.fn<(blob: Blob) => string>((blob) => {
+      files.push(blob);
+      return 'blob:file';
+    }),
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn<(url: string) => void>(), configurable: true, writable: true });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  return files;
+}
+
+/** The documents a ledger filter keeps, as the server filters them. */
+function keptBy(invoices: Invoice[], filter: InvoiceFilter): Invoice[] {
+  const q = filter.q?.toLowerCase();
+  return invoices
+    .filter((i) => !q || [i.invoice_number, i.customer_name, i.customer_vat, i.uuid].some((text) => text.toLowerCase().includes(q)))
+    .filter((i) => !filter.from || riyadhDayOf(i.created_at) >= filter.from)
+    .filter((i) => !filter.to || riyadhDayOf(i.created_at) <= filter.to)
+    .filter((i) => !filter.type || i.invoice_type_code === filter.type)
+    .filter((i) => !filter.payment || i.payment_method === filter.payment);
+}
+
+/**
+ * The ledger's export as the server gives it (R6.4): what the filter keeps,
+ * oldest first, at most `limit`, and how many it keeps in all.
+ */
+export function fakeExport(invoices: Invoice[], limit = 50_000) {
+  return vi.fn<(filter: InvoiceFilter) => Promise<InvoiceExport | null>>(async (filter) => {
+    const kept = keptBy(invoices, filter).sort((a, b) => a.id - b.id);
+    return { rows: kept.slice(0, limit), row_count: kept.length, limit };
   });
 }
 

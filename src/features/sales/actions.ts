@@ -1,4 +1,5 @@
-import type { BootstrapPayload, Customer, Invoice, InvoiceSubtype, LedgerInvoice, OrganizationSettings } from '../../../shared/types';
+import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
+import type { BootstrapPayload, Customer, Invoice, InvoiceExport, InvoiceSubtype, LedgerInvoice, OrganizationSettings } from '../../../shared/types';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
@@ -85,6 +86,15 @@ export function salesActions(api: WorkspaceApi, openReceipt: (invoice: Invoice, 
       for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
       const body = await api.call<{ data: LedgerInvoice[]; meta: { total: number } }>(`/api/v1/invoices?${params.toString()}`, {}, t.invoicesLoadFailed);
       return body ? { rows: body.data, total: body.meta.total } : null;
+    },
+
+    /** Every document the ledger's filters keep, for its CSV file (R6.4, reports.view); null after a failure, already reported. */
+    exportInvoices: async (filter: InvoiceFilter): Promise<InvoiceExport | null> => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(filter)) if (value) params.set(key, String(value));
+      const query = params.toString();
+      const body = await api.call<{ data: InvoiceExport }>(`/api/v1/invoices/export${query ? `?${query}` : ''}`, {}, t.invoicesExportFailed);
+      return body?.data ?? null;
     },
 
     updateCustomer: async (id: number, payload: CustomerPayload): Promise<boolean> => {

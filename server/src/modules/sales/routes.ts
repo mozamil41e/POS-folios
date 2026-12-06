@@ -82,6 +82,15 @@ export function createSalesRouter({ logger }: SalesRouterContext): Router {
     sendList(res, rows, pageMeta(page, total));
   });
 
+  // The ledger's CSV file (R6.4): the ledger's filters, every document they keep
+  // up to INVOICE_EXPORT_LIMIT. Reports only (owner, 2026-12-06): the cashier
+  // reads the ledger a page at a time (sales.view) but takes no file of it.
+  // Before /:id, which would take "export" for an id.
+  router.get('/api/v1/invoices/export', auth, requirePermission('reports.view'), async (req, res) => {
+    const filter = valueOrThrow(parseInvoiceFilter(req.query as Record<string, unknown>));
+    sendData(res, await service.reads.forExport(filter));
+  });
+
   router.get('/api/v1/invoices/:id', auth, requireCanView('invoices'), async (req, res) => {
     const invoice = await service.reads.one(Number(req.params.id));
     if (!invoice) throw new NotFoundError('INVOICE_NOT_FOUND', 'Invoice not found.');

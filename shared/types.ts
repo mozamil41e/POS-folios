@@ -156,6 +156,37 @@ export interface Invoice {
  */
 export type LedgerInvoice = Invoice & { returned_by: string | null };
 
+/** A document of the ledger's CSV file (R6.4): its header only, no lines, no cost. */
+export type InvoiceExportRow = Pick<
+  Invoice,
+  | 'id'
+  | 'invoice_number'
+  | 'invoice_type_code'
+  | 'created_at'
+  | 'customer_name'
+  | 'customer_vat'
+  | 'payment_method'
+  | 'cash_amount'
+  | 'card_amount'
+  | 'subtotal'
+  | 'discount_total'
+  | 'vat_total'
+  | 'grand_total'
+  | 'related_invoice_number'
+  | 'cashier_name'
+>;
+
+/**
+ * Every document the ledger's filters keep, oldest first, up to `limit`
+ * (INVOICE_EXPORT_LIMIT); `row_count` is how many they keep in all, so the
+ * screen can say when the file was cut.
+ */
+export interface InvoiceExport {
+  rows: InvoiceExportRow[];
+  row_count: number;
+  limit: number;
+}
+
 /** The seller fields of an invoice (R3.4): a copy of the settings when it was issued. */
 export type InvoiceSeller = Pick<
   Invoice,

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_KINDS, holdsStock, isSellable } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_EXPORT_LIMIT, INVOICE_KINDS, holdsStock, isSellable } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import { saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
@@ -15,7 +15,7 @@ import {
 import { isValidVatNumber } from '../../../../shared/validation.ts';
 import type { InvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
-import type { LedgerInvoice } from '../../../../shared/types.ts';
+import type { InvoiceExport, LedgerInvoice } from '../../../../shared/types.ts';
 import { kysely, type Executor } from '../../db/kysely.ts';
 import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
@@ -353,4 +353,14 @@ export const reads = {
     return { rows: rows.map((r) => ({ ...r, returned_by: returned.get(r.invoice_number) ?? null })), total };
   },
   one: (id: number) => repo.invoices.findWithItems(kysely, id),
+  /**
+   * The ledger's CSV file (R6.4): every document the filter keeps, oldest
+   * first, up to INVOICE_EXPORT_LIMIT; counted again only when the file is
+   * full, so the screen can say how many were left out.
+   */
+  forExport: async (filter: InvoiceFilter = {}): Promise<InvoiceExport> => {
+    const rows = await repo.invoices.exportRows(kysely, filter, INVOICE_EXPORT_LIMIT);
+    const rowCount = rows.length < INVOICE_EXPORT_LIMIT ? rows.length : await repo.invoices.count(kysely, filter);
+    return { rows, row_count: rowCount, limit: INVOICE_EXPORT_LIMIT };
+  },
 };

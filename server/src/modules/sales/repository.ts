@@ -2,7 +2,7 @@ import type { SelectQueryBuilder } from 'kysely';
 import { WORKSPACE_LIST_LIMIT } from '../../../../shared/constants.ts';
 import type { InvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
 import { INVOICE_SUBTYPES, SALE_PAYMENT_METHODS, type HeldCartInput } from '../../../../shared/schemas/sales.ts';
-import type { HeldCart, Invoice, InvoiceItem, InvoiceTypeCode } from '../../../../shared/types.ts';
+import type { HeldCart, Invoice, InvoiceExportRow, InvoiceItem, InvoiceTypeCode } from '../../../../shared/types.ts';
 import type { Executor } from '../../db/kysely.ts';
 import type { Database } from '../../db/schema.ts';
 
@@ -57,6 +57,24 @@ const ITEM_COLUMNS = [
   'line_subtotal',
   'line_vat',
   'line_total',
+] as const;
+
+/** A document of the ledger's CSV file (R6.4): its header, without the seller copy or the lines. */
+const EXPORT_COLUMNS = [
+  'id',
+  'invoice_number',
+  'invoice_type_code',
+  'created_at',
+  'customer_name',
+  'customer_vat',
+  'payment_method',
+  'cash_amount',
+  'card_amount',
+  'subtotal',
+  'discount_total',
+  'vat_total',
+  'grand_total',
+  'related_invoice_number',
 ] as const;
 
 const HELD_COLUMNS = ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'created_at'] as const;
@@ -207,6 +225,35 @@ export const invoices = {
       byInvoice.set(item.invoice_id, list);
     }
     return rows.map((r) => ({ ...typed(r), items: byInvoice.get(r.id) ?? [] }));
+  },
+
+  /**
+   * The ledger's CSV file (R6.4): what a filter keeps, oldest first, at most
+   * `limit`, headers only (no lines, no cost). As in list(), the rows are
+   * picked first and the cashier joined to them only, and with dates the
+   * rows go along the business_date index.
+   */
+  async exportRows(q: Executor, filter: InvoiceFilter, limit: number): Promise<InvoiceExportRow[]> {
+    const byDay = filter.from !== undefined || filter.to !== undefined;
+    const rows = await q
+      .selectFrom((db) =>
+        matching(db.selectFrom('invoices'), filter)
+          .select([...EXPORT_COLUMNS, 'created_by', 'business_date'])
+          .$if(byDay, (qb) => qb.orderBy('business_date', 'asc'))
+          .orderBy('id', 'asc')
+          .limit(limit)
+          .as('i')
+      )
+      .leftJoin('users as u', 'u.id', 'i.created_by')
+      .select([...EXPORT_COLUMNS.map((c) => `i.${c}` as const), 'u.full_name as cashier_name'])
+      .$if(byDay, (qb) => qb.orderBy('i.business_date', 'asc'))
+      .orderBy('i.id', 'asc')
+      .execute();
+    return rows.map((r) => ({
+      ...r,
+      invoice_type_code: DOCUMENT_CODES.find((c) => c === r.invoice_type_code) ?? '388',
+      payment_method: SALE_PAYMENT_METHODS.find((m) => m === r.payment_method) ?? 'cash',
+    }));
   },
 
   async count(q: Executor, filter: InvoiceFilter = {}): Promise<number> {

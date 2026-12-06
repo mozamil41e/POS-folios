@@ -25,7 +25,8 @@ import { hasPermission } from '../../shared/permissions';
 import { riyadhDate, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { Modal } from '../ui/Modal';
-import type { ReportCategoryId, ReportDataset, ReportId } from '../features/reports/dataset';
+import { datasetCsv, type ReportCategoryId, type ReportDataset, type ReportId } from '../features/reports/dataset';
+import { saveFile } from '../download';
 import {
   SERVER_REPORT_PATHS,
   fetchServerReport,
@@ -74,13 +75,6 @@ function escapeHtml(raw: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function csvEscape(raw: string): string {
-  const s = String(raw ?? '');
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
-    return `"${s.replaceAll('"', '""')}"`;
-  }
-  return s;
-}
 
 
 export function ReportsCenterView({
@@ -606,23 +600,9 @@ export function ReportsCenterView({
 
   const handleExportCsv = () => {
     if (!dataset) return;
-    const headers = dataset.columns.map((c) => csvEscape(c.label)).join(',');
-    const lines = filteredRows.map((row) =>
-      dataset.columns.map((c) => csvEscape(row.cells[c.key] ?? '')).join(',')
-    );
-    if (dataset.totals) {
-      lines.push(
-        dataset.columns.map((c) => csvEscape(dataset.totals?.[c.key] ?? '')).join(',')
-      );
-    }
-    const csv = `\uFEFF${[headers, ...lines].join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mizan-${activeReport ?? 'report'}-${riyadhToday()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    // The shared writer (R6.4): safe from formulas, amounts and dates raw.
+    const blob = new Blob([datasetCsv(dataset, filteredRows)], { type: 'text/csv;charset=utf-8' });
+    saveFile(blob, `mizan-${activeReport ?? 'report'}-${riyadhToday()}.csv`);
     onNotify(isAr ? 'تم تصدير التقرير بصيغة CSV' : 'Report exported to CSV');
   };
 

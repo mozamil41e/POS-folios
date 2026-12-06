@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidIsoDate, riyadhDate, riyadhYear } from '../../shared/dates.ts';
+import { isValidIsoDate, riyadhDate, riyadhDateTime, riyadhYear } from '../../shared/dates.ts';
 import { parseVoidReason, parseVoucher } from '../../shared/schemas/vouchers.ts';
 
 // R2.4b: business dates in Asia/Riyadh (UTC+3, no daylight saving).
@@ -12,6 +12,18 @@ describe('riyadhDate', () => {
   it('gives the Riyadh year on New Year night', () => {
     expect(riyadhYear(new Date('2026-12-31T21:30:00.000Z'))).toBe(2027);
     expect(riyadhYear(new Date('2026-12-31T20:30:00.000Z'))).toBe(2026);
+  });
+});
+
+describe('riyadhDateTime (R6.4)', () => {
+  it("writes a time stamp as Riyadh's date and time, past midnight too", () => {
+    expect(riyadhDateTime('2026-12-06T17:18:36.850Z')).toBe('2026-12-06 20:18');
+    expect(riyadhDateTime('2026-12-31T22:30:00.000Z')).toBe('2027-01-01 01:30');
+  });
+
+  it('keeps what is not a time stamp', () => {
+    expect(riyadhDateTime('')).toBe('');
+    expect(riyadhDateTime('—')).toBe('—');
   });
 });
 

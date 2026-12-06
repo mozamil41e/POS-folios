@@ -389,6 +389,7 @@ function PosWorkspace({
                 invoices={data.invoices ?? []}
                 canViewCost={canViewCost(authUser)}
                 onLoadInvoices={sales.loadInvoices}
+                onExportInvoices={sales.exportInvoices}
                 onCreateSale={sales.checkout}
                 onCreditNote={sales.creditNote}
                 onCreateCustomer={sales.createCustomer}

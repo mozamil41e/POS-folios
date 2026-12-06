@@ -33,7 +33,8 @@ export function useLedger(options: {
 }) {
   const { filters, page, pageSize, version, onLoad } = options;
   const search = useSettled(filters.search.slice(0, INVOICE_SEARCH_MAX), SEARCH_DELAY_MS);
-  const query: LedgerQuery = { page, pageSize, ...ledgerFilter(filters, search, riyadhToday()) };
+  const filter = ledgerFilter(filters, search, riyadhToday());
+  const query: LedgerQuery = { page, pageSize, ...filter };
   const result = useQuery({
     queryKey: ['invoices', 'ledger', query, version],
     queryFn: () => onLoad(query),
@@ -42,6 +43,8 @@ export function useLedger(options: {
   return {
     rows: result.data?.rows ?? [],
     total: result.data?.total ?? 0,
+    /** What the page on screen was asked with: the CSV file takes every document it keeps (R6.4). */
+    filter,
     loading: result.isPending,
     /** The last answer was a failure (already said by the API client's message). */
     failed: result.isError || result.data === null,
