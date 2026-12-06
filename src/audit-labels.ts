@@ -38,6 +38,7 @@ export const ACTION_LABELS: Record<AuditAction, Text> = {
   'role.update': { ar: 'تعديل دور', en: 'Role changed' },
   'role.delete': { ar: 'حذف دور', en: 'Role deleted' },
   'system.setup': { ar: 'الإعداد الأول للنظام', en: 'First-run setup' },
+  'backup.download': { ar: 'تنزيل نسخة احتياطية', en: 'Backup downloaded' },
 };
 
 /** Stored codes and their words. */
@@ -186,6 +187,9 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
   permissions: { label: { ar: 'الصلاحيات', en: 'Permissions' }, value: permissions },
   permissions_added: { label: { ar: 'صلاحيات أُضيفت', en: 'Permissions added' }, value: permissions },
   permissions_removed: { label: { ar: 'صلاحيات أُزيلت', en: 'Permissions removed' }, value: permissions },
+  // Backups (the size is `bytes` above)
+  tables: { label: { ar: 'الجداول', en: 'Tables' } },
+  rows: { label: { ar: 'الصفوف', en: 'Rows' } },
 };
 
 /** The field's name in the screen's language, or the stored name when it has none. */

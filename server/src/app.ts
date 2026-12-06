@@ -6,6 +6,7 @@ import { requireAuth } from './middleware/auth.ts';
 import { requireSameOrigin } from './middleware/csrf.ts';
 import { configureCookies } from './modules/auth/cookies.ts';
 import { createAuditRouter } from './modules/audit/routes.ts';
+import { createBackupsRouter } from './modules/backups/routes.ts';
 import { createReportsRouter } from './modules/reports/routes.ts';
 import { createAuthRouter } from './modules/auth/routes.ts';
 import { createHealthRouter } from './modules/health/routes.ts';
@@ -129,6 +130,7 @@ export function createApp(options: CreateAppOptions = {}): MizanApp {
   app.use(createInventoryRouter());
   app.use(createAuditRouter());
   app.use(createReportsRouter());
+  app.use(createBackupsRouter({ limiters }));
   // Any other /api path: 401 without a session, so strangers cannot probe which
   // routes exist; with a session main.ts answers 404 (as before R2.4), and an
   // unknown /api/v1 path gets the v1 envelope here (R2.5).

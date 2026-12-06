@@ -16,7 +16,7 @@ import type {
 import { hasPermission } from '../../../shared/permissions';
 import { ReportsCenterView } from '../../components/ReportsCenterView';
 import type { ReportRange } from '../../../shared/schemas/reports';
-import type { SalesSummary } from '../../../shared/types';
+import type { BackupStatus, SalesSummary } from '../../../shared/types';
 import { SalesSummaryPanel } from '../reports/SalesSummaryPanel';
 import type { LoadReport } from '../reports/server-reports';
 import { LanguageContext } from '../../i18n-context';
@@ -26,6 +26,7 @@ import type { RolePayload, UserPayload, UserUpdate } from '../users/types';
 import { UsersPermissionsView } from '../users/UsersPermissionsView';
 import type { VoucherPayload } from './actions';
 import { AuditLogView, type AuditLogPage, type AuditLogQuery } from './AuditLogView';
+import { BackupSettings } from './BackupSettings';
 import { SettingsForm, settingsFormKey } from './SettingsForm';
 import { settingsMessages } from './messages';
 
@@ -65,6 +66,9 @@ interface InvoicesSettingsViewProps {
   onLoadSalesSummary?: (range: ReportRange) => Promise<SalesSummary | null>;
   /** The reports computed by the server (R6.1b/c, 2026-12-05). */
   onLoadReport: LoadReport;
+  /** The backup (R8.6): download one, and when the latest was taken. */
+  onDownloadBackup: () => Promise<boolean>;
+  onLoadBackupStatus: () => Promise<BackupStatus | null>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -143,16 +147,19 @@ export function InvoicesSettingsView(props: InvoicesSettingsViewProps) {
             onDeleteRole={props.onDeleteRole}
           />
         ) : (
-          <SettingsForm
-            // A save that changes the settings starts a fresh draft from them.
-            key={settingsFormKey(settings)}
-            lang={lang}
-            settings={settings}
-            onSave={props.onUpdateSettings}
-            onUploadLogo={props.onUploadLogo}
-            onRemoveLogo={props.onRemoveLogo}
-            onNotify={props.onNotify}
-          />
+          <div className="space-y-6">
+            <SettingsForm
+              // A save that changes the settings starts a fresh draft from them.
+              key={settingsFormKey(settings)}
+              lang={lang}
+              settings={settings}
+              onSave={props.onUpdateSettings}
+              onUploadLogo={props.onUploadLogo}
+              onRemoveLogo={props.onRemoveLogo}
+              onNotify={props.onNotify}
+            />
+            <BackupSettings onDownload={props.onDownloadBackup} onLoadStatus={props.onLoadBackupStatus} />
+          </div>
         )}
       </div>
     </LanguageContext.Provider>

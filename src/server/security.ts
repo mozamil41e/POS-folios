@@ -114,5 +114,12 @@ export function createRateLimiters() {
       failuresOnly: false,
       message: 'Too many requests. Try again in a minute.',
     }),
+    /** 5 backups per IP in 10 minutes (R8.6): each one reads the whole database. */
+    backup: createLimiter({
+      windowMs: 10 * 60 * 1000,
+      limit: 5,
+      failuresOnly: false,
+      message: 'Too many backups in a short time. Try again in a few minutes.',
+    }),
   };
 }

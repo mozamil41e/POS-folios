@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BootstrapPayload, Language } from '../../shared/types';
-import { ApiError, createApiClient, errorMessage } from '../api/client';
+import { ApiError, createApiClient, errorMessage, type DownloadedFile } from '../api/client';
 
 /**
  * What every screen's save functions need from the app (R4.6e): the server,
@@ -13,6 +13,8 @@ import { ApiError, createApiClient, errorMessage } from '../api/client';
 export interface WorkspaceApi {
   /** Sends a request; null after a failure, already reported in the user's language. */
   call: <T extends object>(url: string, init: RequestInit, fallbackError: string) => Promise<T | null>;
+  /** Asks for a file to save (the backup, R8.6); null after a failure, already reported. */
+  file: (url: string, init: RequestInit, fallbackError: string) => Promise<DownloadedFile | null>;
   /** Puts the lists a save answered into the workspace; a list the answer leaves out is kept. */
   merge: (lists: Partial<BootstrapPayload>) => void;
   notify: (text: string, tone?: 'success' | 'error') => void;
@@ -65,7 +67,19 @@ export function useWorkspace(options: {
     [client, notify, lang]
   );
 
-  const api: WorkspaceApi = { call, merge, notify, lang, data };
+  const file = useCallback(
+    async (url: string, init: RequestInit, fallbackError: string): Promise<DownloadedFile | null> => {
+      try {
+        return await client.file(url, init);
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 401)) notify(errorMessage(err, lang, fallbackError), 'error');
+        return null;
+      }
+    },
+    [client, notify, lang]
+  );
+
+  const api: WorkspaceApi = { call, file, merge, notify, lang, data };
   return {
     api,
     client,

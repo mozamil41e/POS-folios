@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient, csrfToken, errorBodyOf, errorMessage, jsonRequest, NETWORK_ERROR } from '../../src/api/client.ts';
+import { ApiError, createApiClient, csrfToken, errorBodyOf, errorMessage, fileNameOf, jsonRequest, NETWORK_ERROR } from '../../src/api/client.ts';
 
 // R4.1: the one client every screen request goes through.
 
@@ -85,6 +85,33 @@ describe('the API client (R4.1)', () => {
     expect((err as ApiError).code).toBe(NETWORK_ERROR);
     expect(errorMessage(err, 'ar', 'x')).toContain('تعذر الاتصال بالخادم');
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('gives a file with the name the server chose, and its failures as any request (R8.6)', async () => {
+    const gzip = new Response('gzip bytes', {
+      status: 200,
+      headers: { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="mizan-backup-2026-12-06-2215.sql.gz"' },
+    });
+    const { client, fetchMock } = clientWith(gzip);
+    const file = await client.file('/api/v1/backups', { method: 'POST' });
+    expect(file.name).toBe('mizan-backup-2026-12-06-2215.sql.gz');
+    expect(await file.blob.text()).toBe('gzip bytes');
+    // A write: the CSRF token goes with it as with any other.
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('POST');
+
+    const busy = clientWith(answer(409, { error: { code: 'BACKUP_IN_PROGRESS', message: 'busy' } }));
+    const err = await busy.client.file('/api/v1/backups', { method: 'POST' }).catch((e: unknown) => e);
+    expect((err as ApiError).code).toBe('BACKUP_IN_PROGRESS');
+    const signedOut = clientWith(answer(401, { error: 'Authentication required.' }));
+    await signedOut.client.file('/api/v1/backups', { method: 'POST' }).catch(() => undefined);
+    expect(signedOut.onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the file name whether the server quotes it or not', () => {
+    expect(fileNameOf('attachment; filename=mizan-backup-2026-12-06-2215.sql.gz')).toBe('mizan-backup-2026-12-06-2215.sql.gz');
+    expect(fileNameOf('attachment; filename="a b.sql.gz"')).toBe('a b.sql.gz');
+    expect(fileNameOf(null)).toBe('download');
+    expect(fileNameOf('attachment', 'backup.sql.gz')).toBe('backup.sql.gz');
   });
 
   it('words a known code in the user language, and falls back for the rest', () => {

@@ -44,6 +44,9 @@ async function write(method: 'post' | 'patch' | 'put' | 'delete', template: stri
   const keys = Object.keys(res.body ?? {});
   if (res.status === 204) {
     if (res.text !== '') problems.push(`${method} ${path}: 204 with a body`);
+  } else if (res.status === 200 && template === '/api/v1/backups') {
+    // The one write that answers with a file (R8.6): the backup itself.
+    if (res.headers['content-type'] !== 'application/gzip') problems.push(`${method} ${path}: 200 without the gzipped file`);
   } else if (res.status >= 400) {
     if (!keys.includes('error')) problems.push(`${method} ${path}: ${res.status} without the v1 error envelope`);
   } else if (!keys.every((k) => k === 'data' || k === 'meta') || !keys.includes('data')) {
@@ -71,6 +74,8 @@ describe('the v1 write contract', () => {
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
     await write('put', '/api/v1/settings/logo', '/api/v1/settings/logo', { image: png });
     await write('delete', '/api/v1/settings/logo', '/api/v1/settings/logo');
+    // The backup (R8.6): a file, not a resource.
+    await write('post', '/api/v1/backups', '/api/v1/backups');
 
     const customer = await write('post', '/api/v1/customers', '/api/v1/customers', { name_ar: 'عميل' });
     await write('patch', '/api/v1/customers/:id', `/api/v1/customers/${customer.body.data.id}`, { phone: '0500' });

@@ -53,7 +53,8 @@ vi.mock('../../src/components/InvoiceReceiptModal.tsx', () => ({
   },
 }));
 
-type Reply = { status: number; body?: unknown };
+/** A JSON answer; or `raw` text with its own headers (a file, such as the backup). */
+type Reply = { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 interface Sent {
   method: string;
   path: string;
@@ -99,11 +100,15 @@ beforeEach(() => {
     sent.push({ method, path: url.pathname, query: url.search, body, headers: new Headers(init?.headers) });
     const handler = routes[`${method} ${url.pathname}`];
     const reply = handler ? handler(body) : { status: 404, body: { error: 'no fake route' } };
-    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
+    return new Response(reply.raw ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), {
       status: reply.status,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...reply.headers },
     });
   });
+  // A saved file (the backup): jsdom has no object URLs and cannot follow the link.
+  Object.defineProperty(URL, 'createObjectURL', { value: vi.fn<(blob: Blob) => string>(() => 'blob:file'), configurable: true, writable: true });
+  Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn<(url: string) => void>(), configurable: true, writable: true });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -175,6 +180,8 @@ const cases: Case[] = [
   { name: 'saves the settings', screen: 'settings', handler: 'onUpdateSettings', args: [{ name_ar: 'مطعم الحي' }], route: 'PUT /api/settings', reply: { status: 200, body: { settings: { ...SETTINGS, name_ar: 'مطعم الحي' } } }, sends: { name_ar: 'مطعم الحي' }, returns: true, message: 'تم حفظ الإعدادات', after: { prop: 'settings', equals: { ...SETTINGS, name_ar: 'مطعم الحي' } } },
   { name: 'uploads the logo', screen: 'settings', handler: 'onUploadLogo', args: ['data:image/png;base64,AAAA'], route: 'PUT /api/v1/settings/logo', reply: { status: 200, body: { data: { ...SETTINGS, logo_updated_at: '2026-11-30T10:00:00.000Z' } } }, sends: { image: 'data:image/png;base64,AAAA' }, returns: true, message: 'تم حفظ الشعار', after: { prop: 'settings', equals: { ...SETTINGS, logo_updated_at: '2026-11-30T10:00:00.000Z' } } },
   { name: 'removes the logo', screen: 'settings', handler: 'onRemoveLogo', args: [], route: 'DELETE /api/v1/settings/logo', reply: { status: 200, body: { data: SETTINGS } }, returns: true, message: 'تم حذف الشعار' },
+  { name: 'downloads a backup', screen: 'settings', handler: 'onDownloadBackup', args: [], route: 'POST /api/v1/backups', reply: { status: 200, raw: 'gzip', headers: { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename=mizan-backup-2026-12-06-2215.sql.gz' } }, returns: true, message: 'تم تنزيل النسخة الاحتياطية ⁨mizan-backup-2026-12-06-2215.sql.gz⁩' },
+  { name: 'reads when the latest backup was taken', screen: 'settings', handler: 'onLoadBackupStatus', args: [], route: 'GET /api/v1/backups/status', reply: { status: 200, body: { data: { latest: null } } }, returns: { latest: null } },
   { name: 'adds a user', screen: 'settings', handler: 'onCreateUser', args: [{ full_name: 'ليلى', email: 'l@test.local', phone: '', password: 'pass-12345', role_id: 2, is_active: true }], route: 'POST /api/users', reply: { status: 201, body: { users: [{ id: 8 }], roles: [ROLE] } }, sends: { full_name: 'ليلى', email: 'l@test.local', phone: '', password: 'pass-12345', role_id: 2, is_active: true }, returns: true, message: 'تمت إضافة المستخدم بنجاح', after: { prop: 'users', equals: [{ id: 8 }] } },
   { name: 'updates a user, and the signed-in user when it is them', screen: 'settings', handler: 'onUpdateUser', args: [1, { full_name: 'المدير الجديد', email: 'a@test.local', phone: '', role_id: 1, is_active: true }], route: 'PUT /api/users/1', reply: { status: 200, body: { users: [{ id: 1 }], roles: [ROLE], currentUser: RENAMED } }, sends: { full_name: 'المدير الجديد', email: 'a@test.local', phone: '', role_id: 1, is_active: true }, returns: true, message: 'تم تحديث بيانات المستخدم', after: { prop: 'currentUser', equals: RENAMED } },
   { name: 'deletes a user', screen: 'settings', handler: 'onDeleteUser', args: [8], route: 'DELETE /api/users/8', reply: { status: 200, body: { users: [] } }, returns: true, message: 'تم حذف المستخدم', after: { prop: 'users', equals: [] } },

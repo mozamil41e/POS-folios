@@ -20,6 +20,8 @@ export interface ApiErrorBody {
   credit_note_number?: string;
   /** The highest total allowed for a line or a document (AMOUNT_TOO_LARGE, R3.3). */
   max?: number;
+  /** When a refused request may be sent again (RATE_LIMITED, LOGIN_LOCKED). */
+  retryAfterSeconds?: number;
 }
 
 type Bilingual = { ar: string; en: string };
@@ -194,6 +196,15 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
       return isAr ? 'لا تُحذف السندات. ألغِ السند مع ذكر السبب' : 'Vouchers cannot be deleted. Void it with a reason';
     case 'NOT_FOUND':
       return isAr ? 'العنصر المطلوب غير موجود' : 'The requested item was not found';
+    // Backups (R8.6)
+    case 'BACKUP_IN_PROGRESS':
+      return isAr ? 'يجري تجهيز نسخة احتياطية الآن. انتظر قليلاً ثم حاول مرة أخرى' : 'A backup is being made. Wait a moment and try again';
+    // Too many requests from this network (the sign-in screen shows its own countdown).
+    case 'RATE_LIMITED': {
+      const minutes = Math.max(1, Math.ceil((Number(body.retryAfterSeconds) || 60) / 60));
+      const inArabic = minutes === 1 ? 'دقيقة' : minutes === 2 ? 'دقيقتين' : minutes <= 10 ? `${minutes} دقائق` : `${minutes} دقيقة`;
+      return isAr ? `طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد ${inArabic}` : `Too many requests in a short time. Try again in ${minutes} min`;
+    }
     // Purchases (R2.4b): the line number and the field of the problem.
     case 'INVALID_PURCHASE_LINE': {
       const label = body.field ? FIELD_LABELS[body.field] : undefined;

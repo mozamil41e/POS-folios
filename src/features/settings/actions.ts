@@ -1,6 +1,7 @@
 import type { ReportQuery, ReportRange } from '../../../shared/schemas/reports';
 import type {
   AuditLogEntry,
+  BackupStatus,
   OrganizationSettings,
   ServerReportName,
   ServerReports,
@@ -11,6 +12,7 @@ import type {
 } from '../../../shared/types';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
+import { saveFile } from '../../download';
 import { translations } from '../../i18n';
 import type { AuditLogPage, AuditLogQuery } from './AuditLogView';
 
@@ -26,7 +28,8 @@ export interface VoucherPayload {
 
 /**
  * The reports & settings screen's saves (R4.6e, moved from App.tsx
- * unchanged): the settings, the logo, vouchers, and the audit log's pages.
+ * unchanged): the settings, the logo, vouchers, and the audit log's pages;
+ * since R8.6 the backup and its status.
  */
 export function settingsActions(api: WorkspaceApi) {
   const t = translations[api.lang];
@@ -99,6 +102,21 @@ export function settingsActions(api: WorkspaceApi) {
     loadSalesSummary: async (range: ReportRange): Promise<SalesSummary | null> => {
       const params = new URLSearchParams({ from: range.from, to: range.to });
       const body = await api.call<{ data: SalesSummary }>(`/api/v1/reports/sales-summary?${params.toString()}`, {}, t.summaryLoadFailed);
+      return body?.data ?? null;
+    },
+
+    /** A backup of the whole database (R8.6, POST /api/v1/backups), saved to the device's downloads under the server's name. */
+    downloadBackup: async (): Promise<boolean> => {
+      const file = await api.file('/api/v1/backups', { method: 'POST' }, t.backupFailed);
+      if (!file) return false;
+      saveFile(file.blob, file.name);
+      api.notify(t.backupDownloaded(file.name));
+      return true;
+    },
+
+    /** The latest backup downloaded (GET /api/v1/backups/status); null after a failure, already reported. */
+    loadBackupStatus: async (): Promise<BackupStatus | null> => {
+      const body = await api.call<{ data: BackupStatus }>('/api/v1/backups/status', {}, t.backupStatusFailed);
       return body?.data ?? null;
     },
   };

@@ -72,6 +72,8 @@ function renderReports(options: { load?: (range: ReportRange) => Promise<SalesSu
         onLoadAuditLogs={resolves(null)}
         onLoadSalesSummary={load}
         onLoadReport={fakeReports()}
+        onDownloadBackup={resolves(true)}
+        onLoadBackupStatus={resolves({ latest: null })}
         onNotify={callback()}
       />
     </QueryClientProvider>

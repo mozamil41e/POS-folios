@@ -19,6 +19,8 @@ function renderSettings(options: { tab?: Tab; user?: AuthUser; lang?: Language }
     onRemoveLogo: resolves(true),
     onLoadAuditLogs: resolves({ rows: [], total: 0 }),
     onLoadReport: fakeReports(),
+    onDownloadBackup: resolves(true),
+    onLoadBackupStatus: resolves({ latest: null }),
   };
   render(
     <QueryClientProvider client={new QueryClient()}>

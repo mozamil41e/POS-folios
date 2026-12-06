@@ -40,6 +40,21 @@ const ar = {
   qrTitle: 'رمز QR في الإيصال',
   qrBody: 'يحتوي رمز QR المطبوع على الإيصال رابط صفحة الفاتورة العامة. عند مسحه بكاميرا هاتف العميل تُفتح الفاتورة بتفاصيلها ويمكن طباعتها من الهاتف.',
   qrLink: 'يُبنى الرابط من حقل «الرابط الأساسي العام (Base URL)» أعلاه، أو من نطاق الموقع إذا تُرك فارغاً.',
+  // Backups (R8.6)
+  backupTitle: 'النسخ الاحتياطي',
+  backupHint:
+    'نسخة من كل بيانات المطعم في ملف واحد: الفواتير والأصناف والمشتريات والسندات والعملاء والمستخدمون والإعدادات. نزّلها مرة في الأسبوع على الأقل واحفظها خارج هذا الجهاز (Google Drive أو فلاش). Hostinger تحتفظ بنسخها لآخر 7 أيام فقط.',
+  backupPrivate: 'الملف فيه بيانات العملاء وبصمات كلمات المرور: احفظه في مكان آمن ولا ترسله لأحد.',
+  backupDownload: 'تنزيل نسخة احتياطية',
+  backupWorking: 'جاري تجهيز النسخة...',
+  backupLoading: 'جاري التحقق من آخر نسخة...',
+  backupUnknown: 'تعذّر معرفة تاريخ آخر نسخة.',
+  backupNone: 'لم تُنزَّل أي نسخة احتياطية بعد. نزّل أول نسخة الآن.',
+  backupLast: (when: string, ago: string, user: string) => `آخر نسخة: ${when} (${ago})، بواسطة ${user}.`,
+  backupSize: (size: string) => `حجم الملف: ${size}`,
+  backupOverdue: (days: number) => `مرّت ${days} أيام أو أكثر على آخر نسخة. نزّل نسخة جديدة الآن.`,
+  backupAgo: (days: number) =>
+    days <= 0 ? 'اليوم' : days === 1 ? 'أمس' : days === 2 ? 'قبل يومين' : days <= 10 ? `قبل ${days} أيام` : `قبل ${days} يوماً`,
 };
 
 const en: typeof ar = {
@@ -77,6 +92,19 @@ const en: typeof ar = {
   qrTitle: 'Receipt QR code',
   qrBody: "The QR code printed on the receipt holds the link to the public invoice page. Scanning it with the customer's phone camera opens the invoice, which can be printed from the phone.",
   qrLink: 'The link uses the "Public Base URL" field above, or the site domain when it is empty.',
+  backupTitle: 'Backup',
+  backupHint:
+    "A copy of all the restaurant's data in one file: invoices, products, purchases, vouchers, customers, users and settings. Download it at least once a week and keep it off this device (Google Drive or a USB stick). Hostinger keeps its own copies for the last 7 days only.",
+  backupPrivate: 'The file holds customer details and password hashes: keep it somewhere safe and send it to no one.',
+  backupDownload: 'Download a backup',
+  backupWorking: 'Preparing the backup...',
+  backupLoading: 'Checking the latest backup...',
+  backupUnknown: 'Could not tell when the latest backup was made.',
+  backupNone: 'No backup has been downloaded yet. Download the first one now.',
+  backupLast: (when, ago, user) => `Latest backup: ${when} (${ago}), by ${user}.`,
+  backupSize: (size) => `File size: ${size}`,
+  backupOverdue: (days) => `${days} days or more since the latest backup. Download a new one now.`,
+  backupAgo: (days) => (days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`),
 };
 
 export const settingsMessages = { ar, en };

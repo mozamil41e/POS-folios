@@ -85,7 +85,9 @@ function operation(route: RouteDoc): JsonSchema {
   }
 
   const responses: Record<string, JsonSchema> = {};
-  if (route.success) {
+  if (route.success && 'file' in route.success) {
+    responses[String(route.success.status)] = { description: 'Success: the file', content: { [route.success.file]: { schema: { type: 'string', format: 'binary' } } } };
+  } else if (route.success) {
     const schema = dataSchema(route);
     responses[String(route.success.status)] = schema
       ? { description: 'Success', content: { 'application/json': { schema } } }

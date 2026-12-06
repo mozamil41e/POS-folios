@@ -187,6 +187,23 @@ export interface AuditLogEntry {
   request_id: string;
 }
 
+/** A backup downloaded from the settings (R8.6), as the audit log recorded it. */
+export interface BackupRecord {
+  /** When it was made (ISO, UTC). */
+  at: string;
+  user_name: string;
+  file: string;
+  /** The gzipped file's size. */
+  bytes: number;
+  tables: number;
+  rows: number;
+}
+
+/** GET /api/v1/backups/status: the latest backup downloaded, null before the first. */
+export interface BackupStatus {
+  latest: BackupRecord | null;
+}
+
 export interface HeldCart {
   id: number;
   label: string;

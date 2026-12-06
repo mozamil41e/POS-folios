@@ -29,6 +29,9 @@
       "name": "Settings"
     },
     {
+      "name": "Backups"
+    },
+    {
       "name": "Roles"
     },
     {
@@ -694,6 +697,123 @@
           },
           "403": {
             "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backups": {
+      "post": {
+        "tags": [
+          "Backups"
+        ],
+        "summary": "A backup of the whole database, to save: one SQL file, gzipped, named mizan-backup-<Riyadh date and time>.sql.gz (Content-Disposition), read at one moment without stopping sales; every table is dropped and created again on restore; sessions, sign-in attempts and idempotency keys keep their tables, not their rows. Recorded in the audit log; one at a time, 5 per 10 minutes",
+        "description": "Permission settings.manage.",
+        "operationId": "postApiV1Backups",
+        "x-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success: the file",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: BACKUP_IN_PROGRESS, RATE_LIMITED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backups/status": {
+      "get": {
+        "tags": [
+          "Backups"
+        ],
+        "summary": "The latest backup downloaded (from the audit log): when, by whom, the file, its size, tables and rows; latest is null before the first",
+        "description": "Permission settings.manage.",
+        "operationId": "getApiV1BackupsStatus",
+        "x-permission": "settings.manage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "BackupStatus (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
             "content": {
               "application/json": {
                 "schema": {

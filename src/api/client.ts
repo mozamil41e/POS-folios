@@ -68,15 +68,30 @@ export interface ApiClientOptions {
   fetch?: typeof fetch;
 }
 
+/** A file the server answered with (the backup, R8.6), and the name it gave it. */
+export interface DownloadedFile {
+  blob: Blob;
+  name: string;
+}
+
 export interface ApiClient {
   /** The parsed answer (null when there is no body); throws ApiError. */
   request<T>(path: string, init?: RequestInit): Promise<T>;
   /** API v1: the `data` of the answer. */
   data<T>(path: string, init?: RequestInit): Promise<T>;
+  /** A file to save, named by the answer's Content-Disposition; failures as request(). */
+  file(path: string, init?: RequestInit): Promise<DownloadedFile>;
+}
+
+/** The file name of a Content-Disposition header (quoted or not), or `fallback`. */
+export function fileNameOf(disposition: string | null, fallback = 'download'): string {
+  const match = /filename="?([^";]+)"?/i.exec(disposition ?? '');
+  return match?.[1]?.trim() || fallback;
 }
 
 export function createApiClient({ onUnauthorized, fetch: fetchImpl = (...args) => fetch(...args) }: ApiClientOptions): ApiClient {
-  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  /** The server's answer when it succeeded; every failure as an ApiError. */
+  async function send(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     const method = (init.method ?? 'GET').toUpperCase();
     const csrf = SAFE_METHODS.has(method) ? '' : csrfToken();
@@ -88,12 +103,17 @@ export function createApiClient({ onUnauthorized, fetch: fetchImpl = (...args) =
     } catch {
       throw new ApiError(0, { code: NETWORK_ERROR });
     }
-    const body: unknown = await res.json().catch(() => null);
     if (!res.ok) {
+      const body: unknown = await res.json().catch(() => null);
       if (res.status === 401) onUnauthorized();
       throw new ApiError(res.status, errorBodyOf(body));
     }
-    return body as T;
+    return res;
+  }
+
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const res = await send(path, init);
+    return (await res.json().catch(() => null)) as T;
   }
 
   return {
@@ -101,6 +121,17 @@ export function createApiClient({ onUnauthorized, fetch: fetchImpl = (...args) =
     async data<T>(path: string, init?: RequestInit): Promise<T> {
       const body = await request<{ data: T }>(path, init);
       return body.data;
+    },
+    async file(path: string, init?: RequestInit): Promise<DownloadedFile> {
+      const res = await send(path, init);
+      let blob: Blob;
+      try {
+        blob = await res.blob();
+      } catch {
+        // The connection broke while the file came: nothing usable arrived.
+        throw new ApiError(0, { code: NETWORK_ERROR });
+      }
+      return { blob, name: fileNameOf(res.headers.get('Content-Disposition')) };
     },
   };
 }

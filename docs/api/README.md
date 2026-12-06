@@ -33,6 +33,13 @@
 | `PATCH` | `/api/v1/settings` | `settings.manage` | تعديل الإعدادات |
 | `DELETE` | `/api/v1/settings/logo` | `settings.manage` | حذف شعار المطعم |
 
+## Backups
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/backups` | `settings.manage` | تنزيل نسخة احتياطية كاملة من قاعدة البيانات |
+| `GET` | `/api/v1/backups/status` | `settings.manage` | آخر نسخة احتياطية نُزّلت |
+
 ## Roles
 
 | الطريقة | المسار | الصلاحية | الوصف |

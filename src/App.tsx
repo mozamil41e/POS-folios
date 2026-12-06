@@ -465,6 +465,8 @@ function PosWorkspace({
                 onLoadAuditLogs={settingsSaves.loadAuditLogs}
                 onLoadSalesSummary={settingsSaves.loadSalesSummary}
                 onLoadReport={settingsSaves.loadReport}
+                onDownloadBackup={settingsSaves.downloadBackup}
+                onLoadBackupStatus={settingsSaves.loadBackupStatus}
                 onNotify={notify}
               />
             )}

@@ -36,7 +36,10 @@ function databaseOrThrow(): DatabaseConfig {
   return database;
 }
 
-export const kysely: Kysely<Database> = createMysqlKysely<Database>(databaseOrThrow());
+/** The server and database the app uses (the backup opens its own connection to it, R8.6). */
+export const appDatabase: DatabaseConfig = databaseOrThrow();
+
+export const kysely: Kysely<Database> = createMysqlKysely<Database>(appDatabase);
 
 /** What repositories take: `kysely` itself, or the `trx` of withTransaction(). */
 export type Executor = Kysely<Database>;

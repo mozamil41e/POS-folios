@@ -46,8 +46,8 @@ export interface RouteDoc {
   paged?: boolean;
   body?: JsonSchema;
   headers?: Array<{ name: string; required: boolean; description: string }>;
-  /** The success answer; null when the route only ever answers an error (vouchers DELETE). */
-  success: { status: number; data: string; list?: boolean } | { status: 204 } | null;
+  /** The success answer; null when the route only ever answers an error (vouchers DELETE). `file`: a download of that media type (the backup). */
+  success: { status: number; data: string; list?: boolean } | { status: number; file: string } | { status: 204 } | null;
   errors?: readonly string[];
   example: RouteExample;
 }
@@ -256,6 +256,8 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'get', path: '/api/v1/settings', tag: 'Settings', summary: 'Restaurant and printing settings (public fields)', summaryAr: 'إعدادات المطعم والطباعة', access: session, success: { status: 200, data: 'OrganizationSettings' }, example: {} },
   { method: 'put', path: '/api/v1/settings/logo', tag: 'Settings', summary: 'Set the restaurant logo (PNG, JPEG or WebP data URL, at most 200 KB); answers with the settings', summaryAr: 'رفع شعار المطعم', access: perm('settings.manage'), body: object({ image: string('A data URL: data:image/png;base64,... (PNG, JPEG or WebP; the bytes must be that type; at most 204800 bytes).') }, ['image']), success: { status: 200, data: 'OrganizationSettings' }, errors: [VALIDATION], example: { body: { image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' } } },
   { method: 'patch', path: '/api/v1/settings', tag: 'Settings', summary: 'Change the settings', summaryAr: 'تعديل الإعدادات', access: perm('settings.manage'), body: settingsBody, success: { status: 200, data: 'OrganizationSettings' }, errors: [VALIDATION], example: { body: { name_ar: 'مطعم الميزان', vat_number: '300000000000003', city_ar: 'الرياض' } } },
+  { method: 'post', path: '/api/v1/backups', tag: 'Backups', summary: 'A backup of the whole database, to save: one SQL file, gzipped, named mizan-backup-<Riyadh date and time>.sql.gz (Content-Disposition), read at one moment without stopping sales; every table is dropped and created again on restore; sessions, sign-in attempts and idempotency keys keep their tables, not their rows. Recorded in the audit log; one at a time, 5 per 10 minutes', summaryAr: 'تنزيل نسخة احتياطية كاملة من قاعدة البيانات', access: perm('settings.manage'), success: { status: 200, file: 'application/gzip' }, errors: ['BACKUP_IN_PROGRESS', 'RATE_LIMITED'], example: {} },
+  { method: 'get', path: '/api/v1/backups/status', tag: 'Backups', summary: 'The latest backup downloaded (from the audit log): when, by whom, the file, its size, tables and rows; latest is null before the first', summaryAr: 'آخر نسخة احتياطية نُزّلت', access: perm('settings.manage'), success: { status: 200, data: 'BackupStatus' }, example: {} },
 
   // ---------------------------------------------------------- users, roles
   { method: 'get', path: '/api/v1/roles', tag: 'Roles', summary: 'All roles', summaryAr: 'كل الأدوار', access: perm('users.manage'), success: { status: 200, data: 'RoleRecord', list: true }, example: {} },

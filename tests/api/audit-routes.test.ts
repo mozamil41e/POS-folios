@@ -25,6 +25,8 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'PATCH /api/v1/settings': A.SETTINGS_UPDATE,
   'PUT /api/v1/settings/logo': A.SETTINGS_UPDATE,
   'DELETE /api/v1/settings/logo': A.SETTINGS_UPDATE,
+  // A copy of the whole database leaving the server (R8.6).
+  'POST /api/v1/backups': A.BACKUP_DOWNLOAD,
   'POST /api/v1/roles': A.ROLE_CREATE,
   'PATCH /api/v1/roles/:id': A.ROLE_UPDATE,
   'POST /api/v1/users': A.USER_CREATE,

@@ -90,6 +90,8 @@ export const AUDIT_ACTIONS = {
   ROLE_UPDATE: 'role.update',
   ROLE_DELETE: 'role.delete',
   SETUP: 'system.setup',
+  // A copy of the whole database leaving the server (R8.6): who took one, and when.
+  BACKUP_DOWNLOAD: 'backup.download',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -107,3 +109,10 @@ export const LOGO_MAX_WIDTH_PX = 576;
 
 /** Standard KSA VAT rate in percent; 0 for zero-rated (Z) or exempt (E) items. */
 export const STANDARD_VAT_RATE = 15;
+
+/**
+ * Backups (R8.6, owner 2026-12-06): downloaded by hand from the settings.
+ * Hostinger keeps its own daily backups for about 7 days, so a copy at least
+ * once a week covers what is older; the settings turn red after this many days.
+ */
+export const BACKUP_REMINDER_DAYS = 7;
