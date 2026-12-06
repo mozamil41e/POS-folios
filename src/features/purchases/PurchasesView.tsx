@@ -57,6 +57,12 @@ export function PurchasesView({
   const [details, setDetails] = useState<Purchase | null>(null);
   // A supplier just added is the one the next purchase starts with.
   const [lastSupplierId, setLastSupplierId] = useState(0);
+  // The supplier of the purchase being typed: one added from inside it is chosen.
+  const [purchaseSupplierId, setPurchaseSupplierId] = useState(0);
+  const openPurchaseForm = () => {
+    setPurchaseSupplierId(lastSupplierId || suppliers[0]?.id || 0);
+    setPurchaseFormOpen(true);
+  };
 
   const total = purchases.reduce((sum, p) => sum + p.grand_total, 0);
   const inputVat = purchases.reduce((sum, p) => sum + p.vat_total, 0);
@@ -76,7 +82,7 @@ export function PurchasesView({
                 <Building2 className="w-4 h-4" aria-hidden="true" />
                 {t.newSupplier}
               </button>
-              <button type="button" onClick={() => setPurchaseFormOpen(true)} className={`${PRIMARY_BUTTON} whitespace-nowrap`}>
+              <button type="button" onClick={openPurchaseForm} className={`${PRIMARY_BUTTON} whitespace-nowrap`}>
                 <FilePlus2 className="w-4 h-4" aria-hidden="true" />
                 {t.newPurchase}
               </button>
@@ -112,7 +118,9 @@ export function PurchasesView({
             suppliers={suppliers}
             // A dish holds no stock, so it is never bought (owner, 2026-12-01): its ingredients are.
             products={products.filter(holdsStock)}
-            initialSupplierId={lastSupplierId || suppliers[0]?.id || 0}
+            supplierId={purchaseSupplierId}
+            onSupplierId={setPurchaseSupplierId}
+            onAddSupplier={() => setSupplierFormOpen(true)}
             onCreate={onCreatePurchase}
             onNotify={onNotify}
             onClose={() => setPurchaseFormOpen(false)}
@@ -126,6 +134,8 @@ export function PurchasesView({
             onCreate={onCreateSupplier}
             onCreated={(id) => {
               setLastSupplierId(id);
+              // A supplier added while typing a purchase is chosen for it.
+              if (purchaseFormOpen) setPurchaseSupplierId(id);
               setSupplierFormOpen(false);
             }}
             onClose={() => setSupplierFormOpen(false)}

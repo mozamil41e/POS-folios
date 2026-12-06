@@ -10,6 +10,8 @@ const ar = {
   title: 'إدارة المشتريات والموردين',
   subtitle: 'تسجيل فواتير المشتريات وتحديث أرصدة وتكاليف المخزون ومتابعة مستحقات الموردين',
   newSupplier: '+ إضافة مورد',
+  // Under the supplier of a purchase invoice, as "+ عميل جديد" under a sale's customer.
+  addSupplierHere: '+ مورد جديد',
   newPurchase: '+ فاتورة شراء جديدة',
   totalPurchases: 'إجمالي المشتريات',
   inputVat: 'ضريبة المدخلات (15%)',
@@ -89,6 +91,7 @@ const en: typeof ar = {
   title: 'Purchases & Suppliers',
   subtitle: 'Record supplier purchase invoices, auto-restock inventory costs, and manage supplier payables',
   newSupplier: '+ Add Supplier',
+  addSupplierHere: '+ New Supplier',
   newPurchase: '+ New Purchase Invoice',
   totalPurchases: 'Total Purchases',
   inputVat: 'Input VAT (15%)',

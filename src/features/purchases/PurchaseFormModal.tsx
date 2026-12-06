@@ -15,8 +15,11 @@ const ADD_QTY = 10;
 interface PurchaseFormModalProps {
   suppliers: Supplier[];
   products: Product[];
-  /** The supplier chosen first (the one just added, if any). */
-  initialSupplierId: number;
+  /** The supplier chosen, kept by the screen so one added meanwhile is chosen. */
+  supplierId: number;
+  onSupplierId: (supplierId: number) => void;
+  /** Opens the new supplier form over this one (owner, 2026-12-06); absent, no link. */
+  onAddSupplier?: () => void;
   onCreate: (payload: PurchasePayload) => Promise<boolean>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
   onClose: () => void;
@@ -26,11 +29,10 @@ interface PurchaseFormModalProps {
  * Records a supplier's invoice; saving adds the stock and updates the costs
  * (server). Costs exclude VAT. Stays open with what was typed when refused.
  */
-export function PurchaseFormModal({ suppliers, products, initialSupplierId, onCreate, onNotify, onClose }: PurchaseFormModalProps) {
+export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierId, onAddSupplier, onCreate, onNotify, onClose }: PurchaseFormModalProps) {
   const t = usePurchasesWords();
   const lang = useLang();
   const isAr = lang === 'ar';
-  const [supplierId, setSupplierId] = useState(initialSupplierId);
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<PurchasePaymentStatus>('paid');
   const [paidUpFront, setPaidUpFront] = useState('0');
@@ -103,17 +105,24 @@ export function PurchaseFormModal({ suppliers, products, initialSupplierId, onCr
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <FormField label={t.supplier}>
-            {(field) => (
-              <select {...field} required value={supplierId} onChange={(e) => setSupplierId(Number(e.target.value))} className={FIELD_CLASS}>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {isAr ? s.name_ar : s.name_en}
-                  </option>
-                ))}
-              </select>
+          <div className="space-y-1.5">
+            <FormField label={t.supplier}>
+              {(field) => (
+                <select {...field} required value={supplierId} onChange={(e) => onSupplierId(Number(e.target.value))} className={FIELD_CLASS}>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {isAr ? s.name_ar : s.name_en}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            {onAddSupplier && (
+              <button type="button" onClick={onAddSupplier} className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline">
+                {t.addSupplierHere}
+              </button>
             )}
-          </FormField>
+          </div>
           <FormField label={t.supplierInvoiceNo}>
             {(field) => (
               <input {...field} type="text" value={supplierInvoiceNo} onChange={(e) => setSupplierInvoiceNo(e.target.value)} placeholder="SUP-2026-001" className={`${FIELD_CLASS} font-mono`} />

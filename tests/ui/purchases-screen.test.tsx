@@ -277,6 +277,47 @@ describe('a new supplier', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
     expect(field('المورد').value).toBe('7');
   });
+
+  // Owner, 2026-12-06: as "+ عميل جديد" in a sale, a supplier can be added
+  // without leaving the purchase invoice being typed.
+  const windows = () => screen.getAllByRole('dialog');
+  const top = () => windows()[windows().length - 1];
+  const invoiceField = (label: string) =>
+    within(windows()[0]).getByText(label, { selector: 'label' }).parentElement!.querySelector('input, select') as HTMLInputElement;
+
+  it('is added from inside a purchase invoice, chosen for it, and what was typed stays', async () => {
+    const { onCreateSupplier, onCreatePurchase } = renderPurchases({ suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
+    fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
+    fireEvent.change(field('رقم فاتورة المورد'), { target: { value: 'B-1' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: /إضافة صنف/ }));
+
+    fireEvent.click(within(dialog()).getByRole('button', { name: '+ مورد جديد' }));
+    expect(windows()).toHaveLength(2);
+    expect(within(top()).getByRole('heading').textContent).toContain('مورد');
+    const name = within(top()).getByText('اسم المورد (عربي)', { selector: 'label' }).parentElement!.querySelector('input')!;
+    fireEvent.change(name, { target: { value: 'مخبز الحي' } });
+    fireEvent.click(within(top()).getByRole('button', { name: 'حفظ المورد' }));
+    await waitFor(() => expect(onCreateSupplier).toHaveBeenCalledWith(expect.objectContaining({ name_ar: 'مخبز الحي' })));
+    await waitFor(() => expect(windows()).toHaveLength(1));
+
+    expect(invoiceField('المورد').value).toBe('7');
+    expect(invoiceField('رقم فاتورة المورد').value).toBe('B-1');
+    expect(within(dialog()).getByText(RICE.name_ar)).toBeTruthy();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }));
+    await waitFor(() => expect(onCreatePurchase).toHaveBeenCalledWith(expect.objectContaining({ supplier_id: 7, supplier_invoice_no: 'B-1' })));
+  });
+
+  it('leaves the purchase invoice as it was when the new supplier window is closed', () => {
+    const { onCreateSupplier } = renderPurchases();
+    fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
+    fireEvent.change(field('المورد'), { target: { value: String(VEG.id) } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: '+ مورد جديد' }));
+    fireEvent.click(within(top()).getByRole('button', { name: 'إلغاء' }));
+
+    expect(windows()).toHaveLength(1);
+    expect(invoiceField('المورد').value).toBe(String(VEG.id));
+    expect(onCreateSupplier).not.toHaveBeenCalled();
+  });
 });
 
 describe('in English', () => {
