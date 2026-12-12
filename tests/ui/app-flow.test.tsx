@@ -209,7 +209,9 @@ describe('the app end to end (R4.1 safety net)', () => {
     fireEvent.change(await screen.findByLabelText('البريد الإلكتروني'), { target: { value: 'admin@test.local' } });
     fireEvent.change(screen.getByLabelText('كلمة المرور'), { target: { value: 'admin-pass-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'نقطة البيع' }));
+    // The first screen first: on a slow machine a click before it opens was undone by it (CI, 2026-12-12).
+    await screen.findByRole('heading', { name: 'الرئيسية', level: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'نقطة البيع' }));
     expect(await screen.findByRole('button', { name: /صنف آخر/ })).toBeTruthy();
   });
 });
