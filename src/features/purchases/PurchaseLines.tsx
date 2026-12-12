@@ -1,4 +1,5 @@
 import { Trash2 } from 'lucide-react';
+import { purchaseLineAmounts } from '../../../shared/money';
 import { useLang, useT } from '../../i18n-context';
 import { usePurchasesWords } from './messages';
 import type { DraftLine } from './types';
@@ -8,12 +9,14 @@ const CELL_INPUT = 'h-10 font-mono px-2 rounded-lg border border-slate-200 dark:
 
 interface PurchaseLinesProps {
   lines: DraftLine[];
+  /** The unit prices include VAT (owner, 2026-12-06); false: before VAT. */
+  pricesIncludeVat: boolean;
   onChange: (productId: number, field: 'qty' | 'unit_cost' | 'tax_rate', value: number) => void;
   onRemove: (productId: number) => void;
 }
 
-/** The received lines: quantity, cost before VAT, VAT rate, and the line's total. */
-export function PurchaseLines({ lines, onChange, onRemove }: PurchaseLinesProps) {
+/** The received lines: quantity, unit price (with or without VAT), VAT rate, and the line's total. */
+export function PurchaseLines({ lines, pricesIncludeVat, onChange, onRemove }: PurchaseLinesProps) {
   const t = usePurchasesWords();
   const common = useT();
   const isAr = useLang() === 'ar';
@@ -25,7 +28,7 @@ export function PurchaseLines({ lines, onChange, onRemove }: PurchaseLinesProps)
           <tr>
             <th className="py-2.5 px-3 text-start">{common.productCol}</th>
             <th className="py-2.5 px-3 text-center">{t.colQty}</th>
-            <th className="py-2.5 px-3 text-end">{t.colUnitCost}</th>
+            <th className="py-2.5 px-3 text-end">{pricesIncludeVat ? t.colUnitPrice : t.colUnitCost}</th>
             <th className="py-2.5 px-3 text-center">{t.colVatRate}</th>
             <th className="py-2.5 px-3 text-end">{t.colLineTotal}</th>
             <th className="py-2.5 px-3" />
@@ -80,7 +83,7 @@ export function PurchaseLines({ lines, onChange, onRemove }: PurchaseLinesProps)
                       <option value={0}>0%</option>
                     </select>
                   </td>
-                  <td className="py-2.5 px-3 text-end font-mono font-bold tabular-nums">{(line.qty * line.unit_cost * (1 + line.tax_rate / 100)).toFixed(2)}</td>
+                  <td className="py-2.5 px-3 text-end font-mono font-bold tabular-nums">{purchaseLineAmounts(line.unit_cost, line.qty, line.tax_rate, pricesIncludeVat).total.toFixed(2)}</td>
                   <td className="py-2.5 px-3 text-end">
                     <button
                       type="button"

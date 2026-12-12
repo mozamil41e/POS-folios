@@ -12,8 +12,18 @@ describe('parsePurchaseHeader', () => {
   it('defaults to a paid purchase and trims the texts', () => {
     expect(parsePurchaseHeader({ supplier_id: '3', supplier_invoice_no: ' S-1 ', notes: null, items: [{}] })).toEqual({
       ok: true,
-      value: { supplier_id: 3, supplier_invoice_no: 'S-1', notes: '', payment_status: 'paid', partial_amount: 0, items: [{}] },
+      value: { supplier_id: 3, supplier_invoice_no: 'S-1', notes: '', payment_status: 'paid', partial_amount: 0, prices_include_vat: false, items: [{}] },
     });
+  });
+
+  // Owner, 2026-12-06 (option 1b).
+  it('reads whether the prices include VAT, and refuses what is neither', () => {
+    const flag = (value: unknown) => {
+      const parsed = parsePurchaseHeader({ supplier_id: 1, items: [{}], prices_include_vat: value });
+      return parsed.ok ? parsed.value.prices_include_vat : parsed.problems.map((p) => `${p.field}:${p.reason}`);
+    };
+    expect([true, 1, '1', 'true', false, 0, '0', 'false', null, undefined].map(flag)).toEqual([true, true, true, true, false, false, false, false, false, false]);
+    expect(flag('yes')).toEqual(['prices_include_vat:INVALID_CHOICE']);
   });
 
   it('reads the amount only for a partial payment', () => {

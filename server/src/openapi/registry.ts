@@ -190,7 +190,7 @@ const movementBody = object(
 );
 
 const purchaseBody = fromZod(headerFields, {
-  pick: ['supplier_id', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'notes', 'items'],
+  pick: ['supplier_id', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'notes', 'prices_include_vat', 'items'],
   required: ['supplier_id', 'items'],
   describe: {
     supplier_id: 'An existing supplier.',
@@ -198,10 +198,13 @@ const purchaseBody = fromZod(headerFields, {
   },
   override: {
     payment_status: enumOf(PAYMENT_STATUSES, 'Default paid.'),
+    prices_include_vat: boolean(
+      'The unit costs as the supplier\'s invoice shows them: true, VAT included (taken out of each line, as in a sale); false or not sent, before VAT (added). The stored cost is always before VAT. Also 1 / 0.'
+    ),
     items: arrayOf(
       fromZod(lineFields, {
         required: ['product_id', 'qty'],
-        describe: { qty: `Whole number above 0; at most ${INPUT_LIMITS.maxQty}.`, unit_cost: 'VAT-exclusive; becomes the product cost price.' },
+        describe: { qty: `Whole number above 0; at most ${INPUT_LIMITS.maxQty}.`, unit_cost: 'Per unit, before VAT or with it (prices_include_vat); its net becomes the product cost price.' },
         override: { tax_rate: enumOf([15, 0], 'Default 15.') },
         extra: { product_id: integer('An active product.') },
       }),

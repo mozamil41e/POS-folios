@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { Product, PurchasePaymentStatus, Supplier } from '../../../shared/types';
-import { roundMoney } from '../../../shared/money';
+import { purchaseLineAmounts, roundMoney, sumMoney } from '../../../shared/money';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
 import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
@@ -28,7 +28,9 @@ interface PurchaseFormModalProps {
 
 /**
  * Records a supplier's invoice; saving adds the stock and updates the costs
- * (server). Costs exclude VAT. Stays open with what was typed when refused.
+ * (server). The prices are typed as the invoice shows them: VAT included by
+ * default, or before VAT (owner, 2026-12-06, option 1b); the stored cost is
+ * always before VAT. Stays open with what was typed when refused.
  */
 export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierId, onAddSupplier, onCreate, onNotify, onClose }: PurchaseFormModalProps) {
   const t = usePurchasesWords();
@@ -39,12 +41,14 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
   const [paidUpFront, setPaidUpFront] = useState('0');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<DraftLine[]>([]);
+  const [pricesIncludeVat, setPricesIncludeVat] = useState(true);
   const [pickedProductId, setPickedProductId] = useState(products[0]?.id ?? 0);
   const [saving, setSaving] = useState(false);
 
-  // The estimate shown while typing; the server computes the stored amounts.
-  const net = lines.reduce((s, l) => s + l.qty * l.unit_cost, 0);
-  const vat = lines.reduce((s, l) => s + l.qty * l.unit_cost * (l.tax_rate / 100), 0);
+  // The estimate shown while typing, with the server's own helper; the server computes the stored amounts.
+  const amounts = lines.map((l) => purchaseLineAmounts(l.unit_cost, l.qty, l.tax_rate, pricesIncludeVat));
+  const net = sumMoney(amounts.map((a) => a.subtotal));
+  const vat = sumMoney(amounts.map((a) => a.vat));
 
   const addLine = () => {
     const product = products.find((p) => p.id === pickedProductId);
@@ -60,7 +64,8 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
               name_ar: product.name_ar,
               name_en: product.name_en,
               qty: ADD_QTY,
-              unit_cost: product.cost_price ?? 0,
+              // The product's cost is before VAT: offered with its VAT when the prices include it.
+              unit_cost: pricesIncludeVat ? roundMoney((product.cost_price ?? 0) * (1 + product.tax_rate / 100)) : (product.cost_price ?? 0),
               tax_rate: product.tax_rate,
             },
           ]
@@ -82,6 +87,7 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
         payment_status: paymentStatus,
         paid_amount: Number(paidUpFront) || 0,
         notes,
+        prices_include_vat: pricesIncludeVat,
         items: lines.map((l) => ({
           product_id: l.product_id,
           qty: Math.max(1, Math.floor(l.qty)),
@@ -156,6 +162,19 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
           </label>
         )}
 
+        <label className="flex items-start gap-3 min-h-11 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={pricesIncludeVat}
+            onChange={(e) => setPricesIncludeVat(e.target.checked)}
+            className="mt-0.5 w-5 h-5 shrink-0 accent-emerald-600"
+          />
+          <span>
+            <span className="block text-sm font-semibold">{t.pricesIncludeVat}</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">{t.pricesIncludeVatHint}</span>
+          </span>
+        </label>
+
         <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
           <select
             aria-label={t.receivedProduct}
@@ -181,6 +200,7 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
 
         <PurchaseLines
           lines={lines}
+          pricesIncludeVat={pricesIncludeVat}
           onChange={(productId, key, value) => setLines((prev) => prev.map((l) => (l.product_id === productId ? { ...l, [key]: value } : l)))}
           onRemove={(productId) => setLines((prev) => prev.filter((l) => l.product_id !== productId))}
         />

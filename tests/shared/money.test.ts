@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DOCUMENT_TYPES, INVOICE_KINDS } from '../../shared/constants.ts';
-import { lineAmounts, roundMoney, saleLineAmounts, splitVatInclusive, sumMoney, vatOf } from '../../shared/money.ts';
+import { lineAmounts, netUnitCost, purchaseLineAmounts, roundMoney, saleLineAmounts, splitVatInclusive, sumMoney, vatOf } from '../../shared/money.ts';
 
 // R2.2: one rounding rule for every amount, shared by the server and the UI.
 describe('roundMoney (R2.2)', () => {
@@ -67,6 +67,23 @@ describe('VAT and line helpers (R2.2)', () => {
     const thirty = splitVatInclusive(30, 15);
     expect(thirty).toEqual({ net: 26.09, vat: 3.91 });
     expect(roundMoney(thirty.net + thirty.vat)).toBe(30);
+  });
+});
+
+// Owner, 2026-12-06 (option 1b): purchase prices with or without VAT.
+describe('purchase lines', () => {
+  it('add the VAT to prices before it, and take it out of prices that include it', () => {
+    expect(purchaseLineAmounts(10, 3, 15, false)).toEqual({ subtotal: 30, vat: 4.5, total: 34.5 });
+    expect(purchaseLineAmounts(11.5, 3, 15, true)).toEqual({ subtotal: 30, vat: 4.5, total: 34.5 });
+    expect(purchaseLineAmounts(10, 3, 15, true)).toEqual({ subtotal: 26.09, vat: 3.91, total: 30 });
+    expect(purchaseLineAmounts(4, 2, 0, true)).toEqual({ subtotal: 8, vat: 0, total: 8 });
+  });
+
+  it('give the unit cost before VAT to 6 decimals', () => {
+    expect(netUnitCost(26.09, 3)).toBe(8.696667);
+    expect(netUnitCost(100, 2)).toBe(50);
+    expect(netUnitCost(0, 1)).toBe(0);
+    expect(() => netUnitCost(10, 0)).toThrow(RangeError);
   });
 });
 

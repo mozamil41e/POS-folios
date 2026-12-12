@@ -162,8 +162,9 @@ describe('a new purchase invoice', () => {
     addItem();
     const inputs = () => within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
     expect(inputs()[0].value).toBe('10');
-    expect(inputs()[1].value).toBe('40');
-    // 10 × 40 × 1.15 = 460.00
+    // The cost 40 before VAT is offered with its VAT, as the prices include VAT by default (owner, 2026-12-06).
+    expect(inputs()[1].value).toBe('46');
+    // 10 × 46 = 460.00
     expect(lineRow(RICE.name_ar).textContent).toContain('460.00');
     addItem();
     expect(inputs()[0].value).toBe('20');
@@ -173,6 +174,8 @@ describe('a new purchase invoice', () => {
   it('sends the supplier, the payment state and every line as typed, then closes', async () => {
     const { onCreatePurchase } = renderPurchases();
     open();
+    // A supplier's tax invoice with its prices before VAT: the switch is turned off.
+    fireEvent.click(within(dialog()).getByRole('checkbox', { name: /الأسعار شاملة الضريبة/ }));
     fireEvent.change(field('المورد'), { target: { value: String(VEG.id) } });
     fireEvent.change(field('رقم فاتورة المورد'), { target: { value: 'VEG-77' } });
     addItem(); // rice
@@ -194,6 +197,7 @@ describe('a new purchase invoice', () => {
         payment_status: 'paid',
         paid_amount: 0,
         notes: 'تسليم صباحي',
+        prices_include_vat: false,
         items: [
           { product_id: RICE.id, qty: 3, unit_cost: 38.5, tax_rate: 15 },
           { product_id: WATER.id, qty: 10, unit_cost: 1.25, tax_rate: 0 },
@@ -201,6 +205,28 @@ describe('a new purchase invoice', () => {
       })
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  // Owner, 2026-12-06 (option 1b): prices as the supplier's invoice shows them, VAT included by default.
+  it('takes the prices with VAT by default and takes the VAT out of them', async () => {
+    const { onCreatePurchase } = renderPurchases();
+    open();
+    expect((within(dialog()).getByRole('checkbox', { name: /الأسعار شاملة الضريبة/ }) as HTMLInputElement).checked).toBe(true);
+    expect(within(dialog()).getByText('سعر الوحدة شامل الضريبة')).toBeTruthy();
+    addItem(); // rice, 15%
+    const rice = within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
+    fireEvent.change(rice[0], { target: { value: '3' } });
+    fireEvent.change(rice[1], { target: { value: '10' } });
+    // 3 × 10.00 = 30.00 with VAT: VAT 30 × 15 / 115 = 3.91, net 26.09 (the server's numbers)
+    expect(lineRow(RICE.name_ar).textContent).toContain('30.00');
+    expect(dialog().textContent).toMatch(/26\.09/);
+    expect(dialog().textContent).toMatch(/3\.91/);
+    save();
+    await waitFor(() =>
+      expect(onCreatePurchase).toHaveBeenCalledWith(
+        expect.objectContaining({ prices_include_vat: true, items: [{ product_id: RICE.id, qty: 3, unit_cost: 10, tax_rate: 15 }] })
+      )
+    );
   });
 
   it('sends the amount paid up front for a partial payment, and stays open when refused', async () => {

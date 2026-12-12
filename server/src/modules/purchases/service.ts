@@ -1,6 +1,6 @@
 import { AUDIT_ACTIONS, holdsStock } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
-import { lineAmounts, roundMoney, sumMoney } from '../../../../shared/money.ts';
+import { netUnitCost, purchaseLineAmounts, roundMoney, sumMoney, type LineAmounts } from '../../../../shared/money.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import type { FieldProblem, Raw } from '../../../../shared/schemas/common.ts';
 import {
@@ -68,7 +68,7 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
     );
 
     // Line by line, as before: the first bad line or unknown product stops it.
-    const lines: Array<PurchaseLineInput & { product: Product; amounts: ReturnType<typeof lineAmounts> }> = [];
+    const lines: Array<PurchaseLineInput & { product: Product; amounts: LineAmounts }> = [];
     for (const [index, entry] of header.items.entries()) {
       const parsed = parsePurchaseLine(entry);
       if (!parsed.ok) throw invalidLine(index + 1, parsed.problems[0]);
@@ -77,9 +77,12 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
       // A dish holds no stock, so it is never bought (owner, 2026-12-01): its ingredients are.
       if (!holdsStock(product)) throw productNotStocked(index + 1);
       const { unit_cost, qty, tax_rate } = parsed.value;
-      const amounts = lineAmounts(unit_cost, qty, tax_rate);
+      const amounts = purchaseLineAmounts(unit_cost, qty, tax_rate, header.prices_include_vat);
       if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line: index + 1, field: 'qty' });
-      lines.push({ ...parsed.value, product, amounts });
+      // The line, the stock and the product keep the cost before VAT (the input VAT is
+      // recovered): a price typed with VAT becomes its net unit cost (owner, 2026-12-06).
+      const cost = header.prices_include_vat ? netUnitCost(amounts.subtotal, qty) : unit_cost;
+      lines.push({ ...parsed.value, unit_cost: cost, product, amounts });
     }
 
     const subtotal = sumMoney(lines.map((l) => l.amounts.subtotal));
@@ -133,6 +136,7 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
           supplier_id: supplier.id,
           supplier_name: supplier.name_ar,
           grand_total: grandTotal,
+          prices_include_vat: header.prices_include_vat,
           payment_status: payment.payment_status,
           paid_amount: payment.paid_amount,
           lines: lines.length,

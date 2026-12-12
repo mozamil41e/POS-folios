@@ -8,7 +8,9 @@ export interface PurchasePayload {
   /** What was paid up front; the server reads it for a partial payment. */
   paid_amount: number;
   notes: string;
-  /** Costs exclude VAT, as suppliers invoice them. */
+  /** The unit costs include VAT (owner, 2026-12-06, option 1b); false: before VAT, as before. */
+  prices_include_vat: boolean;
+  /** Each unit_cost as the supplier's invoice shows it (see prices_include_vat). */
   items: Array<{ product_id: number; qty: number; unit_cost: number; tax_rate: number }>;
 }
 

@@ -69,6 +69,43 @@ describe('recording a purchase', () => {
   });
 });
 
+// Owner, 2026-12-06 (option 1b): the prices as the supplier's invoice shows them.
+describe('prices that include VAT', () => {
+  const cost = async (id: number) => ((await t.one('SELECT cost_price FROM products WHERE id = ?', [id])) as { cost_price: number }).cost_price;
+  type Item = { unit_cost: number; line_subtotal: number; line_vat: number; line_total: number };
+
+  it('takes the VAT out of the price paid, and keeps the cost before VAT', async () => {
+    const res = await buy({ prices_include_vat: true, items: [line(productA, 2, 57.5, 15), line(productB, 4, 5, 0)] });
+    expect(res.status).toBe(201);
+    // 2 × 57.50 = 115.00 with VAT: 100.00 + 15.00; 4 × 5.00 at 0% = 20.00
+    expect(res.body.purchase).toMatchObject({ subtotal: 120, vat_total: 15, grand_total: 135, paid_amount: 135 });
+    expect(res.body.purchase.items.map((i: Item) => [i.unit_cost, i.line_subtotal, i.line_vat, i.line_total])).toEqual([
+      [50, 100, 15, 115],
+      [5, 20, 0, 20],
+    ]);
+    expect(await cost(productA)).toBe(50);
+  });
+
+  it('rounds the VAT once per line, and keeps the unit cost to 6 decimals', async () => {
+    const res = await buy({ prices_include_vat: true, items: [line(productA, 3, 10, 15)] });
+    // 30.00 with VAT: VAT 30 × 15 / 115 = 3.913 → 3.91, net 26.09, one unit 8.696667
+    expect(res.body.purchase).toMatchObject({ subtotal: 26.09, vat_total: 3.91, grand_total: 30 });
+    expect(res.body.purchase.items[0].unit_cost).toBe(8.696667);
+    expect(await cost(productA)).toBe(8.696667);
+  });
+
+  it('reads 1 / 0 and true / false, keeps prices before VAT when not sent, and refuses anything else', async () => {
+    expect((await buy({ prices_include_vat: 1, items: [line(productA, 1, 11.5, 15)] })).body.purchase.grand_total).toBe(11.5);
+    expect((await buy({ prices_include_vat: false, items: [line(productA, 1, 10, 15)] })).body.purchase.grand_total).toBe(11.5);
+    expect((await buy({ items: [line(productA, 1, 10, 15)] })).body.purchase.grand_total).toBe(11.5);
+    const before = await purchaseCount();
+    const res = await buy({ prices_include_vat: 'yes', items: [line(productB, 1)] });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field: 'prices_include_vat', reason: 'INVALID_CHOICE' });
+    expect(await purchaseCount()).toBe(before);
+  });
+});
+
 describe("owner's decision (a): whole quantities only", () => {
   it('refuses 2.7 instead of recording 2, and changes nothing', async () => {
     const before = { stock: await stock(productB), purchases: await purchaseCount() };

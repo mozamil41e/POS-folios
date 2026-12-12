@@ -5239,6 +5239,10 @@
                   "notes": {
                     "type": "string"
                   },
+                  "prices_include_vat": {
+                    "type": "boolean",
+                    "description": "The unit costs as the supplier's invoice shows them: true, VAT included (taken out of each line, as in a sale); false or not sent, before VAT (added). The stored cost is always before VAT. Also 1 / 0."
+                  },
                   "items": {
                     "type": "array",
                     "items": {
@@ -5250,7 +5254,7 @@
                         },
                         "unit_cost": {
                           "type": "number",
-                          "description": "VAT-exclusive; becomes the product cost price."
+                          "description": "Per unit, before VAT or with it (prices_include_vat); its net becomes the product cost price."
                         },
                         "tax_rate": {
                           "enum": [

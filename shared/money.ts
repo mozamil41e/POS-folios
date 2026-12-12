@@ -76,6 +76,26 @@ export function saleLineAmounts(unitPriceInclVat: number, qty: number, ratePerce
   return { subtotal: net, vat, total };
 }
 
+/**
+ * One purchase line as the supplier's invoice shows it (owner, 2026-12-06,
+ * option 1b): prices before VAT (VAT added, lineAmounts, as before) or VAT
+ * included (VAT taken out, as in a sale line).
+ */
+export function purchaseLineAmounts(unitPrice: number, qty: number, ratePercent: number, pricesIncludeVat: boolean): LineAmounts {
+  return pricesIncludeVat ? saleLineAmounts(unitPrice, qty, ratePercent) : lineAmounts(unitPrice, qty, ratePercent);
+}
+
+/**
+ * The cost of one unit before VAT, to 6 decimals (costs are DECIMAL(14,6)),
+ * from a line's net amount: what stock and the product's cost keep when the
+ * price was typed with VAT. Half away from zero, float noise dropped first.
+ */
+export function netUnitCost(lineNet: number, qty: number): number {
+  if (!(qty > 0)) throw new RangeError(`netUnitCost: qty ${qty} must be above 0`);
+  const clean = Number(Math.abs(lineNet / qty).toPrecision(15));
+  return shiftDecimal(Math.round(shiftDecimal(clean, 6)), -6);
+}
+
 export interface SaleTotals {
   /** Net of VAT, after the discount. */
   subtotal: number;
