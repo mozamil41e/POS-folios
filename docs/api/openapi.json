@@ -540,7 +540,13 @@
                       50
                     ],
                     "description": "Rows per page in the tables."
-                  }
+                  },
+                  "print_vat_number": {},
+                  "print_cr_number": {},
+                  "print_address": {},
+                  "print_name_en": {},
+                  "print_cashier": {},
+                  "public_link_enabled": {}
                 }
               },
               "example": {
@@ -5771,7 +5777,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: VALIDATION_FAILED, PURCHASE_NOT_FOUND.",
+            "description": "Error codes: VALIDATION_FAILED, PURCHASE_NOT_FOUND, PURCHASE_VOID.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5799,6 +5805,109 @@
               },
               "example": {
                 "amount": 20
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases/{id}/void": {
+      "post": {
+        "tags": [
+          "Purchases"
+        ],
+        "summary": "Void a whole purchase (owner 2026-12-12): kept with why, who and when; its quantities leave stock; counted in no report; refused when stock is short",
+        "description": "Permission purchases.manage.",
+        "operationId": "postApiV1PurchasesIdVoid",
+        "x-permission": "purchases.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Purchase (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, VOID_REASON_REQUIRED, PURCHASE_NOT_FOUND, PURCHASE_VOID, INSUFFICIENT_STOCK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "3 to 300 characters."
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              },
+              "example": {
+                "reason": "أُدخلت مرتين"
               }
             }
           }

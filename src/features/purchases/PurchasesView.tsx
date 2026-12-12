@@ -24,6 +24,7 @@ export interface PurchasesViewProps {
   pageSize?: number;
   onCreatePurchase: (payload: PurchasePayload) => Promise<boolean>;
   onPayPurchase: (purchaseId: number, amount: number) => Promise<boolean>;
+  onVoidPurchase: (purchaseId: number, reason: string) => Promise<boolean>;
   onCreateSupplier: (payload: SupplierPayload) => Promise<number>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
@@ -44,6 +45,7 @@ export function PurchasesView({
   pageSize = 10,
   onCreatePurchase,
   onPayPurchase,
+  onVoidPurchase,
   onCreateSupplier,
   onNotify,
 }: PurchasesViewProps) {
@@ -64,9 +66,11 @@ export function PurchasesView({
     setPurchaseFormOpen(true);
   };
 
-  const total = purchases.reduce((sum, p) => sum + p.grand_total, 0);
-  const inputVat = purchases.reduce((sum, p) => sum + p.vat_total, 0);
-  const payables = purchases.reduce((sum, p) => sum + Math.max(0, p.grand_total - p.paid_amount), 0);
+  // A void invoice counts in no figure (owner, 2026-12-12), as in the reports.
+  const active = purchases.filter((p) => p.status !== 'void');
+  const total = active.reduce((sum, p) => sum + p.grand_total, 0);
+  const inputVat = active.reduce((sum, p) => sum + p.vat_total, 0);
+  const payables = active.reduce((sum, p) => sum + Math.max(0, p.grand_total - p.paid_amount), 0);
 
   return (
     <LanguageContext.Provider value={lang}>
@@ -110,7 +114,7 @@ export function PurchasesView({
         {section === 'invoices' ? (
           <InvoicesTab purchases={purchases} pageSize={pageSize} onDetails={setDetails} />
         ) : (
-          <SuppliersTab suppliers={suppliers} purchases={purchases} pageSize={pageSize} />
+          <SuppliersTab suppliers={suppliers} purchases={active} pageSize={pageSize} />
         )}
 
         {purchaseFormOpen && (
@@ -127,7 +131,14 @@ export function PurchasesView({
           />
         )}
         {details && (
-          <PurchaseDetailsModal key={details.id} purchase={details} canPay={canManage} onPay={onPayPurchase} onClose={() => setDetails(null)} />
+          <PurchaseDetailsModal
+            key={details.id}
+            purchase={details}
+            canManage={canManage}
+            onPay={onPayPurchase}
+            onVoid={onVoidPurchase}
+            onClose={() => setDetails(null)}
+          />
         )}
         {supplierFormOpen && (
           <SupplierFormModal

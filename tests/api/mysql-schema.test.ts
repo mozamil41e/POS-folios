@@ -168,6 +168,8 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       { name: 'fk_purchase_items_purchase', table: 'purchase_items', references: 'purchases', onDelete: 'RESTRICT' },
       { name: 'fk_purchases_created_by', table: 'purchases', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_purchases_supplier', table: 'purchases', references: 'suppliers', onDelete: 'RESTRICT' },
+      // 009: who voided a purchase can no longer be deleted, as on vouchers.
+      { name: 'fk_purchases_voided_by', table: 'purchases', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_stock_movements_created_by', table: 'stock_movements', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_stock_movements_product', table: 'stock_movements', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_user_sessions_user', table: 'user_sessions', references: 'users', onDelete: 'CASCADE' },
@@ -215,8 +217,9 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     // list; start-up gives the role the new ones (startup.ts).
     const addedSince002 = ['audit.view'];
     expect([...DEFAULT_ROLES[0].permissions, ...addedSince002].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
-    // The logo columns came later (005) and start empty.
-    expect(settings).toEqual([{ ...DEFAULT_SETTINGS, logo: null, logo_type: null, logo_updated_at: null }]);
+    // The logo columns came later (005) and start empty; the receipt's switches (008) start on.
+    const receiptSwitches = { print_vat_number: 1, print_cr_number: 1, print_address: 1, print_name_en: 1, print_cashier: 1, public_link_enabled: 1 };
+    expect(settings).toEqual([{ ...DEFAULT_SETTINGS, logo: null, logo_type: null, logo_updated_at: null, ...receiptSwitches }]);
   });
 
   describe('constraints', () => {

@@ -9,17 +9,19 @@ import {
   parsePaymentAmount,
   parsePurchaseHeader,
   parsePurchaseLine,
+  PURCHASE_VOID_REASON_ERROR,
   type PurchaseLineInput,
 } from '../../../../shared/schemas/purchases.ts';
+import { parseVoidReason } from '../../../../shared/schemas/vouchers.ts';
 import type { Product } from '../../../../shared/types.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
 import { kysely } from '../../db/kysely.ts';
 import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
-import { amountTooLarge, AppError, NotFoundError } from '../../shared/errors.ts';
+import { amountTooLarge, AppError, ConflictError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { recordAudit, type Actor } from '../audit/service.ts';
-import { lockProducts, productNotStocked, receiveStock } from '../inventory/service.ts';
+import { lockProducts, productNotStocked, receiveStock, returnStockToSupplier, type ReturnedLine } from '../inventory/service.ts';
 import { suppliers } from '../suppliers/repository.ts';
 import * as repo from './repository.ts';
 
@@ -42,6 +44,8 @@ const invalidLine = (line: number, problem: FieldProblem) =>
   new AppError(400, 'INVALID_PURCHASE_LINE', 'INVALID_PURCHASE_LINE', { line, field: problem.field, reason: problem.reason });
 
 const purchaseNotFound = () => new NotFoundError('PURCHASE_NOT_FOUND', 'Purchase invoice not found.');
+
+const purchaseIsVoid = () => new ConflictError('PURCHASE_VOID', 'This purchase invoice is void.');
 
 export const lists = {
   purchases: () => repo.purchases.list(kysely),
@@ -154,6 +158,8 @@ export async function payPurchase(id: number, raw: Raw, actor: Actor): Promise<v
     // Locked (R3.3): two payments at the same moment are added up, not lost.
     const purchase = await repo.purchases.findById(trx, id, { forUpdate: true });
     if (!purchase) throw purchaseNotFound();
+    // A void purchase owes nothing: whatever was paid counts as refunded (owner, 2026-12-12).
+    if (purchase.status === 'void') throw purchaseIsVoid();
     const amount = valueOrThrow(parsePaymentAmount(raw));
     const paid = Math.min(purchase.grand_total, roundMoney(purchase.paid_amount + amount));
     // After a positive payment the status is paid or partial, never credit.
@@ -174,6 +180,80 @@ export async function payPurchase(id: number, raw: Raw, actor: Actor): Promise<v
         grand_total: purchase.grand_total,
       },
     });
+  });
+}
+
+/**
+ * Voids a purchase invoice (owner, 2026-12-12, option 2a), as a voucher: kept,
+ * marked void with its reason, who and when, and counted in no report, total or
+ * payable (what was paid counts as refunded by the supplier). Its quantities
+ * leave stock as 'purchase_void' movements; refused when stock no longer holds
+ * them (no negative stock). A product's cost goes back to its latest remaining
+ * active purchase only when this purchase set the cost it has now: this was its
+ * latest active purchase and the cost was not changed since; otherwise the cost
+ * stays (no other purchase: it stays too).
+ * Checked in the voucher's order: id, reason, exists, not already void.
+ */
+export async function voidPurchase(id: number, raw: Raw, actor: Actor): Promise<void> {
+  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'INVALID_ID', 'Invalid purchase ID.');
+  const reason = parseVoidReason(raw);
+  if (!reason.ok) throw new AppError(400, 'VOID_REASON_REQUIRED', PURCHASE_VOID_REASON_ERROR, { field: 'reason' });
+
+  await withTransaction(async (trx) => {
+    // Locked (R3.3): of two voids at the same moment, one wins; a payment waits.
+    const purchase = await repo.purchases.findById(trx, id, { forUpdate: true });
+    if (!purchase) throw purchaseNotFound();
+    if (purchase.status === 'void') throw purchaseIsVoid();
+    const items = await repo.purchases.items(trx, id);
+    // The products locked in id order (R3.3), as a sale or a purchase locks them.
+    const locked = await lockProducts(
+      trx,
+      items.map((item) => item.product_id)
+    );
+
+    const costs: Array<{ product_id: number; from: number; to: number }> = [];
+    const restoreCost = new Map<number, number | null>();
+    for (const productId of new Set(items.map((item) => item.product_id))) {
+      const product = locked.get(productId);
+      const latest = await repo.purchases.latestActiveLine(trx, productId, { forUpdate: true });
+      let restore: number | null = null;
+      if (product && latest?.purchase_id === id && product.cost_price === latest.unit_cost) {
+        const before = await repo.purchases.latestActiveLine(trx, productId, { except: id, forUpdate: true });
+        if (before && before.unit_cost !== product.cost_price) {
+          restore = before.unit_cost;
+          costs.push({ product_id: productId, from: product.cost_price, to: before.unit_cost });
+        }
+      }
+      restoreCost.set(productId, restore);
+    }
+    const lines: ReturnedLine[] = items.map((item) => ({
+      product_id: item.product_id,
+      qty: item.qty,
+      restore_cost: restoreCost.get(item.product_id) ?? null,
+    }));
+
+    const at = new Date().toISOString();
+    // The reason stays on the purchase and in the audit log (a movement's notes hold 300 characters).
+    await returnStockToSupplier(trx, lines, purchase.purchase_number, `إلغاء فاتورة مشتريات من ${purchase.supplier_name}`, at, actor.user.id);
+    await repo.purchases.void(trx, id, reason.value, at, actor.user.id);
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.PURCHASE_VOID,
+        entityId: id,
+        entityRef: purchase.purchase_number,
+        details: {
+          reason: reason.value,
+          supplier_name: purchase.supplier_name,
+          grand_total: purchase.grand_total,
+          paid_amount: purchase.paid_amount,
+          lines: items.length,
+          ...(costs.length > 0 ? { costs_restored: costs } : {}),
+        },
+      },
+      at
+    );
   });
 }
 

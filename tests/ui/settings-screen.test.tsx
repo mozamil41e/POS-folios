@@ -87,7 +87,7 @@ describe('the settings form', () => {
     fireEvent.click(choice('كبير'));
     expect(document.documentElement.dataset.fontSize).toBe('large'); // seen at once
     fireEvent.click(choice('20'));
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'فتح نافذة الطابعة تلقائياً بعد إتمام الدفع' }));
     fireEvent.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
     await waitFor(() =>
       expect(onUpdateSettings).toHaveBeenCalledWith({
@@ -102,7 +102,31 @@ describe('the settings form', () => {
         auto_print_receipt: 0,
         font_size: 'large',
         table_page_size: 20,
+        print_vat_number: 1,
+        print_cr_number: 1,
+        print_address: 1,
+        print_name_en: 1,
+        print_cashier: 1,
+        public_link_enabled: 1,
       })
+    );
+  });
+
+  // What the receipt shows (owner, 2026-12-12, options 3 and 4a).
+  it('turns receipt lines and the public link off, with the legal note under the VAT number', async () => {
+    const { onUpdateSettings } = renderSettings();
+    expect(screen.getByText('ما يظهر في الإيصال')).toBeTruthy();
+    expect(screen.getByText(/الرقم الضريبي ورمز QR إلزاميان على الفاتورة الضريبية المبسطة/)).toBeTruthy();
+    for (const name of ['إظهار الرقم الضريبي', 'إظهار العنوان', 'تفعيل رابط الفاتورة العام ورمز QR']) {
+      const box = screen.getByRole('checkbox', { name });
+      expect((box as HTMLInputElement).checked).toBe(true);
+      fireEvent.click(box);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() =>
+      expect(onUpdateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ print_vat_number: 0, print_cr_number: 1, print_address: 0, print_name_en: 1, print_cashier: 1, public_link_enabled: 0 })
+      )
     );
   });
 

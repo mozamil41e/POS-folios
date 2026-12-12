@@ -176,6 +176,13 @@ export const SETTINGS: OrganizationSettings = {
   font_size: 'medium',
   table_page_size: 10,
   logo_updated_at: null,
+  // What the receipt shows (owner, 2026-12-12): all on, as before the switches.
+  print_vat_number: 1,
+  print_cr_number: 1,
+  print_address: 1,
+  print_name_en: 1,
+  print_cashier: 1,
+  public_link_enabled: 1,
 };
 
 /** A handler mock that resolves to the given result (true = the server accepted it). */

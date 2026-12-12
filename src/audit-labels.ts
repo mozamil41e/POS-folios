@@ -15,6 +15,7 @@ export const ACTION_LABELS: Record<AuditAction, Text> = {
   'credit_note.create': { ar: 'إشعار دائن (مرتجع)', en: 'Credit note' },
   'purchase.create': { ar: 'فاتورة مشتريات', en: 'Purchase' },
   'purchase.pay': { ar: 'سداد للمورد', en: 'Supplier payment' },
+  'purchase.void': { ar: 'إلغاء فاتورة مشتريات', en: 'Purchase voided' },
   'voucher.create': { ar: 'سند جديد', en: 'Voucher' },
   'voucher.void': { ar: 'إلغاء سند', en: 'Voucher voided' },
   'stock_movement.create': { ar: 'حركة مخزون يدوية', en: 'Stock movement' },
@@ -85,6 +86,17 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
     value: (v, lang) => (v === null ? (lang === 'ar' ? 'عميل نقدي' : 'cash customer') : `#${String(v)}`),
   },
   lines: { label: { ar: 'عدد البنود', en: 'Lines' } },
+  // A purchase void that put a product's cost back (owner, 2026-12-12).
+  costs_restored: {
+    label: { ar: 'تكلفة أُعيدت', en: 'Cost put back' },
+    value: (v) =>
+      Array.isArray(v)
+        ? v
+            .map((c: unknown) => (c && typeof c === 'object' && 'product_id' in c && 'from' in c && 'to' in c ? `#${String(c.product_id)}: ${String(c.from)} → ${String(c.to)}` : ''))
+            .filter(Boolean)
+            .join(' · ')
+        : undefined,
+  },
   related_invoice_number: { label: { ar: 'الفاتورة الأصلية', en: 'Original invoice' } },
   // Purchases
   supplier_id: { label: { ar: 'رقم المورد', en: 'Supplier no.' } },
@@ -118,6 +130,7 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
       purchase: { ar: 'إضافة', en: 'stock in' },
       adjustment: { ar: 'تسوية', en: 'adjustment' },
       return: { ar: 'مرتجع', en: 'return' },
+      purchase_void: { ar: 'إلغاء مشتريات', en: 'purchase voided' },
     }),
   },
   qty_delta: { label: { ar: 'الكمية', en: 'Quantity' } },
@@ -173,6 +186,13 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
     value: choices({ small: { ar: 'صغير', en: 'small' }, medium: { ar: 'متوسط', en: 'medium' }, large: { ar: 'كبير', en: 'large' } }),
   },
   table_page_size: { label: { ar: 'صفوف الجدول', en: 'Rows per page' } },
+  // What the receipt shows (owner, 2026-12-12)
+  print_vat_number: { label: { ar: 'الرقم الضريبي في الإيصال', en: 'VAT number on receipt' }, value: yesNo },
+  print_cr_number: { label: { ar: 'السجل التجاري في الإيصال', en: 'CR number on receipt' }, value: yesNo },
+  print_address: { label: { ar: 'العنوان في الإيصال', en: 'Address on receipt' }, value: yesNo },
+  print_name_en: { label: { ar: 'الاسم الإنجليزي في الإيصال', en: 'English name on receipt' }, value: yesNo },
+  print_cashier: { label: { ar: 'الكاشير في الإيصال', en: 'Cashier on receipt' }, value: yesNo },
+  public_link_enabled: { label: { ar: 'رابط الفاتورة العام', en: 'Public invoice link' }, value: yesNo },
   logo: {
     label: { ar: 'الشعار', en: 'Logo' },
     value: choices({ updated: { ar: 'تغيّر', en: 'changed' }, removed: { ar: 'حُذف', en: 'removed' } }),

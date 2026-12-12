@@ -92,6 +92,13 @@ describe('saving settings', () => {
         'logo_updated_at',
         'thermal_width_mm',
         'vat_number',
+        // What the receipt shows (owner, 2026-12-12).
+        'print_vat_number',
+        'print_cr_number',
+        'print_address',
+        'print_name_en',
+        'print_cashier',
+        'public_link_enabled',
       ].sort()
     );
   });
@@ -214,6 +221,45 @@ describe("owner's option (a): values outside the choices are refused", () => {
   ])('refuses %s = %s', async (field, value) => {
     const before = await stored();
     const res = await put({ [field]: value });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field, reason: 'INVALID_CHOICE' });
+    expect(await stored()).toEqual(before);
+  });
+});
+
+describe('what the receipt shows (owner, 2026-12-12)', () => {
+  const SWITCHES = ['print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled'];
+  const allOn = Object.fromEntries(SWITCHES.map((key) => [key, 1]));
+
+  it('starts with every line shown and the public link on', async () => {
+    await put({ print_vat_number: 1, print_cr_number: 1, print_address: 1, print_name_en: 1, print_cashier: 1, public_link_enabled: 1 });
+    expect(await stored()).toMatchObject(allOn);
+  });
+
+  it('turns lines off and on from 0/1, true/false or strings, and logs what changed', async () => {
+    const off = await put({ print_vat_number: 0, print_cr_number: false, print_address: '0', public_link_enabled: 0 });
+    expect(off.status).toBe(200);
+    expect(off.body.settings).toMatchObject({ print_vat_number: 0, public_link_enabled: 0 });
+    expect(await stored()).toMatchObject({ ...allOn, print_vat_number: 0, print_cr_number: 0, print_address: 0, public_link_enabled: 0 });
+    const log = await t.one<{ details: string }>("SELECT details FROM audit_logs WHERE action = 'settings.update' ORDER BY id DESC LIMIT 1");
+    expect((JSON.parse(log?.details ?? '{}') as { changes: unknown }).changes).toEqual({
+      print_vat_number: { from: 1, to: 0 },
+      print_cr_number: { from: 1, to: 0 },
+      print_address: { from: 1, to: 0 },
+      public_link_enabled: { from: 1, to: 0 },
+    });
+
+    // A save that does not send them keeps them.
+    expect((await put({ table_page_size: 10 })).status).toBe(200);
+    expect(await stored()).toMatchObject({ print_vat_number: 0, public_link_enabled: 0 });
+
+    expect((await put({ print_vat_number: true, print_cr_number: 1, print_address: '1', public_link_enabled: 1 })).status).toBe(200);
+    expect(await stored()).toMatchObject(allOn);
+  });
+
+  it.each(SWITCHES)('refuses %s = "yes"', async (field) => {
+    const before = await stored();
+    const res = await put({ [field]: 'yes' });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', field, reason: 'INVALID_CHOICE' });
     expect(await stored()).toEqual(before);

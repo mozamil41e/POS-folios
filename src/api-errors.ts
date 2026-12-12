@@ -12,6 +12,8 @@ export interface ApiErrorBody {
   field?: string;
   reason?: string;
   available?: number;
+  /** The product short of stock, when the server names it (a purchase void, 2026-12-12). */
+  sku?: string;
   /** Products still in a category that cannot be deleted. */
   count?: number;
   /** The 1-based line of a purchase or sale with a problem (R2.4b). */
@@ -201,6 +203,8 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
       return isAr ? 'اكتب سبب الإلغاء (من 3 إلى 300 حرف)' : 'Enter a reason for voiding (3 to 300 characters)';
     case 'ALREADY_VOID':
       return isAr ? 'هذا السند ملغى مسبقاً' : 'This voucher is already void';
+    case 'PURCHASE_VOID':
+      return isAr ? 'فاتورة الشراء هذه ملغاة: لا تُسدَّد ولا تُلغى مرة أخرى' : 'This purchase invoice is void: it takes no payment and cannot be voided again';
     case 'VOUCHER_DELETE_NOT_ALLOWED':
       return isAr ? 'لا تُحذف السندات. ألغِ السند مع ذكر السبب' : 'Vouchers cannot be deleted. Void it with a reason';
     case 'NOT_FOUND':
@@ -276,6 +280,11 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
           : `Cannot delete: ${body.count} user(s) still have this role. Move them first`
         : null;
     case 'INSUFFICIENT_STOCK':
+      if (typeof body.available === 'number' && body.sku) {
+        return isAr
+          ? `المتوفر في المخزون من ⁨${body.sku}⁩ هو ${body.available} فقط`
+          : `Only ${body.available} of ${body.sku} left in stock`;
+      }
       return typeof body.available === 'number'
         ? isAr
           ? `الكمية أكبر من المتوفر في المخزون (المتاح ${body.available})`

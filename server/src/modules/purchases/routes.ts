@@ -33,6 +33,16 @@ export function createPurchasesRouter(): Router {
     sendScoped(res, { purchases: await service.lists.purchases() });
   });
 
+  // A void changes the purchase, the stock and the movements (owner, 2026-12-12): the screen gets all three back.
+  router.post('/api/purchases/:id/void', ...manage, async (req, res) => {
+    await service.voidPurchase(Number(req.params.id), req.body as Body, actorOf(res));
+    sendScoped(res, {
+      purchases: await service.lists.purchases(),
+      products: await inventoryLists.products(),
+      movements: await inventoryLists.movements(),
+    });
+  });
+
   // ------------------------------------------------ API v1 reads (R2.5b)
   const view = [requireAuth(), requireCanView('purchases')];
 
@@ -57,6 +67,12 @@ export function createPurchasesRouter(): Router {
   router.post('/api/v1/purchases/:id/payments', ...manage, async (req, res) => {
     const id = Number(req.params.id);
     await service.payPurchase(id, req.body as Body, actorOf(res));
+    sendData(res, await service.reads.one(id));
+  });
+
+  router.post('/api/v1/purchases/:id/void', ...manage, async (req, res) => {
+    const id = Number(req.params.id);
+    await service.voidPurchase(id, req.body as Body, actorOf(res));
     sendData(res, await service.reads.one(id));
   });
 

@@ -42,7 +42,8 @@ export function PublicInvoicePage({ uuid }: { uuid: string }) {
   const [lang, setLang] = useState<Language>('ar');
   const [data, setData] = useState<PublicInvoiceResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+  // Why it failed: an unknown invoice, or the link turned off in the settings (owner, 2026-12-12, option 4a).
+  const [failure, setFailure] = useState<'not_found' | 'disabled' | null>(null);
 
   const isAr = lang === 'ar';
 
@@ -57,18 +58,19 @@ export function PublicInvoicePage({ uuid }: { uuid: string }) {
     fetch(`/api/public/invoices/${encodeURIComponent(uuid)}`)
       .then(async (res) => {
         if (!res.ok) {
-          throw new Error('NOT_FOUND');
+          const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+          throw new Error(body?.code === 'PUBLIC_LINK_DISABLED' ? 'disabled' : 'not_found');
         }
         return (await res.json()) as PublicInvoiceResponse;
       })
       .then((payload) => {
         if (active) {
           setData(payload);
-          setNotFound(false);
+          setFailure(null);
         }
       })
-      .catch(() => {
-        if (active) setNotFound(true);
+      .catch((error: unknown) => {
+        if (active) setFailure(error instanceof Error && error.message === 'disabled' ? 'disabled' : 'not_found');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -87,7 +89,24 @@ export function PublicInvoicePage({ uuid }: { uuid: string }) {
     );
   }
 
-  if (notFound || !data) {
+  if (failure === 'disabled') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-center">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md w-full space-y-3">
+          <h1 className="text-lg font-bold text-slate-900">
+            {isAr ? 'رابط الفاتورة العام غير متاح' : 'The public invoice link is not available'}
+          </h1>
+          <p className="text-xs text-slate-500">
+            {isAr
+              ? 'أوقف المطعم عرض الفواتير عبر الرابط. اطلب نسخة من الفاتورة من المطعم مباشرة.'
+              : 'The restaurant has turned off invoices by link. Please ask the restaurant for a copy.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (failure || !data) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-center">
         <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md w-full space-y-3">
@@ -157,10 +176,13 @@ export function PublicInvoicePage({ uuid }: { uuid: string }) {
               <img src={logoUrl(store.logo_updated_at)} alt="" className="mx-auto mb-2 max-h-24 max-w-[60%] object-contain" />
             )}
             <h1 className="text-lg font-bold text-slate-950">{store.name_ar}</h1>
-            <div className="text-xs text-slate-500">{store.name_en}</div>
-            <div className="text-xs text-slate-600">
-              {store.street_ar} · {store.city_ar}
-            </div>
+            {/* A line the settings hide comes back empty (owner, 2026-12-12, option 3). */}
+            {store.name_en && <div className="text-xs text-slate-500">{store.name_en}</div>}
+            {(store.street_ar || store.city_ar) && (
+              <div className="text-xs text-slate-600">
+                {[store.street_ar, store.city_ar].filter(Boolean).join(' · ')}
+              </div>
+            )}
             {store.vat_number && (
               <div className="font-mono text-xs text-slate-600 tabular-nums">
                 {isAr ? 'الرقم الضريبي:' : 'VAT ID:'} {store.vat_number}

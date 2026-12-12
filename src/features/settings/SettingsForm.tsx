@@ -4,6 +4,7 @@ import type { FormatKind } from '../../../shared/validation';
 import { FIELD_CLASS, fieldsOf, formatErrors, FormField, keypadFor, PRIMARY_BUTTON, typedValue } from '../../ui';
 import { LogoSettings } from './LogoSettings';
 import { useSettingsWords } from './messages';
+import { receiptChoicesOf, ReceiptOptions, receiptPayload } from './ReceiptOptions';
 
 /** The owner's input rules for the restaurant's fields (2026-12-06; the server checks them too). */
 const FORMATS: Partial<Record<TextKey, FormatKind>> = { name_ar: 'arabic', name_en: 'english', vat_number: 'vat', cr_number: 'cr' };
@@ -14,7 +15,7 @@ const PAGE_SIZES = [5, 10, 20, 50] as const;
 
 /** Remounts the form (fresh draft) when the saved settings change; replaces the effect that copied them in (R4.6e). */
 export const settingsFormKey = (s: OrganizationSettings) =>
-  [s.name_ar, s.name_en, s.vat_number, s.cr_number, s.street_ar, s.city_ar, s.public_base_url, s.thermal_width_mm, s.auto_print_receipt, s.font_size, s.table_page_size].join('|');
+  [s.name_ar, s.name_en, s.vat_number, s.cr_number, s.street_ar, s.city_ar, s.public_base_url, s.thermal_width_mm, s.auto_print_receipt, s.font_size, s.table_page_size, s.print_vat_number, s.print_cr_number, s.print_address, s.print_name_en, s.print_cashier, s.public_link_enabled].join('|');
 
 interface SettingsFormProps {
   lang: Language;
@@ -48,6 +49,7 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
     font_size: settings.font_size || ('medium' satisfies FontSizeLevel),
     table_page_size: settings.table_page_size || 10,
   }));
+  const [receipt, setReceipt] = useState(() => receiptChoicesOf(settings));
   const [saving, setSaving] = useState(false);
   // Wrong formats show once a save was tried; the stored values are not judged again.
   const [tried, setTried] = useState(false);
@@ -61,7 +63,7 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
     if (!ok) return;
     setSaving(true);
     try {
-      await onSave({ ...form, public_base_url: form.public_base_url.trim().replace(/\/+$/, ''), auto_print_receipt: form.auto_print_receipt ? 1 : 0 });
+      await onSave({ ...form, public_base_url: form.public_base_url.trim().replace(/\/+$/, ''), auto_print_receipt: form.auto_print_receipt ? 1 : 0, ...receiptPayload(receipt) });
     } finally {
       setSaving(false);
     }
@@ -180,6 +182,8 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
           {text('street_ar', t.street)}
           {text('city_ar', t.city)}
         </div>
+
+        <ReceiptOptions choices={receipt} onChange={(key, on) => setReceipt((prev) => ({ ...prev, [key]: on }))} />
 
         <div className="flex justify-end pt-2">
           <button type="submit" disabled={saving} className={PRIMARY_BUTTON}>

@@ -82,6 +82,20 @@ export function InvoiceReceiptModal({
   // (A ZATCA Phase-1 TLV QR may be added later, once the accountant confirms it — D7/D8.)
   const qrValue = publicUrl;
 
+  // What the settings let the receipt show (owner, 2026-12-12): each line on unless
+  // turned off; with the public link off there is no QR and no link anywhere.
+  const show = useMemo(
+    () => ({
+      nameEn: settings.print_name_en !== 0,
+      address: settings.print_address !== 0,
+      vat: settings.print_vat_number !== 0,
+      cr: settings.print_cr_number !== 0,
+      cashier: settings.print_cashier !== 0,
+      link: settings.public_link_enabled !== 0,
+    }),
+    [settings]
+  );
+
   const paymentLabel = useMemo(() => {
     if (!invoice) return '';
     if (invoice.payment_method === 'card') {
@@ -100,12 +114,14 @@ export function InvoiceReceiptModal({
       // The logo as data, so the print frame has it at once (owner, 2026-11-30).
       const logo = await loadLogo(settings.logo_updated_at);
       const logoHtml = logo?.startsWith('data:image/') ? `<img class="logo" src="${logo}" alt="" />` : '';
-      const qrDataUrl = await QRCode.toDataURL(qrValue, {
-        width: 320,
-        margin: 1,
-        errorCorrectionLevel: 'M',
-        color: { dark: '#000000', light: '#ffffff' },
-      });
+      const qrDataUrl = show.link
+        ? await QRCode.toDataURL(qrValue, {
+            width: 320,
+            margin: 1,
+            errorCorrectionLevel: 'M',
+            color: { dark: '#000000', light: '#ffffff' },
+          })
+        : '';
 
       const pageWidth =
         format === 'thermal58' ? '58mm' : format === 'thermal80' ? '80mm' : '210mm';
@@ -168,6 +184,8 @@ export function InvoiceReceiptModal({
       font-family: 'Cairo', Tahoma, Arial, sans-serif;
       font-size: ${baseFontSize};
       line-height: 1.45;
+      /* Thermal paper prints thin or grey text faintly (owner, 2026-12-12): all bold, black. */
+      font-weight: 700;
     }
     .sheet {
       width: ${contentWidth};
@@ -183,7 +201,7 @@ export function InvoiceReceiptModal({
       font-family: 'Courier New', ui-monospace, monospace;
       font-variant-numeric: tabular-nums;
     }
-    .muted { color: #333333; font-size: 0.85em; }
+    .muted { color: #000000; font-size: 0.85em; }
     .divider { border-top: 1px dashed #000000; margin: 6px 0; }
     .header-title { font-size: 1.25em; font-weight: 800; margin-bottom: 2px; }
     .doc-title {
@@ -248,10 +266,10 @@ export function InvoiceReceiptModal({
     <div class="center">
       ${logoHtml}
       <div class="header-title">${escapeHtml(invoice.seller_name_ar)}</div>
-      <div class="muted">${escapeHtml(invoice.seller_name_en)}</div>
-      <div class="muted">${escapeHtml(invoice.seller_street_ar)} - ${escapeHtml(invoice.seller_city_ar)}</div>
-      ${invoice.seller_vat_number ? `<div class="mono muted">${isAr ? 'الرقم الضريبي:' : 'VAT:'} ${escapeHtml(invoice.seller_vat_number)}</div>` : ''}
-      ${invoice.seller_cr_number ? `<div class="mono muted">${isAr ? 'السجل التجاري:' : 'CR:'} ${escapeHtml(invoice.seller_cr_number)}</div>` : ''}
+      ${show.nameEn && invoice.seller_name_en ? `<div class="muted">${escapeHtml(invoice.seller_name_en)}</div>` : ''}
+      ${show.address ? `<div class="muted">${escapeHtml(invoice.seller_street_ar)} - ${escapeHtml(invoice.seller_city_ar)}</div>` : ''}
+      ${show.vat && invoice.seller_vat_number ? `<div class="mono muted">${isAr ? 'الرقم الضريبي:' : 'VAT:'} ${escapeHtml(invoice.seller_vat_number)}</div>` : ''}
+      ${show.cr && invoice.seller_cr_number ? `<div class="mono muted">${isAr ? 'السجل التجاري:' : 'CR:'} ${escapeHtml(invoice.seller_cr_number)}</div>` : ''}
       <div class="doc-title">${escapeHtml(titleText)}</div>
     </div>
 
@@ -260,7 +278,7 @@ export function InvoiceReceiptModal({
     <div class="meta-row"><span>${isAr ? 'التاريخ:' : 'Date:'}</span><span class="mono">${escapeHtml(formatDateTime(invoice.created_at, lang))}</span></div>
     <div class="meta-row"><span>${isAr ? 'الدفع:' : 'Payment:'}</span><span>${escapeHtml(paymentLabel)}</span></div>
     <div class="meta-row"><span>${isAr ? 'العميل:' : 'Customer:'}</span><span>${escapeHtml(invoice.customer_name)}</span></div>
-    ${invoice.cashier_name ? `<div class="meta-row"><span>${isAr ? 'الكاشير:' : 'Cashier:'}</span><span>${escapeHtml(invoice.cashier_name)}</span></div>` : ''}
+    ${show.cashier && invoice.cashier_name ? `<div class="meta-row"><span>${isAr ? 'الكاشير:' : 'Cashier:'}</span><span>${escapeHtml(invoice.cashier_name)}</span></div>` : ''}
     ${invoice.customer_vat ? `<div class="meta-row"><span>${isAr ? 'ضريبي العميل:' : 'Buyer VAT:'}</span><span class="mono">${escapeHtml(invoice.customer_vat)}</span></div>` : ''}
     ${invoice.related_invoice_number ? `<div class="meta-row"><span>${isAr ? 'مرجع الفاتورة:' : 'Ref:'}</span><span class="mono">${escapeHtml(invoice.related_invoice_number)}</span></div>` : ''}
 
@@ -284,11 +302,15 @@ export function InvoiceReceiptModal({
     <div class="meta-row total-grand"><span>${isAr ? 'الإجمالي المستحق' : 'Grand Total'}</span><span class="mono">${escapeHtml(formatMoney(invoice.grand_total, lang))}</span></div>
     ${invoice.payment_method === 'split' ? `<div class="meta-row muted"><span>${isAr ? 'نقدي / شبكة' : 'Cash / Card'}</span><span class="mono">${invoice.cash_amount.toFixed(2)} / ${invoice.card_amount.toFixed(2)}</span></div>` : ''}
 
-    <div class="divider"></div>
+    ${
+      show.link
+        ? `<div class="divider"></div>
     <div class="qr-wrap">
       <img src="${qrDataUrl}" alt="QR Code" />
       <div class="bold">${isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}</div>
-    </div>
+    </div>`
+        : ''
+    }
     <!-- No address or thank-you line under the QR, as on the screen (owner, 2026-11-30). -->
   </div>
 </body>
@@ -338,7 +360,7 @@ export function InvoiceReceiptModal({
     } finally {
       setPrinting(false);
     }
-  }, [invoice, qrValue, format, isAr, lang, settings, paymentLabel]);
+  }, [invoice, qrValue, format, isAr, lang, settings, paymentLabel, show]);
 
   useEffect(() => {
     if (invoice && autoPrint && autoPrintedIdRef.current !== invoice.id) {
@@ -486,39 +508,41 @@ export function InvoiceReceiptModal({
           </div>
         </div>
 
-        {/* Public Invoice URL Bar */}
-        <div className="px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span className="text-slate-500 dark:text-slate-400 shrink-0 font-medium">
-              {isAr ? 'رابط QR العام:' : 'Public QR URL:'}
-            </span>
-            <span
-              dir="ltr"
-              className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded"
-            >
-              {publicUrl}
-            </span>
+        {/* Public Invoice URL Bar (none when the public link is off, owner 2026-12-12) */}
+        {show.link && (
+          <div className="px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span className="text-slate-500 dark:text-slate-400 shrink-0 font-medium">
+                {isAr ? 'رابط QR العام:' : 'Public QR URL:'}
+              </span>
+              <span
+                dir="ltr"
+                className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded"
+              >
+                {publicUrl}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyPublicUrl}
+                className="inline-flex items-center gap-1.5 min-h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors"
+              >
+                {copiedUrl ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                {copiedUrl ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ الرابط' : 'Copy Link'}
+              </button>
+              <a
+                href={`/i/${encodeURIComponent(invoice.uuid)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 min-h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 active:bg-emerald-100 dark:active:bg-emerald-950/60 transition-colors"
+              >
+                <ExternalLink className="w-4 h-4" />
+                {isAr ? 'معاينة الرابط' : 'Open Link'}
+              </a>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyPublicUrl}
-              className="inline-flex items-center gap-1.5 min-h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors"
-            >
-              {copiedUrl ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-              {copiedUrl ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ الرابط' : 'Copy Link'}
-            </button>
-            <a
-              href={`/i/${encodeURIComponent(invoice.uuid)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 min-h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 active:bg-emerald-100 dark:active:bg-emerald-950/60 transition-colors"
-            >
-              <ExternalLink className="w-4 h-4" />
-              {isAr ? 'معاينة الرابط' : 'Open Link'}
-            </a>
-          </div>
-        </div>
+        )}
 
         {/* Printable Invoice Preview Area */}
         <div className="p-6 overflow-y-auto overscroll-contain bg-slate-100 dark:bg-slate-950 flex justify-center">
@@ -538,16 +562,18 @@ export function InvoiceReceiptModal({
                 <img src={logoUrl(settings.logo_updated_at)} alt="" className="mx-auto mb-1 max-h-20 max-w-[70%] object-contain" />
               )}
               <div className="text-base font-bold text-slate-950">{invoice.seller_name_ar}</div>
-              <div className="text-xs text-slate-600">{invoice.seller_name_en}</div>
-              <div className="text-xs text-slate-600">
-                {invoice.seller_street_ar} · {invoice.seller_city_ar}
-              </div>
-              {invoice.seller_vat_number && (
+              {show.nameEn && invoice.seller_name_en && <div className="text-xs text-slate-600">{invoice.seller_name_en}</div>}
+              {show.address && (
+                <div className="text-xs text-slate-600">
+                  {invoice.seller_street_ar} · {invoice.seller_city_ar}
+                </div>
+              )}
+              {show.vat && invoice.seller_vat_number && (
                 <div className="font-mono text-xs text-slate-700 tabular-nums">
                   {isAr ? 'الرقم الضريبي:' : 'VAT ID:'} {invoice.seller_vat_number}
                 </div>
               )}
-              {invoice.seller_cr_number && (
+              {show.cr && invoice.seller_cr_number && (
                 <div className="font-mono text-xs text-slate-500 tabular-nums">
                   {isAr ? 'السجل التجاري:' : 'CR:'} {invoice.seller_cr_number}
                 </div>
@@ -575,7 +601,7 @@ export function InvoiceReceiptModal({
                 <span className="text-slate-500">{isAr ? 'العميل:' : 'Customer:'}</span>
                 <span className="font-medium truncate">{invoice.customer_name}</span>
               </div>
-              {invoice.cashier_name && (
+              {show.cashier && invoice.cashier_name && (
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">{isAr ? 'الكاشير:' : 'Cashier:'}</span>
                   <span className="font-medium truncate">{invoice.cashier_name}</span>
@@ -650,18 +676,20 @@ export function InvoiceReceiptModal({
               </div>
             </div>
 
-            {/* QR & Footer */}
-            <div className="pt-4 flex flex-col items-center text-center space-y-1.5">
-              <QrCodeCanvas
-                value={qrValue}
-                size={format === 'thermal58' ? 116 : format === 'thermal80' ? 136 : 156}
-                alt="Public Invoice URL QR Code"
-              />
-              <div className="text-[11px] text-slate-800 font-semibold pt-1">
-                {isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}
+            {/* QR & Footer (none when the public link is off) */}
+            {show.link && (
+              <div className="pt-4 flex flex-col items-center text-center space-y-1.5">
+                <QrCodeCanvas
+                  value={qrValue}
+                  size={format === 'thermal58' ? 116 : format === 'thermal80' ? 136 : 156}
+                  alt="Public Invoice URL QR Code"
+                />
+                <div className="text-[11px] text-slate-800 font-semibold pt-1">
+                  {isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}
+                </div>
+                {/* No address or thank-you line under the QR (owner, 2026-11-30). */}
               </div>
-              {/* No address or thank-you line under the QR (owner, 2026-11-30). */}
-            </div>
+            )}
           </div>
         </div>
       </div>

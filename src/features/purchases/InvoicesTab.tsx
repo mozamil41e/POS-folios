@@ -8,7 +8,7 @@ import { DataTable, ICON_BUTTON, SearchInput, type Column } from '../../ui';
 import { usePurchasesWords } from './messages';
 import { PAYMENT_STATUSES } from './types';
 
-type StatusFilter = 'all' | PurchasePaymentStatus;
+type StatusFilter = 'all' | PurchasePaymentStatus | 'void';
 
 const STATUS_TONE: Record<PurchasePaymentStatus, string> = {
   paid: 'text-emerald-700 dark:text-emerald-400',
@@ -16,8 +16,8 @@ const STATUS_TONE: Record<PurchasePaymentStatus, string> = {
   partial: 'text-amber-600 dark:text-amber-400',
 };
 
-/** What is still owed on an invoice. */
-export const dueOf = (p: Purchase) => Math.max(0, roundMoney(p.grand_total - p.paid_amount));
+/** What is still owed on an invoice: nothing on a void one (owner, 2026-12-12). */
+export const dueOf = (p: Purchase) => (p.status === 'void' ? 0 : Math.max(0, roundMoney(p.grand_total - p.paid_amount)));
 
 /** The purchase invoices: search, the payment filter, and one row per invoice. */
 export function InvoicesTab({ purchases, pageSize, onDetails }: { purchases: Purchase[]; pageSize: number; onDetails: (purchase: Purchase) => void }) {
@@ -31,7 +31,8 @@ export function InvoicesTab({ purchases, pageSize, onDetails }: { purchases: Pur
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return purchases.filter((p) => {
-      if (statusFilter !== 'all' && p.payment_status !== statusFilter) return false;
+      // A void invoice shows under "all" and "void" only, never as paid or owed.
+      if (statusFilter === 'void' ? p.status !== 'void' : statusFilter !== 'all' && (p.status === 'void' || p.payment_status !== statusFilter)) return false;
       if (!q) return true;
       return [p.purchase_number, p.supplier_name, p.supplier_invoice_no].some((text) => text.toLowerCase().includes(q));
     });
@@ -68,7 +69,18 @@ export function InvoicesTab({ purchases, pageSize, onDetails }: { purchases: Pur
       className: 'font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400',
       cell: (p) => formatMoney(dueOf(p), lang),
     },
-    { key: 'status', header: t.colStatus, cell: (p) => <span className={`font-semibold ${STATUS_TONE[p.payment_status]}`}>{statusLabel[p.payment_status]}</span> },
+    {
+      key: 'status',
+      header: t.colStatus,
+      cell: (p) =>
+        p.status === 'void' ? (
+          <span title={p.void_reason} className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/60">
+            {t.voided}
+          </span>
+        ) : (
+          <span className={`font-semibold ${STATUS_TONE[p.payment_status]}`}>{statusLabel[p.payment_status]}</span>
+        ),
+    },
     {
       key: 'actions',
       header: common.actionsCol,
@@ -89,6 +101,7 @@ export function InvoicesTab({ purchases, pageSize, onDetails }: { purchases: Pur
   const filters: Array<{ key: StatusFilter; label: string }> = [
     { key: 'all', label: common.filterAll },
     ...PAYMENT_STATUSES.map((key) => ({ key, label: statusLabel[key] })),
+    { key: 'void', label: t.voided },
   ];
   const toolbar = (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">

@@ -10,13 +10,15 @@ interface InvoiceDetailsModalProps {
   /** sales.return, on a sale not yet returned. */
   canReturn: boolean;
   busyReturning: boolean;
+  /** The settings' public link switch (owner, 2026-12-12, option 4a): off, no link to open. */
+  publicLinkEnabled?: boolean;
   onReturn: (invoice: Invoice) => void;
   onPrint: (invoice: Invoice) => void;
   onClose: () => void;
 }
 
 /** A document's lines and payments, its public link, the credit note and the receipt. */
-export function InvoiceDetailsModal({ invoice, canReturn, busyReturning, onReturn, onPrint, onClose }: InvoiceDetailsModalProps) {
+export function InvoiceDetailsModal({ invoice, canReturn, busyReturning, publicLinkEnabled = true, onReturn, onPrint, onClose }: InvoiceDetailsModalProps) {
   const t = useSalesWords();
   const common = useT();
   const lang = useLang();
@@ -79,15 +81,17 @@ export function InvoiceDetailsModal({ invoice, canReturn, busyReturning, onRetur
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <a
-              href={`/i/${encodeURIComponent(invoice.uuid)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 min-h-10 px-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-            >
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              {t.publicLink}
-            </a>
+            {publicLinkEnabled && (
+              <a
+                href={`/i/${encodeURIComponent(invoice.uuid)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 min-h-10 px-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                {t.publicLink}
+              </a>
+            )}
             {canReturn && (
               <button
                 type="button"

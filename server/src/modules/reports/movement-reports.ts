@@ -20,7 +20,7 @@ const window = (query: ReportQuery) => ({
 
 const roundQty = (value: number) => Math.round(value * 1000) / 1000;
 
-const MOVEMENT_TYPES: ReadonlyArray<StockMovement['type']> = ['sale', 'purchase', 'return', 'adjustment'];
+const MOVEMENT_TYPES: ReadonlyArray<StockMovement['type']> = ['sale', 'purchase', 'return', 'adjustment', 'purchase_void'];
 /** Stored types are always valid (CHECK constraint); the fallback only satisfies the types. */
 const movementType = (value: string): StockMovement['type'] => MOVEMENT_TYPES.find((t) => t === value) ?? 'adjustment';
 

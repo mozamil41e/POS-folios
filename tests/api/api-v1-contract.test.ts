@@ -98,6 +98,7 @@ describe('the v1 write contract', () => {
       items: [{ product_id: productId, qty: 2, unit_cost: 5, tax_rate: 15 }],
     });
     await write('post', '/api/v1/purchases/:id/payments', `/api/v1/purchases/${purchase.body.data.id}/payments`, { amount: 5 });
+    await write('post', '/api/v1/purchases/:id/void', `/api/v1/purchases/${purchase.body.data.id}/void`, { reason: 'مكررة' });
 
     const voucher = await write('post', '/api/v1/vouchers', '/api/v1/vouchers', { party_name: 'كهرباء', amount: 50, voucher_type: 'payment' });
     await write('post', '/api/v1/vouchers/:id/void', `/api/v1/vouchers/${voucher.body.data.id}/void`, { reason: 'مكرر' });

@@ -29,6 +29,8 @@ export const PURCHASE_VAT_RATES = [15, 0] as const;
 
 export const PURCHASE_REQUIRED_ERROR = 'Supplier and at least one line item are required.';
 export const PAYMENT_AMOUNT_ERROR = 'Positive payment amount is required.';
+/** A void's reason follows the voucher rule (3 to 300 characters, parseVoidReason). */
+export const PURCHASE_VOID_REASON_ERROR = 'A reason of 3 to 300 characters is required to void a purchase.';
 
 /** Amounts within one halala of the total count as fully paid (as before). */
 const PAID_TOLERANCE = 0.01;

@@ -32,6 +32,17 @@ export interface OrganizationSettings {
   table_page_size: number;
   /** When the logo last changed (null: no logo). The image is at /api/public/logo?v=<this>. */
   logo_updated_at: string | null;
+  /**
+   * What the receipt, the A4 invoice and the public page show (owner,
+   * 2026-12-12): 1 shown, 0 hidden. The cashier is never on the public page.
+   */
+  print_vat_number: number;
+  print_cr_number: number;
+  print_address: number;
+  print_name_en: number;
+  print_cashier: number;
+  /** 0: no QR or link anywhere, and the public invoice page is not available (owner, 2026-12-12, option 4a). */
+  public_link_enabled: number;
 }
 
 /** A product category (R1.11c). Products keep a copy of its names for display. */
@@ -81,7 +92,8 @@ export interface StockMovement {
   product_name_ar?: string;
   product_name_en?: string;
   sku?: string;
-  type: 'sale' | 'purchase' | 'return' | 'adjustment';
+  /** purchase_void: stock a voided purchase took back out (owner, 2026-12-12); not a write-off. */
+  type: 'sale' | 'purchase' | 'return' | 'adjustment' | 'purchase_void';
   qty_delta: number;
   balance_after: number;
   reference_no: string;
@@ -291,6 +303,16 @@ export interface Purchase {
   notes: string;
   received_at: string;
   created_at: string;
+  /**
+   * Voided, never deleted (owner, 2026-12-12, option 2a): a void purchase took its
+   * quantities back out of stock, is in no total or report, and takes no payment.
+   */
+  status: 'active' | 'void';
+  void_reason: string;
+  voided_at: string | null;
+  voided_by: number | null;
+  /** The name of who voided it (their current name). */
+  voided_by_name: string | null;
   items?: PurchaseItem[];
 }
 

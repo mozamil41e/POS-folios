@@ -43,7 +43,7 @@ const SALE_SPLIT: Invoice = {
 const INVOICES = [SALE_TODAY, SALE_OLD, CREDIT, SALE_SPLIT];
 
 function renderSales(
-  options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean; server?: Invoice[]; ledgerFails?: boolean; exportLimit?: number } = {}
+  options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean; server?: Invoice[]; ledgerFails?: boolean; exportLimit?: number; linkOff?: boolean } = {}
 ) {
   const ok = options.ok ?? true;
   let customers = CUSTOMERS;
@@ -74,7 +74,7 @@ function renderSales(
       <SalesView
         lang={options.lang ?? 'ar'}
         currentUser={options.user ?? admin()}
-        settings={SETTINGS}
+        settings={options.linkOff ? { ...SETTINGS, public_link_enabled: 0 } : SETTINGS}
         products={PRODUCTS}
         customers={customers}
         invoices={invoices}
@@ -254,6 +254,16 @@ describe('the ledger', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /طباعة حرارية/ }));
     expect(onOpenReceipt).toHaveBeenCalledWith({ ...SALE_SPLIT, returned_by: null });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('offers no public link to copy or open once the settings turn it off (owner, 2026-12-12)', async () => {
+    renderSales({ linkOff: true });
+    await ledgerShown();
+    expect(within(row(SALE_TODAY.invoice_number)).queryByTitle('نسخ رابط الفاتورة العام')).toBeNull();
+    fireEvent.click(within(row(SALE_SPLIT.invoice_number)).getByRole('button', { name: /التفاصيل/ }));
+    const dialog = screen.getByRole('dialog', { name: SALE_SPLIT.invoice_number });
+    expect(within(dialog).queryByRole('link', { name: /الرابط العام/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: /طباعة حرارية/ })).toBeTruthy();
   });
 });
 

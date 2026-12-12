@@ -8,7 +8,8 @@ import type { Executor } from '../../db/kysely.ts';
  * computed by the database over every document of a period, never over the
  * lists the screens load. Read only.
  * Dates are business days (Riyadh): invoices and purchases by business_date,
- * vouchers by voucher_date.
+ * vouchers by voucher_date. A void purchase (owner, 2026-12-12) counts nowhere,
+ * as a void voucher: whatever was paid on it counts as refunded.
  */
 const num = (value: unknown): number => Number(value ?? 0);
 
@@ -149,6 +150,7 @@ export const reports = {
         eb.fn.sum<number>('grand_total').as('total'),
         sql<number>`SUM(grand_total - paid_amount)`.as('unpaid'),
       ])
+      .where('status', '=', 'active')
       .where('business_date', '>=', from)
       .where('business_date', '<=', to)
       .executeTakeFirst();
@@ -357,6 +359,7 @@ export const reports = {
     const rows = await q
       .selectFrom('purchases')
       .select(['id', 'purchase_number', 'business_date', 'supplier_name', 'supplier_invoice_no', 'subtotal', 'vat_total', 'grand_total', 'paid_amount'])
+      .where('status', '=', 'active')
       .where('business_date', '>=', from)
       .where('business_date', '<=', to)
       .orderBy('business_date', 'desc')
@@ -387,6 +390,7 @@ export const reports = {
         eb.fn.sum<number>('grand_total').as('total'),
         eb.fn.sum<number>('paid_amount').as('paid'),
       ])
+      .where('status', '=', 'active')
       .where('business_date', '>=', from)
       .where('business_date', '<=', to)
       .groupBy('supplier_id')

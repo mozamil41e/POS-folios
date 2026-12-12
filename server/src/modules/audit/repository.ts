@@ -72,7 +72,7 @@ export async function userHasRecords(q: Executor, userId: number): Promise<boole
   const checks = [
     q.selectFrom('audit_logs').select('id').where('user_id', '=', userId).limit(1),
     q.selectFrom('invoices').select('id').where('created_by', '=', userId).limit(1),
-    q.selectFrom('purchases').select('id').where('created_by', '=', userId).limit(1),
+    q.selectFrom('purchases').select('id').where((eb) => eb.or([eb('created_by', '=', userId), eb('voided_by', '=', userId)])).limit(1),
     q.selectFrom('vouchers').select('id').where((eb) => eb.or([eb('created_by', '=', userId), eb('voided_by', '=', userId)])).limit(1),
     q.selectFrom('stock_movements').select('id').where('created_by', '=', userId).limit(1),
   ];

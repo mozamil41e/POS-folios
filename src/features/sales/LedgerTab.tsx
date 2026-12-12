@@ -23,6 +23,8 @@ interface LedgerTabProps {
   onFilters: (filters: LedgerFilters) => void;
   pageSize: number;
   publicBaseUrl: string | undefined;
+  /** The settings' public link switch (owner, 2026-12-12, option 4a): off, no copy-link button. */
+  publicLinkEnabled?: boolean;
   canReturn: boolean;
   /** A credit note is being issued: the return buttons wait. */
   busyReturning: boolean;
@@ -36,7 +38,7 @@ const ROW_BUTTON = `${ICON_BUTTON} border-slate-200 dark:border-slate-700 text-s
 
 /** Every sale and credit note, searched by the server: search, period, kind and payment filters, pages, and the row actions. */
 export function LedgerTab(props: LedgerTabProps) {
-  const { rows, page, total, onPage, loading, failed, filters, onFilters, pageSize, publicBaseUrl, canReturn, busyReturning, onDetails, onPrint, onReturn, onNotify } = props;
+  const { rows, page, total, onPage, loading, failed, filters, onFilters, pageSize, publicBaseUrl, publicLinkEnabled = true, canReturn, busyReturning, onDetails, onPrint, onReturn, onNotify } = props;
   const t = useSalesWords();
   const common = useT();
   const lang = useLang();
@@ -141,9 +143,11 @@ export function LedgerTab(props: LedgerTabProps) {
             <Printer className="w-3.5 h-3.5" aria-hidden="true" />
             {t.print}
           </button>
-          <button type="button" onClick={() => void copyLink(inv)} title={t.copyLink} aria-label={t.copyLink} className={ROW_BUTTON}>
-            {copiedId === inv.id ? <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
-          </button>
+          {publicLinkEnabled && (
+            <button type="button" onClick={() => void copyLink(inv)} title={t.copyLink} aria-label={t.copyLink} className={ROW_BUTTON}>
+              {copiedId === inv.id ? <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
+            </button>
+          )}
           {canReturn && inv.invoice_type_code === '388' && !inv.returned_by && (
             <button
               type="button"

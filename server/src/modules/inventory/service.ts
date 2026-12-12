@@ -400,6 +400,62 @@ export async function receiveStock(
   }
 }
 
+export interface ReturnedLine {
+  product_id: number;
+  qty: number;
+  /** The cost price to put back, or null to keep the product's cost as it is. */
+  restore_cost: number | null;
+}
+
+/**
+ * Stock a voided purchase takes back out (owner, 2026-12-12, option 2a): each
+ * line comes off the balance with one 'purchase_void' movement (not a
+ * write-off), and the product's cost goes back when the purchases module says
+ * so. Stock never goes below zero: what was already sold or used cannot be
+ * taken back, so the void is refused (INSUFFICIENT_STOCK, naming the product).
+ * The balance is read again for every line, so a product listed twice adds
+ * up. Pass the void's transaction, with the products already locked in id order.
+ */
+export async function returnStockToSupplier(
+  trx: repo.Executor,
+  lines: readonly ReturnedLine[],
+  referenceNo: string,
+  notes: string,
+  at: string,
+  createdBy: number
+): Promise<void> {
+  for (const line of lines) {
+    const product = await repo.products.findById(trx, line.product_id, { forUpdate: true });
+    if (!product) throw productNotFound();
+    if (!holdsStock(product)) throw productNotStocked();
+    const balance = product.stock_qty - line.qty;
+    if (balance < 0) {
+      throw new AppError(400, 'INSUFFICIENT_STOCK', `Not enough stock: only ${product.stock_qty} available.`, {
+        field: 'qty',
+        product_id: product.id,
+        sku: product.sku,
+        available: product.stock_qty,
+        needed: line.qty,
+      });
+    }
+    await repo.products.update(trx, product.id, {
+      stock_qty: balance,
+      ...(line.restore_cost === null ? {} : { cost_price: line.restore_cost }),
+      updated_at: at,
+    });
+    await repo.movements.insert(trx, {
+      product_id: product.id,
+      type: MOVEMENT_TYPES.PURCHASE_VOID,
+      qty_delta: -line.qty,
+      balance_after: balance,
+      reference_no: referenceNo,
+      notes,
+      created_at: at,
+      created_by: createdBy,
+    });
+  }
+}
+
 /**
  * Stock sold (R2.4b, sales): takes `qty` off the current balance and writes
  * one 'sale' movement. Stock never goes below zero (DB-11); the sales module

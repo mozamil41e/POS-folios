@@ -40,6 +40,20 @@ const ar = {
   qrTitle: 'رمز QR في الإيصال',
   qrBody: 'يحتوي رمز QR المطبوع على الإيصال رابط صفحة الفاتورة العامة. عند مسحه بكاميرا هاتف العميل تُفتح الفاتورة بتفاصيلها ويمكن طباعتها من الهاتف.',
   qrLink: 'يُبنى الرابط من حقل «الرابط الأساسي العام (Base URL)» أعلاه، أو من نطاق الموقع إذا تُرك فارغاً.',
+  // What the receipt shows (owner, 2026-12-12)
+  receiptTitle: 'ما يظهر في الإيصال',
+  receiptHint:
+    'أوقف ما لا تريد طباعته. يسري على الإيصال الحراري وفاتورة A4 والمعاينة وإعادة طباعة الفواتير القديمة، وعلى صفحة الفاتورة العامة. الشعار يظهر ما دام مرفوعاً، واحذفه لإخفائه.',
+  showVat: 'إظهار الرقم الضريبي',
+  vatWarning:
+    'تنبيه: إذا كان المطعم مسجلاً في ضريبة القيمة المضافة فالرقم الضريبي ورمز QR إلزاميان على الفاتورة الضريبية المبسطة، حسب علمنا. راجع محاسبك قبل إخفائهما.',
+  showCr: 'إظهار رقم السجل التجاري',
+  showAddress: 'إظهار العنوان',
+  showNameEn: 'إظهار الاسم بالإنجليزية',
+  showCashier: 'إظهار اسم الكاشير (لا يظهر في الصفحة العامة أبداً)',
+  publicLinkOn: 'تفعيل رابط الفاتورة العام ورمز QR',
+  publicLinkHint:
+    'عند إيقافه: لا يُطبع رمز QR، وتختفي أزرار نسخ الرابط وفتحه، وتجيب صفحة الفاتورة العامة بأن الفاتورة غير متاحة، حتى للإيصالات المطبوعة من قبل. تشغيله من جديد يعيد الروابط القديمة للعمل.',
   // Backups (R8.6)
   backupTitle: 'النسخ الاحتياطي',
   backupHint:
@@ -92,6 +106,19 @@ const en: typeof ar = {
   qrTitle: 'Receipt QR code',
   qrBody: "The QR code printed on the receipt holds the link to the public invoice page. Scanning it with the customer's phone camera opens the invoice, which can be printed from the phone.",
   qrLink: 'The link uses the "Public Base URL" field above, or the site domain when it is empty.',
+  receiptTitle: 'What the receipt shows',
+  receiptHint:
+    'Turn off what you do not want printed. It applies to the thermal receipt, the A4 invoice, the preview, reprints of old invoices and the public invoice page. The logo shows while one is uploaded; remove it to hide it.',
+  showVat: 'Show the VAT number',
+  vatWarning:
+    'Note: if the restaurant is VAT-registered, the VAT number and the QR code are required on a simplified tax invoice, as far as we know. Ask your accountant before hiding them.',
+  showCr: 'Show the CR number',
+  showAddress: 'Show the address',
+  showNameEn: 'Show the English name',
+  showCashier: 'Show the cashier name (never on the public page)',
+  publicLinkOn: 'Turn on the public invoice link and QR code',
+  publicLinkHint:
+    'When off: no QR code is printed, the copy and open link buttons disappear, and the public invoice page answers that the invoice is not available, even for receipts printed before. Turning it on again makes the old links work again.',
   backupTitle: 'Backup',
   backupHint:
     "A copy of all the restaurant's data in one file: invoices, products, purchases, vouchers, customers, users and settings. Download it at least once a week and keep it off this device (Google Drive or a USB stick). Hostinger keeps its own copies for the last 7 days only.",

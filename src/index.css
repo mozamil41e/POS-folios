@@ -118,6 +118,18 @@
     border: none !important;
     border-radius: 0 !important;
   }
+  /* Thermal paper prints grey as faint, broken dots (owner, 2026-12-12): every
+     line of the receipt prints black and bold, each at its own size, so the
+     labels, the date, the payment, the cashier, the item table and the taxes
+     read as clearly as the restaurant's name and the total. The screen keeps
+     its look; the public page, printed on a normal sheet, is left as it is.
+     On the till (Android Chrome) this preview is what prints: the hidden
+     print frame falls back to the page. */
+  #printable-invoice:not(.print-full-page),
+  #printable-invoice:not(.print-full-page) * {
+    color: #000000 !important;
+    font-weight: 700 !important;
+  }
   /* Public invoice page (D1): customers print it from their phone on a normal
      page, so it uses the full width instead of the 80mm thermal width. */
   #printable-invoice.print-full-page {

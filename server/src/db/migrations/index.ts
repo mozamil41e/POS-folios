@@ -6,6 +6,8 @@ import * as m004 from './004-seller-snapshot.ts';
 import * as m005 from './005-settings-logo.ts';
 import * as m006 from './006-product-kind.ts';
 import * as m007 from './007-product-images.ts';
+import * as m008 from './008-receipt-options.ts';
+import * as m009 from './009-purchase-void.ts';
 
 /**
  * A migration of this project (R3.5): Kysely's up/down, plus `destructive`
@@ -32,4 +34,6 @@ export const MIGRATIONS: Record<string, MizanMigration> = {
   '005-settings-logo': m005,
   '006-product-kind': m006,
   '007-product-images': m007,
+  '008-receipt-options': m008,
+  '009-purchase-void': m009,
 };

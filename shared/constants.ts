@@ -27,6 +27,8 @@ export const MOVEMENT_TYPES = {
   PURCHASE: 'purchase',
   ADJUSTMENT: 'adjustment',
   RETURN: 'return',
+  // A voided purchase's quantities taken back out (owner, 2026-12-12).
+  PURCHASE_VOID: 'purchase_void',
 } as const satisfies Record<string, StockMovement['type']>;
 
 /** What a product is (owner, 2026-12-01; see ProductKind). */
@@ -74,6 +76,8 @@ export const AUDIT_ACTIONS = {
   CREDIT_NOTE: 'credit_note.create',
   PURCHASE: 'purchase.create',
   PURCHASE_PAYMENT: 'purchase.pay',
+  // Voided with a reason, never deleted (owner, 2026-12-12, option 2a).
+  PURCHASE_VOID: 'purchase.void',
   VOUCHER: 'voucher.create',
   VOUCHER_VOID: 'voucher.void',
   STOCK_MOVEMENT: 'stock_movement.create',

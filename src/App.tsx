@@ -437,6 +437,7 @@ function PosWorkspace({
                 pageSize={data.settings.table_page_size || 10}
                 onCreatePurchase={purchases.createPurchase}
                 onPayPurchase={purchases.payPurchase}
+                onVoidPurchase={purchases.voidPurchase}
                 onCreateSupplier={purchases.createSupplier}
                 onNotify={notify}
               />

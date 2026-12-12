@@ -4,7 +4,7 @@ import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
 import type { PurchasePayload, SupplierPayload } from './types';
 
-/** The purchases screen's saves (R4.6e, moved from App.tsx unchanged): suppliers, purchases, payments. */
+/** The purchases screen's saves (R4.6e, moved from App.tsx unchanged): suppliers, purchases, payments, voids. */
 export function purchasesActions(api: WorkspaceApi) {
   const t = translations[api.lang];
   return {
@@ -35,6 +35,19 @@ export function purchasesActions(api: WorkspaceApi) {
       if (!body) return false;
       api.merge({ purchases: body.purchases });
       api.notify(t.supplierPaymentRecorded);
+      return true;
+    },
+
+    /** Voids a whole invoice with its reason (owner, 2026-12-12): the purchase, the stock and the movements change. */
+    voidPurchase: async (purchaseId: number, reason: string): Promise<boolean> => {
+      const body = await api.call<{
+        purchases?: BootstrapPayload['purchases'];
+        products?: BootstrapPayload['products'];
+        movements?: BootstrapPayload['movements'];
+      }>(`/api/purchases/${purchaseId}/void`, jsonRequest('POST', { reason }), 'Failed to void purchase');
+      if (!body) return false;
+      api.merge({ purchases: body.purchases, products: body.products, movements: body.movements });
+      api.notify(t.purchaseVoided(body.purchases?.find((p) => p.id === purchaseId)?.purchase_number ?? ''));
       return true;
     },
   };

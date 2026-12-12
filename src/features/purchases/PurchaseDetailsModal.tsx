@@ -6,22 +6,25 @@ import { useLang, useT } from '../../i18n-context';
 import { MODAL_PANEL, Modal, PRIMARY_BUTTON } from '../../ui';
 import { dueOf } from './InvoicesTab';
 import { usePurchasesWords } from './messages';
+import { VoidBanner, VoidPurchaseForm } from './PurchaseVoid';
 import { numberKeys } from '../../ui/formats';
 
 interface PurchaseDetailsModalProps {
   purchase: Purchase;
-  /** purchases.manage: may record a payment. */
-  canPay: boolean;
+  /** purchases.manage: may record a payment or void the invoice. */
+  canManage: boolean;
   onPay: (purchaseId: number, amount: number) => Promise<boolean>;
+  onVoid: (purchaseId: number, reason: string) => Promise<boolean>;
   onClose: () => void;
 }
 
-/** An invoice's lines and totals; a payment toward what is still due. */
-export function PurchaseDetailsModal({ purchase, canPay, onPay, onClose }: PurchaseDetailsModalProps) {
+/** An invoice's lines and totals; a payment toward what is still due; the void (owner, 2026-12-12). */
+export function PurchaseDetailsModal({ purchase, canManage, onPay, onVoid, onClose }: PurchaseDetailsModalProps) {
   const t = usePurchasesWords();
   const common = useT();
   const lang = useLang();
   const isAr = lang === 'ar';
+  const isVoid = purchase.status === 'void';
   const due = dueOf(purchase);
   // What is still due is offered; the supplier may be paid less.
   const [amount, setAmount] = useState(due > 0 ? due.toFixed(2) : '');
@@ -51,6 +54,8 @@ export function PurchaseDetailsModal({ purchase, canPay, onPay, onClose }: Purch
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {isVoid && <VoidBanner purchase={purchase} />}
 
         <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
           <table className="w-full text-xs text-start">
@@ -83,11 +88,11 @@ export function PurchaseDetailsModal({ purchase, canPay, onPay, onClose }: Purch
             {t.paidSoFar} <strong className="font-mono text-emerald-700 dark:text-emerald-400">{formatMoney(purchase.paid_amount, lang)}</strong>
           </span>
           <span>
-            {t.due} <strong className="font-mono text-amber-600 dark:text-amber-400">{formatMoney(Math.max(0, purchase.grand_total - purchase.paid_amount), lang)}</strong>
+            {t.due} <strong className="font-mono text-amber-600 dark:text-amber-400">{formatMoney(due, lang)}</strong>
           </span>
         </div>
 
-        {canPay && purchase.payment_status !== 'paid' && (
+        {canManage && !isVoid && purchase.payment_status !== 'paid' && (
           <form onSubmit={handlePay} className="flex items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <WalletCards className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
@@ -112,6 +117,8 @@ export function PurchaseDetailsModal({ purchase, canPay, onPay, onClose }: Purch
             </div>
           </form>
         )}
+
+        {canManage && !isVoid && <VoidPurchaseForm purchase={purchase} onVoid={onVoid} onDone={onClose} />}
       </div>
     </Modal>
   );

@@ -10,7 +10,7 @@ export function MovementsTab({ movements, pageSize }: { movements: StockMovement
   const common = useT();
   const lang = useLang();
   const isAr = lang === 'ar';
-  const kind = { sale: t.moveSale, purchase: t.movePurchase, return: t.moveReturn, adjustment: t.moveAdjustment };
+  const kind = { sale: t.moveSale, purchase: t.movePurchase, return: t.moveReturn, adjustment: t.moveAdjustment, purchase_void: t.movePurchaseVoid };
 
   const columns: Column<StockMovement>[] = [
     { key: 'date', header: t.colDate, className: 'font-mono tabular-nums text-slate-500', cell: (m) => formatDateTime(m.created_at, lang) },

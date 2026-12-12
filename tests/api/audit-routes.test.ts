@@ -48,6 +48,7 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'POST /api/v1/stock-movements': A.STOCK_MOVEMENT,
   'POST /api/v1/purchases': A.PURCHASE,
   'POST /api/v1/purchases/:id/payments': A.PURCHASE_PAYMENT,
+  'POST /api/v1/purchases/:id/void': A.PURCHASE_VOID,
   'POST /api/v1/vouchers': A.VOUCHER,
   'POST /api/v1/vouchers/:id/void': A.VOUCHER_VOID,
   // 405: vouchers are never deleted, only voided.

@@ -43,6 +43,11 @@ const purchase = (id: number, extra: Partial<Purchase>): Purchase => ({
   notes: '',
   received_at: '2026-11-29T08:00:00.000Z',
   created_at: '2026-11-29T08:00:00.000Z',
+  status: 'active',
+  void_reason: '',
+  voided_at: null,
+  voided_by: null,
+  voided_by_name: null,
   items: [{ product_id: RICE.id, sku: RICE.sku, name_ar: RICE.name_ar, name_en: RICE.name_en, qty: 2.5, unit_cost: 40, tax_rate: 15, line_subtotal: 100, line_vat: 15, line_total: 115 }],
   ...extra,
 });
@@ -50,12 +55,26 @@ const PAID = purchase(1, {});
 const CREDIT = purchase(2, { supplier_id: VEG.id, supplier_name: VEG.name_ar, supplier_vat: '', supplier_invoice_no: '', payment_status: 'credit', paid_amount: 0, subtotal: 200, vat_total: 30, grand_total: 230 });
 const PARTIAL = purchase(3, { payment_status: 'partial', paid_amount: 50, subtotal: 80, vat_total: 12, grand_total: 92 });
 const PURCHASES = [PAID, CREDIT, PARTIAL];
+// Voided (owner, 2026-12-12): counted nowhere, owed nothing.
+const VOIDED = purchase(4, {
+  payment_status: 'credit',
+  paid_amount: 0,
+  subtotal: 1000,
+  vat_total: 150,
+  grand_total: 1150,
+  status: 'void',
+  void_reason: 'أُدخلت مرتين',
+  voided_at: '2026-11-30T09:00:00.000Z',
+  voided_by: 1,
+  voided_by_name: 'مدير المطعم',
+});
 
-function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boolean; suppliers?: Supplier[] } = {}) {
+function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boolean; suppliers?: Supplier[]; purchases?: Purchase[] } = {}) {
   const ok = options.ok ?? true;
   const handlers = {
     onCreatePurchase: resolves(ok),
     onPayPurchase: resolves(ok),
+    onVoidPurchase: resolves(ok),
     onCreateSupplier: resolves(ok ? 7 : 0),
     onNotify: callback(),
   };
@@ -65,7 +84,7 @@ function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boole
       currentUser={options.user ?? admin()}
       products={PRODUCTS}
       suppliers={options.suppliers ?? SUPPLIERS}
-      purchases={PURCHASES}
+      purchases={options.purchases ?? PURCHASES}
       {...handlers}
     />
   );
@@ -390,5 +409,66 @@ describe('in English', () => {
     expect(row(CREDIT.purchase_number).textContent).toContain('Credit');
     fireEvent.click(tab('Suppliers Directory'));
     expect(screen.getByText('Supplier Name')).toBeTruthy();
+  });
+});
+
+describe('voiding an invoice (owner, 2026-12-12)', () => {
+  const openDetails = (po: Purchase) => fireEvent.click(within(row(po.purchase_number)).getByRole('button', { name: /التفاصيل/ }));
+
+  it('marks a void invoice, owes nothing on it, and leaves it out of every figure', () => {
+    renderPurchases({ purchases: [...PURCHASES, VOIDED] });
+    // The same figures as without it: 437, 57 and 272.
+    expect(figure('إجمالي المشتريات')).toMatch(/437\.00/);
+    expect(figure('ضريبة المدخلات (15%)')).toMatch(/57\.00/);
+    expect(figure('ذمم الموردين المستحقة')).toMatch(/272\.00/);
+    const voided = row(VOIDED.purchase_number).textContent ?? '';
+    expect(voided).toContain('ملغاة');
+    expect(voided).not.toContain('آجل');
+
+    fireEvent.click(screen.getByRole('button', { name: 'آجل' }));
+    expect(screen.queryByText(VOIDED.purchase_number)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'ملغاة' }));
+    expect(screen.getByText(VOIDED.purchase_number)).toBeTruthy();
+    expect(screen.queryByText(CREDIT.purchase_number)).toBeNull();
+  });
+
+  it('shows why, who and when on a void invoice, with no payment and no second void', () => {
+    renderPurchases({ purchases: [VOIDED] });
+    openDetails(VOIDED);
+    expect(dialog().textContent).toContain('فاتورة ملغاة');
+    expect(dialog().textContent).toContain('أُدخلت مرتين');
+    expect(dialog().textContent).toContain('ألغاها مدير المطعم');
+    expect(screen.queryByRole('button', { name: 'تأكيد السداد' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'إلغاء الفاتورة' })).toBeNull();
+  });
+
+  it('asks for a reason, says what a void does, then voids and closes', async () => {
+    const { onVoidPurchase } = renderPurchases();
+    openDetails(CREDIT);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'إلغاء الفاتورة' }));
+    expect(dialog().textContent).toContain('تخرج كمياتها من المخزون');
+    const confirm = within(dialog()).getByRole('button', { name: 'تأكيد إلغاء الفاتورة' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog()).getByLabelText('سبب الإلغاء (3 أحرف على الأقل)'), { target: { value: '  مورد خاطئ  ' } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onVoidPurchase).toHaveBeenCalledWith(CREDIT.id, 'مورد خاطئ'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('stays open when the void is refused', async () => {
+    const { onVoidPurchase } = renderPurchases({ ok: false });
+    openDetails(PAID);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'إلغاء الفاتورة' }));
+    fireEvent.change(within(dialog()).getByLabelText('سبب الإلغاء (3 أحرف على الأقل)'), { target: { value: 'كمية خاطئة' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'تأكيد إلغاء الفاتورة' }));
+    await waitFor(() => expect(onVoidPurchase).toHaveBeenCalled());
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('offers no void to purchases.view', () => {
+    renderPurchases({ user: makeUser(['purchases.view']) });
+    openDetails(CREDIT);
+    expect(screen.queryByRole('button', { name: 'إلغاء الفاتورة' })).toBeNull();
   });
 });

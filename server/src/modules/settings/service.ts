@@ -81,4 +81,10 @@ const SETTINGS_FIELDS = [
   'auto_print_receipt',
   'font_size',
   'table_page_size',
+  'print_vat_number',
+  'print_cr_number',
+  'print_address',
+  'print_name_en',
+  'print_cashier',
+  'public_link_enabled',
 ] as const;

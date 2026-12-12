@@ -151,6 +151,7 @@
 | `GET` | `/api/v1/purchases` | قراءة `purchases` | المشتريات وبنودها، الأحدث أولاً |
 | `GET` | `/api/v1/purchases/:id` | قراءة `purchases` | فاتورة شراء واحدة |
 | `POST` | `/api/v1/purchases/:id/payments` | `purchases.manage` | دفعة لمورد |
+| `POST` | `/api/v1/purchases/:id/void` | `purchases.manage` | إلغاء فاتورة شراء كاملة مع السبب (تخرج كمياتها من المخزون ولا تدخل في أي تقرير) |
 
 ## Vouchers
 

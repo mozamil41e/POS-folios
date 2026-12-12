@@ -146,6 +146,7 @@ describe('purchases buttons (R1.6)', () => {
         purchases={[]}
         onCreatePurchase={resolves(true)}
         onPayPurchase={resolves(true)}
+        onVoidPurchase={resolves(true)}
         onCreateSupplier={resolves(1)}
         onNotify={callback()}
       />
@@ -164,6 +165,7 @@ describe('purchases buttons (R1.6)', () => {
         purchases={[]}
         onCreatePurchase={resolves(true)}
         onPayPurchase={resolves(true)}
+        onVoidPurchase={resolves(true)}
         onCreateSupplier={resolves(1)}
         onNotify={callback()}
       />

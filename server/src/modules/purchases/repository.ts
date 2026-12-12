@@ -6,7 +6,8 @@ import type { Executor } from '../../db/kysely.ts';
 /**
  * Purchases data access (R2.4b), moved from src/server/db.ts. Named columns,
  * never SELECT *; the lines of a list come in one query (it used to be one
- * query per purchase). Purchases are never deleted.
+ * query per purchase). Purchases are never deleted: they are voided
+ * (owner, 2026-12-12), keeping who, when and why.
  */
 const PURCHASE_COLUMNS = [
   'id',
@@ -23,6 +24,10 @@ const PURCHASE_COLUMNS = [
   'notes',
   'received_at',
   'created_at',
+  'status',
+  'void_reason',
+  'voided_at',
+  'voided_by',
 ] as const;
 
 const ITEM_COLUMNS = [
@@ -43,6 +48,24 @@ const ITEM_COLUMNS = [
 /** Stored statuses are always valid; anything else reads as paid, the legacy default. */
 function paymentStatus(value: string): PurchasePaymentStatus {
   return PAYMENT_STATUSES.find((s) => s === value) ?? 'paid';
+}
+
+/** Who voided them, by their current name: one query for all the rows (as the lines). */
+async function voidersOf(q: Executor, rows: ReadonlyArray<{ voided_by: number | null }>): Promise<Map<number, string>> {
+  const ids = [...new Set(rows.flatMap((r) => (r.voided_by ? [r.voided_by] : [])))];
+  if (ids.length === 0) return new Map();
+  const users = await q.selectFrom('users').select(['id', 'full_name']).where('id', 'in', ids).execute();
+  return new Map(users.map((u) => [u.id, u.full_name]));
+}
+
+/** A stored row as the API answers it (the CHECK constraints keep the statuses valid). */
+function shaped<T extends { payment_status: string; status: string; voided_by: number | null }>(row: T, voiders: Map<number, string>) {
+  return {
+    ...row,
+    payment_status: paymentStatus(row.payment_status),
+    status: row.status === 'void' ? ('void' as const) : ('active' as const),
+    voided_by_name: row.voided_by ? (voiders.get(row.voided_by) ?? null) : null,
+  };
 }
 
 export interface NewPurchase {
@@ -93,7 +116,8 @@ export const purchases = {
       list.push(item);
       byPurchase.set(item.purchase_id, list);
     }
-    return rows.map((r) => ({ ...r, payment_status: paymentStatus(r.payment_status), items: byPurchase.get(r.id) ?? [] }));
+    const voiders = await voidersOf(q, rows);
+    return rows.map((r) => ({ ...shaped(r, voiders), items: byPurchase.get(r.id) ?? [] }));
   },
 
   async count(q: Executor): Promise<number> {
@@ -105,8 +129,12 @@ export const purchases = {
   async findWithItems(q: Executor, id: number): Promise<Purchase | undefined> {
     const purchase = await this.findById(q, id);
     if (!purchase) return undefined;
-    const items = await q.selectFrom('purchase_items').select(ITEM_COLUMNS).where('purchase_id', '=', id).orderBy('id', 'asc').execute();
-    return { ...purchase, items };
+    return { ...purchase, items: await this.items(q, id) };
+  },
+
+  /** A purchase's lines, in the order entered. */
+  async items(q: Executor, purchaseId: number): Promise<PurchaseItem[]> {
+    return q.selectFrom('purchase_items').select(ITEM_COLUMNS).where('purchase_id', '=', purchaseId).orderBy('id', 'asc').execute();
   },
 
   async findById(q: Executor, id: number, options: ReadOptions = {}): Promise<Omit<Purchase, 'items'> | undefined> {
@@ -116,7 +144,7 @@ export const purchases = {
       .where('id', '=', id)
       .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
       .executeTakeFirst();
-    return row ? { ...row, payment_status: paymentStatus(row.payment_status) } : undefined;
+    return row ? shaped(row, await voidersOf(q, [row])) : undefined;
   },
 
   async insert(q: Executor, values: NewPurchase): Promise<number> {
@@ -130,5 +158,32 @@ export const purchases = {
 
   async setPayment(q: Executor, id: number, paidAmount: number, status: PurchasePaymentStatus): Promise<void> {
     await q.updateTable('purchases').set({ paid_amount: paidAmount, payment_status: status }).where('id', '=', id).execute();
+  },
+
+  async void(q: Executor, id: number, reason: string, at: string, userId: number): Promise<void> {
+    await q.updateTable('purchases').set({ status: 'void', void_reason: reason, voided_at: at, voided_by: userId }).where('id', '=', id).execute();
+  },
+
+  /**
+   * A product's latest line on an active purchase (by line id), outside one
+   * purchase when `except` is given: what its cost goes back to when the purchase
+   * that set it is voided. `forUpdate` inside the void's transaction (R3.3).
+   */
+  async latestActiveLine(
+    q: Executor,
+    productId: number,
+    options: { except?: number; forUpdate?: boolean } = {}
+  ): Promise<{ purchase_id: number; unit_cost: number } | undefined> {
+    return q
+      .selectFrom('purchase_items as pi')
+      .innerJoin('purchases as p', 'p.id', 'pi.purchase_id')
+      .select(['pi.purchase_id', 'pi.unit_cost'])
+      .where('pi.product_id', '=', productId)
+      .where('p.status', '=', 'active')
+      .$if(options.except !== undefined, (qb) => qb.where('pi.purchase_id', '<>', options.except ?? 0))
+      .orderBy('pi.id', 'desc')
+      .limit(1)
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .executeTakeFirst();
   },
 };

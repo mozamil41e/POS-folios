@@ -129,7 +129,7 @@ describe('the inventory screen', () => {
 describe('purchases and back-office sales', () => {
   it('buys raw materials and stocked items, never a dish', () => {
     render(
-      <PurchasesView lang="ar" currentUser={admin()} products={PRODUCTS} suppliers={[{ id: 4, name_ar: 'مورد', name_en: 'Supplier', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '', created_at: '2026-11-01T08:00:00.000Z' }]} purchases={[]} onCreatePurchase={resolves(true)} onPayPurchase={resolves(true)} onCreateSupplier={resolves(0)} onNotify={callback()} />
+      <PurchasesView lang="ar" currentUser={admin()} products={PRODUCTS} suppliers={[{ id: 4, name_ar: 'مورد', name_en: 'Supplier', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '', created_at: '2026-11-01T08:00:00.000Z' }]} purchases={[]} onCreatePurchase={resolves(true)} onPayPurchase={resolves(true)} onVoidPurchase={resolves(true)} onCreateSupplier={resolves(0)} onNotify={callback()} />
     );
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
     const options = [...within(screen.getByRole('dialog')).getByRole('combobox', { name: 'الصنف المستلم' }).querySelectorAll('option')].map((o) => o.textContent ?? '');

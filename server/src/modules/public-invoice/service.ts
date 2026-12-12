@@ -19,13 +19,24 @@ export async function publicInvoice(rawUuid: unknown) {
   if (!uuid || uuid.length > MAX_ID_LENGTH) {
     throw new AppError(400, 'INVALID_INVOICE_ID', 'Invalid invoice identifier.');
   }
+  const settings = await getSettings();
+  // Turned off in the settings (owner, 2026-12-12, option 4a): no invoice is shown, even from a receipt printed before.
+  if (settings.public_link_enabled === 0) throw new NotFoundError('PUBLIC_LINK_DISABLED', 'The public invoice link is turned off.');
   const found = await repo.findByUuid(kysely, uuid);
   if (!found) throw new NotFoundError('INVOICE_NOT_FOUND', 'Invoice not found.');
 
-  const settings = await getSettings();
+  // The lines the receipt hides are left out here too (owner, 2026-12-12, option 3).
+  const seller = found.seller;
+  const shown = {
+    ...seller,
+    name_en: settings.print_name_en === 0 ? '' : seller.name_en,
+    vat_number: settings.print_vat_number === 0 ? '' : seller.vat_number,
+    cr_number: settings.print_cr_number === 0 ? '' : seller.cr_number,
+    ...(settings.print_address === 0 ? { street_ar: '', building_no: '', city_ar: '', postal_code: '' } : {}),
+  };
   return {
     invoice: found.invoice,
     // The logo is today's (owner, 2026-11-30): a brand, not part of the tax record.
-    store: { ...found.seller, public_base_url: settings.public_base_url, logo_updated_at: settings.logo_updated_at },
+    store: { ...shown, public_base_url: settings.public_base_url, logo_updated_at: settings.logo_updated_at },
   };
 }

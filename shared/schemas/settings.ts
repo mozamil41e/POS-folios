@@ -41,7 +41,17 @@ export interface SettingsInput {
   auto_print_receipt: 0 | 1;
   font_size: FontSizeLevel;
   table_page_size: TablePageSize;
+  print_vat_number: 0 | 1;
+  print_cr_number: 0 | 1;
+  print_address: 0 | 1;
+  print_name_en: 0 | 1;
+  print_cashier: 0 | 1;
+  public_link_enabled: 0 | 1;
 }
+
+/** The receipt's switches (owner, 2026-12-12): 1 shown, 0 hidden. */
+export const RECEIPT_SWITCHES = ['print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled'] as const;
+export type ReceiptSwitch = (typeof RECEIPT_SWITCHES)[number];
 
 export type SettingsDefaults = Pick<OrganizationSettings, keyof SettingsInput>;
 
@@ -104,6 +114,9 @@ function choice<T extends string | number>(field: string, allowed: readonly T[],
   });
 }
 
+/** A switch: true / 1 / '1' on, false / 0 / '0' off, anything else refused. */
+const flag = (v: unknown) => (v === true || v === 1 || v === '1' ? 1 : v === false || v === 0 || v === '0' ? 0 : null);
+
 // Order of the fields = order of the checks, as in the legacy route: the
 // public link first, then the store name and VAT number, then the rest.
 // `kept`: the stored settings, whose own values are not judged again.
@@ -119,11 +132,15 @@ const settingsFieldsFor = (kept?: SettingsDefaults) =>
   city_ar: checked(maxLength('city_ar', INPUT_LIMITS.city)),
   postal_code: checked(maxLength('postal_code', INPUT_LIMITS.postalCode)).superRefine(inFormat('postal_code', 'postalCode', kept?.postal_code)),
   thermal_width_mm: choice('thermal_width_mm', THERMAL_WIDTHS, Number),
-  auto_print_receipt: choice('auto_print_receipt', [0, 1] as const, (v) =>
-    v === true || v === 1 || v === '1' ? 1 : v === false || v === 0 || v === '0' ? 0 : null
-  ),
+  auto_print_receipt: choice('auto_print_receipt', [0, 1] as const, flag),
   font_size: choice('font_size', FONT_SIZES, (v) => v),
   table_page_size: choice('table_page_size', TABLE_PAGE_SIZES, Number),
+  print_vat_number: choice('print_vat_number', [0, 1] as const, flag),
+  print_cr_number: choice('print_cr_number', [0, 1] as const, flag),
+  print_address: choice('print_address', [0, 1] as const, flag),
+  print_name_en: choice('print_name_en', [0, 1] as const, flag),
+  print_cashier: choice('print_cashier', [0, 1] as const, flag),
+  public_link_enabled: choice('public_link_enabled', [0, 1] as const, flag),
   });
 
 /** The settings' fields (the API documentation's shape). */
@@ -154,6 +171,8 @@ export function parseSettings(raw: Raw, current: SettingsDefaults): Parsed<Setti
     auto_print_receipt: sent('auto_print_receipt', current.auto_print_receipt === 1 ? 1 : 0),
     font_size: sent('font_size', storedFontSize(current.font_size)),
     table_page_size: sent('table_page_size', PAGE_SIZE_LIST.includes(current.table_page_size) ? current.table_page_size : 10),
+    // The receipt's switches (owner, 2026-12-12): not sent, the stored one (on when unknown).
+    ...Object.fromEntries(RECEIPT_SWITCHES.map((key) => [key, sent(key, current[key] === 0 ? 0 : 1)])),
   });
   if (!parsed.success) return { ok: false, problems: problemsOf(parsed.error) };
 

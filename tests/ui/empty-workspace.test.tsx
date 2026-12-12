@@ -96,6 +96,7 @@ describe('screens on an empty workspace (R1.7)', () => {
         purchases={[]}
         onCreatePurchase={resolves(true)}
         onPayPurchase={resolves(true)}
+        onVoidPurchase={resolves(true)}
         onCreateSupplier={resolves(0)}
         onNotify={callback()}
       />

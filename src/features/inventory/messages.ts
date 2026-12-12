@@ -72,6 +72,7 @@ const ar = {
   movePurchase: 'توريد مشتريات',
   moveReturn: 'مرتجع',
   moveAdjustment: 'تسوية جرد',
+  movePurchaseVoid: 'إلغاء مشتريات',
   noMovements: 'لا توجد حركات مخزون بعد',
   // The product form
   close: 'إغلاق',
@@ -214,6 +215,7 @@ const en: typeof ar = {
   movePurchase: 'Purchase',
   moveReturn: 'Return',
   moveAdjustment: 'Adjustment',
+  movePurchaseVoid: 'Purchase voided',
   noMovements: 'No stock movements yet',
   close: 'Close',
   newProductTitle: 'Add New Product',

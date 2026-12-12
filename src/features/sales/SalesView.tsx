@@ -213,6 +213,7 @@ export function SalesView(props: SalesViewProps) {
             onFilters={changeFilters}
             pageSize={pageSize}
             publicBaseUrl={settings.public_base_url}
+            publicLinkEnabled={settings.public_link_enabled !== 0}
             canReturn={canReturn}
             busyReturning={returningId !== null}
             onDetails={setDetails}
@@ -248,6 +249,7 @@ export function SalesView(props: SalesViewProps) {
             invoice={details}
             canReturn={canReturn && details.invoice_type_code === '388' && !details.returned_by}
             busyReturning={returningId !== null}
+            publicLinkEnabled={settings.public_link_enabled !== 0}
             onReturn={(inv) => void issueReturn(inv)}
             onPrint={(inv) => {
               setDetails(null);

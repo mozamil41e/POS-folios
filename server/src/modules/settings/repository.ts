@@ -26,6 +26,12 @@ const COLUMNS = [
   'font_size',
   'table_page_size',
   'logo_updated_at',
+  'print_vat_number',
+  'print_cr_number',
+  'print_address',
+  'print_name_en',
+  'print_cashier',
+  'public_link_enabled',
 ] as const;
 
 const fontSize = (value: string): FontSizeLevel => (value === 'small' || value === 'large' ? value : 'medium');
