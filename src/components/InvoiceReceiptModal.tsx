@@ -277,6 +277,12 @@ export function InvoiceReceiptModal({
     <div class="meta-row"><span>${isAr ? 'رقم الفاتورة:' : 'Invoice #:'}</span><span class="mono bold">${escapeHtml(invoice.invoice_number)}</span></div>
     <div class="meta-row"><span>${isAr ? 'التاريخ:' : 'Date:'}</span><span class="mono">${escapeHtml(formatDateTime(invoice.created_at, lang))}</span></div>
     <div class="meta-row"><span>${isAr ? 'الدفع:' : 'Payment:'}</span><span>${escapeHtml(paymentLabel)}</span></div>
+    ${
+      invoice.payment_method === 'split'
+        ? `<div class="meta-row"><span>${isAr ? 'نقدي:' : 'Cash:'}</span><span class="mono">${escapeHtml(formatMoney(invoice.cash_amount, lang))}</span></div>
+    <div class="meta-row"><span>${isAr ? 'شبكة:' : 'Card:'}</span><span class="mono">${escapeHtml(formatMoney(invoice.card_amount, lang))}</span></div>`
+        : ''
+    }
     <div class="meta-row"><span>${isAr ? 'العميل:' : 'Customer:'}</span><span>${escapeHtml(invoice.customer_name)}</span></div>
     ${show.cashier && invoice.cashier_name ? `<div class="meta-row"><span>${isAr ? 'الكاشير:' : 'Cashier:'}</span><span>${escapeHtml(invoice.cashier_name)}</span></div>` : ''}
     ${invoice.customer_vat ? `<div class="meta-row"><span>${isAr ? 'ضريبي العميل:' : 'Buyer VAT:'}</span><span class="mono">${escapeHtml(invoice.customer_vat)}</span></div>` : ''}
@@ -300,7 +306,6 @@ export function InvoiceReceiptModal({
     ${invoice.discount_total > 0 ? `<div class="meta-row"><span>${isAr ? 'الخصم' : 'Discount'}</span><span class="mono">-${escapeHtml(formatMoney(invoice.discount_total, lang))}</span></div>` : ''}
     <div class="meta-row"><span>${isAr ? 'ضريبة القيمة المضافة (15%)' : 'VAT (15%)'}</span><span class="mono">${escapeHtml(formatMoney(invoice.vat_total, lang))}</span></div>
     <div class="meta-row total-grand"><span>${isAr ? 'الإجمالي المستحق' : 'Grand Total'}</span><span class="mono">${escapeHtml(formatMoney(invoice.grand_total, lang))}</span></div>
-    ${invoice.payment_method === 'split' ? `<div class="meta-row muted"><span>${isAr ? 'نقدي / شبكة' : 'Cash / Card'}</span><span class="mono">${invoice.cash_amount.toFixed(2)} / ${invoice.card_amount.toFixed(2)}</span></div>` : ''}
 
     ${
       show.link
@@ -597,6 +602,19 @@ export function InvoiceReceiptModal({
                 <span className="text-slate-500">{isAr ? 'طريقة الدفع:' : 'Payment:'}</span>
                 <span className="font-medium">{paymentLabel}</span>
               </div>
+              {/* A split payment shows what was paid each way (owner, 2026-12-12). */}
+              {invoice.payment_method === 'split' && (
+                <>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">{isAr ? 'نقدي:' : 'Cash:'}</span>
+                    <span className="font-mono tabular-nums">{formatMoney(invoice.cash_amount, lang)}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">{isAr ? 'شبكة:' : 'Card:'}</span>
+                    <span className="font-mono tabular-nums">{formatMoney(invoice.card_amount, lang)}</span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">{isAr ? 'العميل:' : 'Customer:'}</span>
                 <span className="font-medium truncate">{invoice.customer_name}</span>

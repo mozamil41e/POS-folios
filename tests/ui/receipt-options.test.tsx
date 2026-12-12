@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
 import { PublicInvoicePage } from '../../src/components/PublicInvoicePage.tsx';
-import type { OrganizationSettings } from '../../shared/types.ts';
+import type { Invoice, OrganizationSettings } from '../../shared/types.ts';
 import { admin, callback, INVOICE, resolves, SETTINGS } from './fixtures.ts';
 
 // What the receipt shows (owner, 2026-12-12, options 3 and 4a), and the thermal
@@ -16,10 +16,10 @@ const render = (ui: ReactElement) =>
 
 const ALL_OFF = { print_vat_number: 0, print_cr_number: 0, print_address: 0, print_name_en: 0, print_cashier: 0 };
 
-const receipt = (settings: Partial<OrganizationSettings>) =>
+const receipt = (settings: Partial<OrganizationSettings>, invoice: Invoice = INVOICE) =>
   render(
     <InvoiceReceiptModal
-      invoice={INVOICE}
+      invoice={invoice}
       settings={{ ...SETTINGS, ...settings }}
       lang="en"
       currentUser={admin()}
@@ -94,6 +94,27 @@ describe('the receipt follows the settings', () => {
     // Thermal paper prints grey faintly: every line black and bold, sizes unchanged.
     expect(html).toMatch(/body \{[^}]*font-weight: 700;/);
     expect(html).toMatch(/\.muted \{ color: #000000; font-size: 0\.85em; \}/);
+  });
+});
+
+describe('a split payment on the receipt (owner, 2026-12-12)', () => {
+  const SPLIT: Invoice = { ...INVOICE, payment_method: 'split', cash_amount: 20, card_amount: 14.5 };
+
+  it('shows what was paid in cash and by card under the payment, on screen and on paper', async () => {
+    receipt({ public_link_enabled: 0 }, SPLIT);
+    expect(screen.getByText('Cash:').parentElement?.textContent).toMatch(/20\.00/);
+    expect(screen.getByText('Card:').parentElement?.textContent).toMatch(/14\.50/);
+    const html = await printedPage();
+    expect(html).toMatch(/Cash:<\/span><span class="mono">[^<]*20\.00/);
+    expect(html).toMatch(/Card:<\/span><span class="mono">[^<]*14\.50/);
+    // Once, under the payment line: no second line after the total.
+    expect(html).not.toContain('Cash / Card');
+  });
+
+  it('shows neither for a payment made one way', () => {
+    receipt({});
+    expect(screen.queryByText('Cash:')).toBeNull();
+    expect(screen.queryByText('Card:')).toBeNull();
   });
 });
 
