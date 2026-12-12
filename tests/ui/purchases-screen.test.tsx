@@ -162,7 +162,7 @@ describe('a new purchase invoice', () => {
     addItem();
     const inputs = () => within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
     expect(inputs()[0].value).toBe('10');
-    // The cost 40 before VAT is offered with its VAT, as the prices include VAT by default (owner, 2026-12-06).
+    // The cost 40 before VAT is offered with its VAT, as the prices include VAT by default (owner, 2026-12-12).
     expect(inputs()[1].value).toBe('46');
     // 10 × 46 = 460.00
     expect(lineRow(RICE.name_ar).textContent).toContain('460.00');
@@ -207,7 +207,7 @@ describe('a new purchase invoice', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  // Owner, 2026-12-06 (option 1b): prices as the supplier's invoice shows them, VAT included by default.
+  // Owner, 2026-12-12 (option 1b): prices as the supplier's invoice shows them, VAT included by default.
   it('takes the prices with VAT by default and takes the VAT out of them', async () => {
     const { onCreatePurchase } = renderPurchases();
     open();

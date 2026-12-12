@@ -14,7 +14,7 @@ import { ProductFormModal } from './ProductFormModal';
 import { ProductImport, downloadImportTemplate } from './ProductImport';
 import { ProductsTab } from './ProductsTab';
 import { StockMovementModal } from './StockMovementModal';
-import type { ProductPayload, StockMovementPayload } from './types';
+import type { ProductImageChange, ProductPayload, StockMovementPayload } from './types';
 
 const NO_CATEGORIES: Category[] = [];
 
@@ -29,10 +29,11 @@ export interface InventoryViewProps extends CategoryHandlers {
   pageSize?: number;
   /** False for users without cost permission: cost column and stock value are hidden (D11). */
   canViewCost: boolean;
-  onCreateProduct: (payload: ProductPayload) => Promise<boolean>;
-  onUpdateProduct: (id: number, payload: ProductPayload) => Promise<boolean>;
+  /** `image` (owner, 2026-12-12): the picture chosen in the form, sent once the product is saved; null removes it. */
+  onCreateProduct: (payload: ProductPayload, image?: ProductImageChange) => Promise<boolean>;
+  onUpdateProduct: (id: number, payload: ProductPayload, image?: ProductImageChange) => Promise<boolean>;
   onStockMovement: (payload: StockMovementPayload) => Promise<boolean>;
-  /** Disable / enable and delete (owner, 2026-12-06); each button shows only when its handler is given. */
+  /** Disable / enable and delete (owner, 2026-12-12); each button shows only when its handler is given. */
   onSetProductActive?: (id: number, active: boolean) => Promise<boolean>;
   onDeleteProduct?: (id: number) => Promise<boolean>;
   /** The disabled products, for the "disabled" filter. */

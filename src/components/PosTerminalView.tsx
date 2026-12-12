@@ -31,6 +31,7 @@ import { hasPermission } from '../../shared/permissions';
 import { isValidVatNumber } from '../../shared/validation';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../shared/money';
 import { newIdempotencyKey } from '../idempotency';
+import { productImageUrl } from '../images';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { fieldsOf, formatErrors, keypadFor, numberKeys, typedValue } from '../ui/formats';
 
@@ -650,6 +651,8 @@ export function PosTerminalView({
                   holdsStock(product) &&
                   product.stock_qty > 0 &&
                   product.stock_qty <= product.min_stock_alert;
+                const name = isAr ? product.name_ar : product.name_en;
+                const picture = productImageUrl(product);
 
                 return (
                   <button
@@ -663,15 +666,29 @@ export function PosTerminalView({
                         : 'border-slate-200 dark:border-slate-800 hover:border-emerald-600 dark:hover:border-emerald-500 active:border-emerald-600 active:bg-emerald-50 dark:active:bg-emerald-950/40 active:scale-[0.99]'
                     }`}
                   >
-                    <div
-                      aria-hidden="true"
-                      className={`h-20 rounded-xl flex items-center justify-center text-3xl font-bold text-white ${tileColourOf(product.category_ar)}`}
-                    >
-                      {initialOf(isAr ? product.name_ar : product.name_en)}
-                    </div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 min-h-10">
-                      {isAr ? product.name_ar : product.name_en}
-                    </h3>
+                    {picture ? (
+                      // Its picture beside the name (owner, 2026-12-12, option b): the card keeps its size.
+                      <div className="flex items-start gap-2">
+                        <img
+                          src={picture}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className="w-16 h-16 shrink-0 rounded-xl object-cover bg-slate-100 dark:bg-slate-800"
+                        />
+                        <h3 className="min-w-0 text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-3">{name}</h3>
+                      </div>
+                    ) : (
+                      <>
+                        <div
+                          aria-hidden="true"
+                          className={`h-20 rounded-xl flex items-center justify-center text-3xl font-bold text-white ${tileColourOf(product.category_ar)}`}
+                        >
+                          {initialOf(name)}
+                        </div>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 min-h-10">{name}</h3>
+                      </>
+                    )}
                     <div
                       className={`text-xs font-medium tabular-nums truncate ${
                         isOut

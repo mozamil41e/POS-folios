@@ -80,7 +80,7 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
       const amounts = purchaseLineAmounts(unit_cost, qty, tax_rate, header.prices_include_vat);
       if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line: index + 1, field: 'qty' });
       // The line, the stock and the product keep the cost before VAT (the input VAT is
-      // recovered): a price typed with VAT becomes its net unit cost (owner, 2026-12-06).
+      // recovered): a price typed with VAT becomes its net unit cost (owner, 2026-12-12).
       const cost = header.prices_include_vat ? netUnitCost(amounts.subtotal, qty) : unit_cost;
       lines.push({ ...parsed.value, unit_cost: cost, product, amounts });
     }

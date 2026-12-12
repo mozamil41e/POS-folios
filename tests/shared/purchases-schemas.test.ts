@@ -16,7 +16,7 @@ describe('parsePurchaseHeader', () => {
     });
   });
 
-  // Owner, 2026-12-06 (option 1b).
+  // Owner, 2026-12-12 (option 1b).
   it('reads whether the prices include VAT, and refuses what is neither', () => {
     const flag = (value: unknown) => {
       const parsed = parsePurchaseHeader({ supplier_id: 1, items: [{}], prices_include_vat: value });

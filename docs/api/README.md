@@ -128,6 +128,9 @@
 | `GET` | `/api/v1/products` | قراءة `products` | الأصناف النشطة، الأقدم أولاً؛ active=0 للمعطّلة |
 | `GET` | `/api/v1/products/:id` | قراءة `products` | صنف نشط واحد |
 | `PATCH` | `/api/v1/products/:id` | `inventory.manage` | تعديل صنف (لا يغيّر الرصيد) |
+| `PUT` | `/api/v1/products/:id/image` | `inventory.manage` | رفع صورة الصنف |
+| `GET` | `/api/v1/products/:id/image` | قراءة `products` | صورة الصنف |
+| `DELETE` | `/api/v1/products/:id/image` | `inventory.manage` | حذف صورة الصنف |
 | `POST` | `/api/v1/products/import` | `inventory.manage` | استيراد الأصناف من CSV (معاينة افتراضياً) |
 | `POST` | `/api/v1/products/:id/deactivate` | `inventory.manage` | تعطيل صنف: يختفي من البيع والنماذج وتقارير المخزون وتبقى مستنداته |
 | `DELETE` | `/api/v1/products/:id` | `inventory.manage` | حذف صنف نهائياً إن لم تكن عليه أي حركة، وإلا يُعطَّل |

@@ -77,7 +77,7 @@ export function saleLineAmounts(unitPriceInclVat: number, qty: number, ratePerce
 }
 
 /**
- * One purchase line as the supplier's invoice shows it (owner, 2026-12-06,
+ * One purchase line as the supplier's invoice shows it (owner, 2026-12-12,
  * option 1b): prices before VAT (VAT added, lineAmounts, as before) or VAT
  * included (VAT taken out, as in a sale line).
  */

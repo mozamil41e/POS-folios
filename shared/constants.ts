@@ -80,7 +80,7 @@ export const AUDIT_ACTIONS = {
   PRODUCT_CREATE: 'product.create',
   PRODUCT_UPDATE: 'product.update',
   PRODUCT_DELETE: 'product.delete',
-  // Disabled and enabled again (owner, 2026-12-06); before that date product.delete only hid a product.
+  // Disabled and enabled again (owner, 2026-12-12); before that date product.delete only hid a product.
   PRODUCT_DEACTIVATE: 'product.deactivate',
   PRODUCT_ACTIVATE: 'product.activate',
   PRODUCT_IMPORT: 'product.import',
@@ -108,14 +108,25 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 
 export const AUDIT_ACTION_LIST: readonly AuditAction[] = Object.values(AUDIT_ACTIONS);
 
+/** The pictures the server takes (the logo, products): their bytes must match the type. */
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export type ImageType = (typeof IMAGE_TYPES)[number];
+
 /**
  * The restaurant's logo (owner, 2026-11-30). The settings screen reduces it
  * to the 80mm receipt's width (576 dots at 203 dpi) before sending it.
  */
-export const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
-export type LogoType = (typeof LOGO_TYPES)[number];
 export const LOGO_MAX_BYTES = 200 * 1024;
 export const LOGO_MAX_WIDTH_PX = 576;
+
+/**
+ * A product's picture (owner, 2026-12-12): the browser crops it square and
+ * shrinks it to about PRODUCT_IMAGE_TARGET_BYTES, so 200 products' pictures
+ * load quickly on the till; the server refuses anything above the max.
+ */
+export const PRODUCT_IMAGE_SIZE_PX = 320;
+export const PRODUCT_IMAGE_TARGET_BYTES = 30 * 1024;
+export const PRODUCT_IMAGE_MAX_BYTES = 200 * 1024;
 
 /** Standard KSA VAT rate in percent; 0 for zero-rated (Z) or exempt (E) items. */
 export const STANDARD_VAT_RATE = 15;

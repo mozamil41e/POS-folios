@@ -82,10 +82,11 @@ async function rowsOf(connection: Connection, table: string, where = ''): Promis
 beforeAll(async () => {
   t = await createTestApp();
   token = await registerFirstAdmin(t.app);
-  // What a backup must carry back exactly: the logo (binary), Arabic with quotes and a backslash,
+  // What a backup must carry back exactly: the logo and a product's picture (binary), Arabic with quotes and a backslash,
   // a cost with six decimals, a sale through the v1 checkout (an idempotency key) and a failed sign-in.
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   await must(request(t.app).put('/api/v1/settings/logo').set(bearer(token)).send({ image: png }), 200);
+  await must(request(t.app).put(`/api/v1/products/${SEED.milk.id}/image`).set(bearer(token)).send({ image: png }), 200);
   await must(request(t.app).post('/api/v1/customers').set(bearer(token)).send({ name_ar: `مطعم 'النخبة' "الأصلي" \\ فرع ١`, phone: '0500000000' }), 201);
   const sale = await must(
     request(t.app)
@@ -168,6 +169,8 @@ describe('downloading a backup', () => {
       // The values the test put there on purpose, read back.
       const [[logo]] = await target.query<RowDataPacket[]>('SELECT LENGTH(logo) FROM organization_settings');
       expect(Number(String(logo[0]))).toBeGreaterThan(60);
+      const [[picture]] = await target.query<RowDataPacket[]>('SELECT LENGTH(data), image_type FROM product_images WHERE product_id = ?', [SEED.milk.id]);
+      expect([Number(String(picture[0])), String(picture[1])]).toEqual([70, 'image/png']);
       const [[name]] = await target.query<RowDataPacket[]>("SELECT name_ar FROM customers WHERE name_ar LIKE '%النخبة%'");
       expect(String(name[0])).toBe(`مطعم 'النخبة' "الأصلي" \\ فرع ١`);
       const [[cost]] = await target.query<RowDataPacket[]>('SELECT unit_cost FROM invoice_items WHERE unit_cost = 12.345678');

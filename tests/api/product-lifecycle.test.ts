@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { bearer, createTestApp, createUserWithRole, registerFirstAdmin, type TestApp } from '../helpers/app.ts';
 
-// Owner, 2026-12-06 (option 2a): a product is disabled, enabled again, or deleted
+// Owner, 2026-12-12 (option 2a): a product is disabled, enabled again, or deleted
 // for good when nothing points at it.
 describe('disabling, enabling and deleting a product', () => {
   let t: TestApp;

@@ -1,4 +1,5 @@
 import { LOGO_MAX_BYTES, LOGO_MAX_WIDTH_PX } from '../shared/constants';
+import { dataUrlBytes as sizeOf, imageOf } from './images';
 
 /**
  * The restaurant's logo in the browser (owner, 2026-11-30). The server keeps
@@ -38,25 +39,6 @@ export function loadLogo(version: string | null | undefined): Promise<string | n
 }
 
 export type PreparedLogo = { ok: true; dataUrl: string } | { ok: false; reason: 'NOT_AN_IMAGE' | 'TOO_LARGE' };
-
-function imageOf(file: File): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(image);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    image.src = url;
-  });
-}
-
-/** Bytes behind a base64 data URL. */
-const sizeOf = (dataUrl: string) => Math.floor(((dataUrl.length - dataUrl.indexOf(',') - 1) * 3) / 4);
 
 /**
  * Reduces a picked file to the receipt's width (576 px for 80mm) and encodes

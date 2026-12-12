@@ -38,6 +38,9 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'POST /api/v1/categories': A.CATEGORY_CREATE,
   'POST /api/v1/products': A.PRODUCT_CREATE,
   'PATCH /api/v1/products/:id': A.PRODUCT_UPDATE,
+  // A product's picture set and removed (owner, 2026-12-12): a change of the product.
+  'PUT /api/v1/products/:id/image': A.PRODUCT_UPDATE,
+  'DELETE /api/v1/products/:id/image': A.PRODUCT_UPDATE,
   'PATCH /api/v1/categories/:id': A.CATEGORY_UPDATE,
   'PUT /api/v1/categories/order': A.CATEGORY_REORDER,
   // The documented example is a preview (dryRun): nothing is saved.
@@ -54,7 +57,7 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'DELETE /api/v1/held-carts/:id': null,
   'POST /api/v1/invoices': A.SALE,
   'POST /api/v1/invoices/:id/credit-note': A.CREDIT_NOTE,
-  // Product 1 has records: disabled, its delete refused (409), enabled again (owner, 2026-12-06).
+  // Product 1 has records: disabled, its delete refused (409), enabled again (owner, 2026-12-12).
   'POST /api/v1/products/:id/deactivate': A.PRODUCT_DEACTIVATE,
   'DELETE /api/v1/products/:id': null,
   'DELETE /api/v1/categories/:id': A.CATEGORY_DELETE,

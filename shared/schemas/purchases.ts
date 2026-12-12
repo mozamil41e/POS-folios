@@ -20,7 +20,7 @@ import {
  *     credit, the full amount is paid (the rule the payment route already uses);
  *   - VAT 15% or 0% only (as for products), and an unknown payment status is
  *     refused (it used to be recorded as fully paid);
- *   - prices_include_vat (owner, 2026-12-06, option 1b): the line prices are
+ *   - prices_include_vat (owner, 2026-12-12, option 1b): the line prices are
  *     what the supplier's invoice shows, VAT included when true; not sent is
  *     false, prices before VAT as before.
  */

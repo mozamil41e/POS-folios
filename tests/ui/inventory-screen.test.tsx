@@ -6,13 +6,22 @@ import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
 import type { AuthUser, Category, Language, PermissionKey, Product, StockMovement } from '../../shared/types.ts';
 import { CATEGORIES, PRODUCT, admin, makeUser, resolves } from './fixtures.ts';
 
+// jsdom draws no pictures: the crop and shrink (src/images.ts) answer as the browser would.
+const prepared = vi.hoisted(() => ({ result: { ok: true, dataUrl: 'data:image/jpeg;base64,/9j/4AAQ' } as { ok: true; dataUrl: string } | { ok: false; reason: 'NOT_AN_IMAGE' | 'TOO_LARGE' } }));
+vi.mock('../../src/images.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/images.ts')>()),
+  prepareProductImage: vi.fn<(file: File) => Promise<typeof prepared.result>>(async () => prepared.result),
+}));
+
 // R4.6b: what the inventory screen does, written before it was split into
 // src/features/inventory and kept green after.
 
 const LOW: Product = { ...PRODUCT, id: 21, sku: 'RICE-005', name_ar: 'أرز بسمتي', name_en: 'Basmati Rice', cost_price: 30, sell_price: 45, stock_qty: 2, min_stock_alert: 5 };
 const OUT: Product = { ...PRODUCT, id: 22, sku: 'OIL-002', name_ar: 'زيت زيتون', name_en: 'Olive Oil', cost_price: 18, sell_price: 25, stock_qty: 0, min_stock_alert: 3, expiry_date: '2027-06-30' };
-const PRODUCTS = [PRODUCT, LOW, OUT];
-// Disabled (owner, 2026-12-06): listed only under its filter.
+// With a picture (owner, 2026-12-12).
+const PICTURED: Product = { ...OUT, image_updated_at: '2026-12-12T09:00:00.000Z' };
+const PRODUCTS = [PRODUCT, LOW, PICTURED];
+// Disabled (owner, 2026-12-12): listed only under its filter.
 const DISABLED: Product = { ...PRODUCT, id: 23, sku: 'SOUP-001', name_ar: 'شوربة عدس', name_en: 'Lentil Soup', stock_qty: 0, active: 0 };
 
 const movement = (id: number, type: StockMovement['type'], qty_delta: number, reference_no: string, notes = ''): StockMovement => ({
@@ -278,6 +287,68 @@ describe('the product form', () => {
     await waitFor(() => expect(onCreateCategory).toHaveBeenCalledWith({ name_ar: 'مشروبات ساخنة', name_en: '' }));
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ category_id: 9 })));
+  });
+});
+
+describe("the product's picture", () => {
+  const save = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'حفظ الصنف' }));
+  const pick = (label: string) => fireEvent.change(screen.getByLabelText(label), { target: { files: [new File(['x'], 'burger.jpg', { type: 'image/jpeg' })] } });
+  const preview = () => within(screen.getByRole('dialog')).queryByRole('img', { name: 'صورة الصنف' });
+  const edit = (sku: string) => fireEvent.click(within(row(sku)).getByRole('button', { name: 'تعديل' }));
+
+  it('shows a thumbnail beside the name in the list', () => {
+    renderInventory();
+    expect(row(PICTURED.sku).querySelector('img')?.getAttribute('src')).toBe(`/api/v1/products/${PICTURED.id}/image?v=2026-12-12T09%3A00%3A00.000Z`);
+    expect(row(PRODUCT.sku).querySelector('img')).toBeNull();
+  });
+
+  it('sends a new product with the picture chosen in its form', async () => {
+    const { onCreateProduct } = renderInventory();
+    fireEvent.click(screen.getByRole('button', { name: '+ إضافة صنف جديد' }));
+    expect(preview()).toBeNull();
+    pick('اختيار صورة');
+    await waitFor(() => expect(preview()?.getAttribute('src')).toBe('data:image/jpeg;base64,/9j/4AAQ'));
+    fireEvent.change(field('الاسم بالعربية'), { target: { value: 'برجر' } });
+    save();
+    await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ name_ar: 'برجر' }), 'data:image/jpeg;base64,/9j/4AAQ'));
+  });
+
+  it('removes a stored picture only when the product is saved', async () => {
+    const { onUpdateProduct } = renderInventory();
+    edit(PICTURED.sku);
+    expect(preview()?.getAttribute('src')).toBe(`/api/v1/products/${PICTURED.id}/image?v=2026-12-12T09%3A00%3A00.000Z`);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'حذف الصورة' }));
+    expect(preview()).toBeNull();
+    expect(screen.getByText('تُحذف الصورة عند حفظ الصنف')).toBeTruthy();
+    expect(onUpdateProduct).not.toHaveBeenCalled();
+    save();
+    await waitFor(() => expect(onUpdateProduct).toHaveBeenCalledWith(PICTURED.id, expect.objectContaining({ sku: PICTURED.sku }), null));
+  });
+
+  it('replaces a stored picture, and sends nothing about it when it was left alone', async () => {
+    const { onUpdateProduct } = renderInventory();
+    edit(PICTURED.sku);
+    save();
+    await waitFor(() => expect(onUpdateProduct).toHaveBeenCalledTimes(1));
+    expect(onUpdateProduct.mock.calls[0]).toHaveLength(2);
+    edit(PICTURED.sku);
+    pick('تغيير الصورة');
+    await waitFor(() => expect(preview()?.getAttribute('src')).toBe('data:image/jpeg;base64,/9j/4AAQ'));
+    save();
+    await waitFor(() => expect(onUpdateProduct).toHaveBeenLastCalledWith(PICTURED.id, expect.anything(), 'data:image/jpeg;base64,/9j/4AAQ'));
+  });
+
+  it('says when the file is not a picture, and keeps the form as it was', async () => {
+    prepared.result = { ok: false, reason: 'NOT_AN_IMAGE' };
+    try {
+      renderInventory();
+      edit(PRODUCT.sku);
+      pick('اختيار صورة');
+      expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toBe('هذا الملف ليس صورة يقرؤها المتصفح');
+      expect(preview()).toBeNull();
+    } finally {
+      prepared.result = { ok: true, dataUrl: 'data:image/jpeg;base64,/9j/4AAQ' };
+    }
   });
 });
 

@@ -3,6 +3,7 @@ import { ArrowDownUp, Edit3, EyeOff, RotateCcw, Trash2 } from 'lucide-react';
 import { holdsStock } from '../../../shared/constants';
 import type { Product } from '../../../shared/types';
 import { useLang, useT } from '../../i18n-context';
+import { productImageUrl } from '../../images';
 import { DataTable, ICON_BUTTON, SearchInput, useConfirm, type Column } from '../../ui';
 import { useInventoryWords } from './messages';
 
@@ -20,7 +21,7 @@ interface ProductsTabProps {
   canAdjust: boolean;
   onEdit: (product: Product) => void;
   onAdjust: (product: Product) => void;
-  /** Disable / enable and delete (owner, 2026-12-06): each button shows only when its handler is given. */
+  /** Disable / enable and delete (owner, 2026-12-12): each button shows only when its handler is given. */
   onSetActive?: (product: Product, active: boolean) => Promise<boolean>;
   onDelete?: (product: Product) => Promise<boolean>;
   /** The disabled products, for the "disabled" filter (shown only when given). */
@@ -77,25 +78,32 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
     {
       key: 'product',
       header: common.productCol,
-      cell: (p) => (
-        <>
-          <div className="font-semibold text-slate-900 dark:text-white">{isAr ? p.name_ar : p.name_en}</div>
-          {p.kind !== 'stocked' && (
-            <span
-              className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                p.kind === 'dish' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400'
-              }`}
-            >
-              {p.kind === 'dish' ? t.kindBadgeDish : t.kindBadgeRaw}
-            </span>
-          )}
-          {p.expiry_date && (
-            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-              {t.expiryPrefix} {p.expiry_date}
+      cell: (p) => {
+        const picture = productImageUrl(p);
+        return (
+          <div className="flex items-center gap-2.5">
+            {/* Its picture (owner, 2026-12-12), loaded when the row is shown. */}
+            {picture && <img src={picture} alt="" loading="lazy" decoding="async" className="w-9 h-9 shrink-0 rounded-lg object-cover bg-slate-100 dark:bg-slate-800" />}
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-900 dark:text-white">{isAr ? p.name_ar : p.name_en}</div>
+              {p.kind !== 'stocked' && (
+                <span
+                  className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                    p.kind === 'dish' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400'
+                  }`}
+                >
+                  {p.kind === 'dish' ? t.kindBadgeDish : t.kindBadgeRaw}
+                </span>
+              )}
+              {p.expiry_date && (
+                <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                  {t.expiryPrefix} {p.expiry_date}
+                </div>
+              )}
             </div>
-          )}
-        </>
-      ),
+          </div>
+        );
+      },
     },
     { key: 'category', header: t.categoryCol, cell: (p) => (isAr ? p.category_ar : p.category_en) },
     ...(canViewCost

@@ -7,8 +7,10 @@ import { useLang } from '../../i18n-context';
 import { formatReason } from '../../../shared/validation';
 import { reasonText } from '../../api-errors';
 import { englishName, FIELD_CLASS, fieldsOf, formatErrors, FormField, MODAL_PANEL, Modal, numberKeys, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
+import { productImageUrl } from '../../images';
 import { useInventoryWords } from './messages';
-import type { ProductPayload } from './types';
+import { ProductImagePicker } from './ProductImagePicker';
+import type { ProductImageChange, ProductPayload } from './types';
 
 type Form = {
   sku: string;
@@ -99,8 +101,9 @@ interface ProductFormModalProps {
   categories: Category[];
   /** Adds a category from the form (Inventory > Categories rights); left out, the form only lists them. */
   onCreateCategory?: (payload: { name_ar: string; name_en: string }) => Promise<number>;
-  onCreate: (payload: ProductPayload) => Promise<boolean>;
-  onUpdate: (id: number, payload: ProductPayload) => Promise<boolean>;
+  /** `image`: the picture chosen here, sent once the product is saved (owner, 2026-12-12). */
+  onCreate: (payload: ProductPayload, image?: ProductImageChange) => Promise<boolean>;
+  onUpdate: (id: number, payload: ProductPayload, image?: ProductImageChange) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -118,6 +121,8 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
   const [tried, setTried] = useState(false);
   const { errors, ok } = formatErrors(fieldsOf(form, { sku: 'sku', name_ar: 'arabic', name_en: 'english' }, product), lang, tried);
   const [categoryError, setCategoryError] = useState<string | undefined>(undefined);
+  // The picture: undefined until one is chosen or removed here.
+  const [imageChange, setImageChange] = useState<ProductImageChange | undefined>(undefined);
   const set = (key: Exclude<keyof Form, 'kind'>, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
   const kindLabel: Record<ProductKind, string> = { stocked: t.kindStocked, dish: t.kindDish, raw: t.kindRaw };
   const kindHint: Record<ProductKind, string> = { stocked: t.kindStockedHint, dish: t.kindDishHint, raw: t.kindRawHint };
@@ -129,7 +134,14 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
     setSaving(true);
     try {
       const payload = payloadOf(form);
-      const ok = product ? await onUpdate(product.id, payload) : await onCreate(payload);
+      // The picture's argument only when it changed: the saves stay as they were otherwise.
+      const ok = product
+        ? imageChange === undefined
+          ? await onUpdate(product.id, payload)
+          : await onUpdate(product.id, payload, imageChange)
+        : typeof imageChange === 'string'
+          ? await onCreate(payload, imageChange)
+          : await onCreate(payload);
       if (ok) onClose();
     } finally {
       setSaving(false);
@@ -180,6 +192,8 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">{kindHint[form.kind]}</p>
         </fieldset>
+
+        <ProductImagePicker current={product ? productImageUrl(product) : null} change={imageChange} onChange={setImageChange} />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <FormField label={t.sku} error={errors.sku}>

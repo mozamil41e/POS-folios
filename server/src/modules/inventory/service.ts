@@ -1,4 +1,4 @@
-import { AUDIT_ACTIONS, MOVEMENT_TYPES, holdsStock } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, MOVEMENT_TYPES, PRODUCT_IMAGE_MAX_BYTES, holdsStock } from '../../../../shared/constants.ts';
 import type { Category, Product } from '../../../../shared/types.ts';
 import {
   parseCategory,
@@ -14,6 +14,7 @@ import { isDuplicateKey, isRowReferenced } from '../../db/errors.ts';
 import { kysely } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.ts';
+import { parseImage } from '../../shared/images.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { changesBetween, recordAudit, type Actor } from '../audit/service.ts';
 import * as repo from './repository.ts';
@@ -188,7 +189,7 @@ export async function updateProduct(id: number, raw: Raw, actor: Actor): Promise
 }
 
 /**
- * Disables or enables a product (owner, 2026-12-06). Disabled, it leaves the
+ * Disables or enables a product (owner, 2026-12-12). Disabled, it leaves the
  * till, the sale and purchase forms and the stock reports; its invoices,
  * purchases and movements keep it, and its SKU stays taken. Enabled, it comes
  * back as it was (its category found or made again by name, should it have
@@ -217,7 +218,47 @@ export async function setProductActive(id: number, active: boolean, actor: Actor
 }
 
 /**
- * Deletes a product for good (owner, 2026-12-06), only when nothing points at
+ * A product's picture (owner, 2026-12-12): checked as every picture is (a
+ * PNG, JPEG or WebP data URL whose bytes match, at most
+ * PRODUCT_IMAGE_MAX_BYTES), then stored with the time that versions its link.
+ * The audit says that it changed and how big it is, never the image.
+ */
+export async function setProductImage(id: number, raw: Raw, actor: Actor): Promise<void> {
+  const image = parseImage(raw, PRODUCT_IMAGE_MAX_BYTES);
+  await withTransaction(async (trx) => {
+    const product = await repo.products.findById(trx, id, { forUpdate: true });
+    if (!product) throw productNotFound();
+    await repo.images.save(trx, id, image, timestamp());
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.PRODUCT_UPDATE,
+      entityId: id,
+      entityRef: `${product.sku} · ${product.name_ar}`,
+      details: { image: 'updated', bytes: image.data.length },
+    });
+  });
+}
+
+/** Removes the picture; nothing changes (and nothing is logged) when there is none. */
+export async function removeProductImage(id: number, actor: Actor): Promise<void> {
+  await withTransaction(async (trx) => {
+    const product = await repo.products.findById(trx, id, { forUpdate: true });
+    if (!product) throw productNotFound();
+    if (!product.image_updated_at) return;
+    await repo.images.remove(trx, id);
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.PRODUCT_UPDATE,
+      entityId: id,
+      entityRef: `${product.sku} · ${product.name_ar}`,
+      details: { image: 'removed' },
+    });
+  });
+}
+
+/** The picture for GET /api/v1/products/:id/image; undefined when there is none. */
+export const readProductImage = (id: number) => repo.images.find(kysely, id);
+
+/**
+ * Deletes a product for good (owner, 2026-12-12), only when nothing points at
  * it: no sale, purchase or stock movement (an opening stock is one). Otherwise
  * 409 PRODUCT_HAS_RECORDS: disable it instead. Unknown ids change nothing, as before.
  */
@@ -489,7 +530,7 @@ export const reads = {
   productCount: () => repo.products.countActive(kysely),
   /** Active products only, like the list. */
   product: (id: number) => repo.products.findActiveById(kysely, id),
-  /** The disabled ones (owner, 2026-12-06): GET /api/v1/products?active=0. */
+  /** The disabled ones (owner, 2026-12-12): GET /api/v1/products?active=0. */
   inactiveProducts: (page: PageRequest) => repo.products.listInactive(kysely, page.pageSize, page.offset),
   inactiveCount: () => repo.products.countInactive(kysely),
   movements: (page: PageRequest) => repo.movements.recent(kysely, page.pageSize, page.offset),

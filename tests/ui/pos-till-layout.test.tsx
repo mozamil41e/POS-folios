@@ -7,12 +7,12 @@ import { callback, cashier, CUSTOMER, DRINK, PRODUCT, resolves } from './fixture
 
 // The SUNMI till screen (2026-11-28): presentation only. What the cashier can
 // do, and what a sale sends, is covered by pos-terminal.test.tsx and the API tests.
-function renderPos() {
+function renderPos(products = [PRODUCT, DRINK]) {
   render(
     <PosTerminalView
       lang="en"
       currentUser={cashier()}
-      products={[PRODUCT, DRINK]}
+      products={products}
       customers={[CUSTOMER]}
       heldCarts={[]}
       onCheckout={resolves(true)}
@@ -25,6 +25,19 @@ function renderPos() {
 }
 
 describe('POS till screen', () => {
+  it("shows a product's picture beside its name instead of the tile (owner, 2026-12-12, option b)", () => {
+    renderPos([PRODUCT, { ...DRINK, image_updated_at: '2026-12-12T09:00:00.000Z' }]);
+    const card = screen.getByRole('button', { name: new RegExp(DRINK.name_en) });
+    const picture = card.querySelector('img');
+    expect(picture?.getAttribute('src')).toBe(`/api/v1/products/${DRINK.id}/image?v=2026-12-12T09%3A00%3A00.000Z`);
+    // Decorative (the name is beside it), loaded only when the card is shown.
+    expect(picture?.getAttribute('alt')).toBe('');
+    expect(picture?.getAttribute('loading')).toBe('lazy');
+    expect(card.querySelector('[aria-hidden="true"]')).toBeNull();
+    // Without a picture, the coloured tile as before.
+    expect(screen.getByRole('button', { name: /Grilled Chicken/ }).querySelector('img')).toBeNull();
+  });
+
   it('starts each product card with a decorative tile in its category colour', () => {
     renderPos();
     const card = screen.getByRole('button', { name: /Grilled Chicken/ });

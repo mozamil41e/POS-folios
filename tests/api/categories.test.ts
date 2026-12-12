@@ -177,10 +177,11 @@ describe('deleting, option (a) (R1.11c)', () => {
     expect((await api.del('/api/categories/999999')).status).toBe(404);
   });
 
-  it('frees hidden (deleted) products and never brings the category back on restart', async () => {
+  it('frees disabled products and never brings the category back on restart', async () => {
     const created = await api.post('/api/categories', { name_ar: 'موسمي' });
     const product = await api.post('/api/products', { sku: 'CAT-5', name_ar: 'صنف موسمي', sell_price: 4, category_id: created.body.category.id });
-    await api.del(`/api/products/${product.body.product.id}`); // soft delete: active = 0
+    // Disabled (owner, 2026-12-12; until then DELETE hid a product the same way): active = 0.
+    await api.post(`/api/products/${product.body.product.id}/deactivate`, {});
     expect((await api.del(`/api/categories/${created.body.category.id}`)).status).toBe(200);
     expect(await productRow(product.body.product.id)).toEqual({ category_id: null, category_ar: 'موسمي', category_en: 'موسمي' });
 

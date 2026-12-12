@@ -9,7 +9,7 @@ const CELL_INPUT = 'h-10 font-mono px-2 rounded-lg border border-slate-200 dark:
 
 interface PurchaseLinesProps {
   lines: DraftLine[];
-  /** The unit prices include VAT (owner, 2026-12-06); false: before VAT. */
+  /** The unit prices include VAT (owner, 2026-12-12); false: before VAT. */
   pricesIncludeVat: boolean;
   onChange: (productId: number, field: 'qty' | 'unit_cost' | 'tax_rate', value: number) => void;
   onRemove: (productId: number) => void;

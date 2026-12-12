@@ -182,6 +182,16 @@ export interface ProductsTable {
   category_id: number | null;
   /** stocked | dish | raw (migration 006, owner 2026-12-01). */
   kind: Generated<ProductKind>;
+  /** When its picture last changed; null without one (migration 007, owner 2026-12-12). */
+  image_updated_at: Generated<string | null>;
+}
+
+/** A product's picture (migration 007): never in a product list, served by GET /api/v1/products/:id/image. */
+export interface ProductImagesTable {
+  product_id: number;
+  image_type: string;
+  data: Buffer;
+  updated_at: string;
 }
 
 export interface PurchaseItemsTable {
@@ -305,6 +315,7 @@ export interface Database {
   invoices: InvoicesTable;
   login_attempts: LoginAttemptsTable;
   organization_settings: OrganizationSettingsTable;
+  product_images: ProductImagesTable;
   products: ProductsTable;
   purchase_items: PurchaseItemsTable;
   purchases: PurchasesTable;
@@ -328,7 +339,8 @@ export const TABLE_COLUMNS = {
   invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date', 'created_by', 'seller_name_ar', 'seller_name_en', 'seller_vat_number', 'seller_cr_number', 'seller_street_ar', 'seller_building_no', 'seller_city_ar', 'seller_postal_code', 'seller_country_code'],
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
   organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size', 'logo', 'logo_type', 'logo_updated_at'],
-  products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id', 'kind'],
+  product_images: ['product_id', 'image_type', 'data', 'updated_at'],
+  products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id', 'kind', 'image_updated_at'],
   purchase_items: ['id', 'purchase_id', 'product_id', 'sku', 'name_ar', 'name_en', 'qty', 'unit_cost', 'tax_rate', 'line_subtotal', 'line_vat', 'line_total'],
   purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at', 'business_date', 'created_by'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],

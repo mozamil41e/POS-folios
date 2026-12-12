@@ -29,7 +29,7 @@ interface PurchaseFormModalProps {
 /**
  * Records a supplier's invoice; saving adds the stock and updates the costs
  * (server). The prices are typed as the invoice shows them: VAT included by
- * default, or before VAT (owner, 2026-12-06, option 1b); the stored cost is
+ * default, or before VAT (owner, 2026-12-12, option 1b); the stored cost is
  * always before VAT. Stays open with what was typed when refused.
  */
 export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierId, onAddSupplier, onCreate, onNotify, onClose }: PurchaseFormModalProps) {

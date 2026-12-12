@@ -69,7 +69,7 @@ describe('recording a purchase', () => {
   });
 });
 
-// Owner, 2026-12-06 (option 1b): the prices as the supplier's invoice shows them.
+// Owner, 2026-12-12 (option 1b): the prices as the supplier's invoice shows them.
 describe('prices that include VAT', () => {
   const cost = async (id: number) => ((await t.one('SELECT cost_price FROM products WHERE id = ?', [id])) as { cost_price: number }).cost_price;
   type Item = { unit_cost: number; line_subtotal: number; line_vat: number; line_total: number };
@@ -192,7 +192,7 @@ describe('the old messages and codes, now with the line and field', () => {
       field: 'product_id',
     });
     const hidden = (await api('post', '/api/products', { sku: 'HIDDEN', name_ar: 'موقوف', sell_price: 1, tax_rate: 0 })).body.product.id;
-    // Disabled (owner, 2026-12-06; it used to be the soft delete).
+    // Disabled (owner, 2026-12-12; it used to be the soft delete).
     await request(t.app).post(`/api/products/${hidden}/deactivate`).set(bearer(adminToken));
     expect((await buy({ items: [line(hidden, 1)] })).body).toMatchObject({ code: 'PRODUCT_NOT_FOUND', line: 1 });
   });

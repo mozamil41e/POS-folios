@@ -71,6 +71,8 @@ export interface Product {
   created_at: string;
   updated_at: string;
   kind: ProductKind;
+  /** When its picture last changed, the version in its link; null or absent without one (owner, 2026-12-12). */
+  image_updated_at?: string | null;
 }
 
 export interface StockMovement {

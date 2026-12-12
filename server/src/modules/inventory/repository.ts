@@ -90,7 +90,7 @@ export const products = {
 
   /**
    * Whether a sale, a purchase or a stock movement (an opening stock is one)
-   * points at the product: then it is never deleted, only disabled (owner, 2026-12-06).
+   * points at the product: then it is never deleted, only disabled (owner, 2026-12-12).
    */
   async hasRecords(q: Executor, id: number): Promise<boolean> {
     const movement = await q.selectFrom('stock_movements').select('id').where('product_id', '=', id).limit(1).executeTakeFirst();
@@ -121,7 +121,7 @@ export const products = {
     return Number(row?.n ?? 0);
   },
 
-  /** The disabled products (owner, 2026-12-06), oldest first, for the inventory screen to bring back or delete. */
+  /** The disabled products (owner, 2026-12-12), oldest first, for the inventory screen to bring back or delete. */
   async listInactive(q: Executor, limit?: number, offset = 0): Promise<Product[]> {
     let query = q.selectFrom('products').selectAll().where('active', '=', 0).orderBy('id', 'asc');
     if (limit !== undefined) query = query.limit(limit).offset(offset);
@@ -131,6 +131,36 @@ export const products = {
   async countInactive(q: Executor): Promise<number> {
     const row = await q.selectFrom('products').select((eb) => eb.fn.countAll<number>().as('n')).where('active', '=', 0).executeTakeFirst();
     return Number(row?.n ?? 0);
+  },
+};
+
+// ---------------------------------------------------------- product images
+
+/** A product's picture (owner, 2026-12-12), kept apart so product reads never carry its bytes. */
+export interface StoredImage {
+  data: Buffer;
+  type: string;
+}
+
+export const images = {
+  async find(q: Executor, productId: number): Promise<StoredImage | undefined> {
+    const row = await q.selectFrom('product_images').select(['data', 'image_type']).where('product_id', '=', productId).executeTakeFirst();
+    return row && { data: row.data, type: row.image_type };
+  },
+
+  /** Stores or replaces the picture, and puts its time on the product (the version in its link). */
+  async save(q: Executor, productId: number, image: StoredImage, at: string): Promise<void> {
+    await q
+      .insertInto('product_images')
+      .values({ product_id: productId, image_type: image.type, data: image.data, updated_at: at })
+      .onDuplicateKeyUpdate({ image_type: image.type, data: image.data, updated_at: at })
+      .execute();
+    await q.updateTable('products').set({ image_updated_at: at }).where('id', '=', productId).execute();
+  },
+
+  async remove(q: Executor, productId: number): Promise<void> {
+    await q.deleteFrom('product_images').where('product_id', '=', productId).execute();
+    await q.updateTable('products').set({ image_updated_at: null }).where('id', '=', productId).execute();
   },
 };
 

@@ -70,7 +70,7 @@ describe('VAT and line helpers (R2.2)', () => {
   });
 });
 
-// Owner, 2026-12-06 (option 1b): purchase prices with or without VAT.
+// Owner, 2026-12-12 (option 1b): purchase prices with or without VAT.
 describe('purchase lines', () => {
   it('add the VAT to prices before it, and take it out of prices that include it', () => {
     expect(purchaseLineAmounts(10, 3, 15, false)).toEqual({ subtotal: 30, vat: 4.5, total: 34.5 });

@@ -175,7 +175,7 @@ const cases: Case[] = [
   { name: 'renames a category', screen: 'inventory', handler: 'onUpdateCategory', args: [2, { name_ar: 'مشروبات باردة', name_en: '' }], route: 'PUT /api/categories/2', reply: { status: 200, body: { categories: CATEGORIES } }, sends: { name_ar: 'مشروبات باردة', name_en: '' }, returns: true, message: 'تم تحديث التصنيف وأصنافه' },
   { name: 'deletes a category', screen: 'inventory', handler: 'onDeleteCategory', args: [2], route: 'DELETE /api/categories/2', reply: { status: 200, body: { categories: [CATEGORIES[0]] } }, returns: true, message: 'تم حذف التصنيف', after: { prop: 'categories', equals: [CATEGORIES[0]] } },
   { name: 'reorders the categories quietly', screen: 'inventory', handler: 'onReorderCategories', args: [[2, 1]], route: 'POST /api/categories/order', reply: { status: 200, body: { categories: CATEGORIES } }, sends: { ids: [2, 1] }, returns: true, message: '' },
-  // Disabled, enabled again and deleted for good (owner, 2026-12-06): the answer carries the lists.
+  // Disabled, enabled again and deleted for good (owner, 2026-12-12): the answer carries the lists.
   { name: 'disables a product', screen: 'inventory', handler: 'onSetProductActive', args: [11, false], route: 'POST /api/products/11/deactivate', reply: { status: 200, body: { products: [], categories: CATEGORIES } }, returns: true, message: 'تم تعطيل الصنف', after: { prop: 'products', equals: [] } },
   { name: 'enables a product', screen: 'inventory', handler: 'onSetProductActive', args: [23, true], route: 'POST /api/products/23/activate', reply: { status: 200, body: { products: RESTOCKED, categories: CATEGORIES } }, returns: true, message: 'تم تفعيل الصنف', after: { prop: 'products', equals: RESTOCKED } },
   { name: 'deletes a product for good', screen: 'inventory', handler: 'onDeleteProduct', args: [11], route: 'DELETE /api/products/11', reply: { status: 200, body: { products: [], categories: CATEGORIES } }, returns: true, message: 'تم حذف الصنف نهائياً', after: { prop: 'products', equals: [] } },
@@ -352,6 +352,40 @@ describe('the audit log and the session', () => {
     await open('sales');
     expect(await save('sales', 'onExportInvoices', {})).toBeNull();
     expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
+  // The product's picture (owner, 2026-12-12): sent after the product's own save.
+  it('adds a product, then its picture, and the list gets the picture', async () => {
+    const added = { ...PRODUCT, id: 12, sku: 'NEW-1' };
+    routes['POST /api/products'] = () => ({ status: 201, body: { product: added, products: [PRODUCT, added], categories: CATEGORIES, movements: [] } });
+    routes['PUT /api/v1/products/12/image'] = () => ({ status: 200, body: { data: { ...added, image_updated_at: '2026-12-12T09:00:00.000Z' } } });
+    await open('inventory');
+    expect(await save('inventory', 'onCreateProduct', { sku: 'NEW-1' }, 'data:image/jpeg;base64,/9j/4AAQ')).toBe(true);
+    expect(sent.slice(-2).map((r) => `${r.method} ${r.path}`)).toEqual(['POST /api/products', 'PUT /api/v1/products/12/image']);
+    expect(lastSent().body).toEqual({ image: 'data:image/jpeg;base64,/9j/4AAQ' });
+    expect(toast()).toBe('تمت إضافة الصنف بنجاح');
+    await waitFor(() => expect(seen.inventory.products).toEqual([PRODUCT, { ...added, image_updated_at: '2026-12-12T09:00:00.000Z' }]));
+  });
+
+  it("removes a product's picture with its save", async () => {
+    const pictured = { ...PRODUCT, image_updated_at: '2026-12-12T09:00:00.000Z' };
+    routes['PUT /api/products/11'] = () => ({ status: 200, body: { products: [pictured] } });
+    routes['DELETE /api/v1/products/11/image'] = () => ({ status: 200, body: { data: { ...PRODUCT, image_updated_at: null } } });
+    await open('inventory');
+    expect(await save('inventory', 'onUpdateProduct', 11, { sell_price: 32 }, null)).toBe(true);
+    expect(`${lastSent().method} ${lastSent().path}`).toBe('DELETE /api/v1/products/11/image');
+    expect(toast()).toBe('تم تحديث بيانات الصنف');
+    await waitFor(() => expect(seen.inventory.products).toEqual([{ ...PRODUCT, image_updated_at: null }]));
+  });
+
+  it('keeps the saved product when its picture is refused, and says why', async () => {
+    routes['PUT /api/products/11'] = () => ({ status: 200, body: { products: RESTOCKED } });
+    routes['PUT /api/v1/products/11/image'] = () => ({ status: 400, body: { error: { code: 'VALIDATION_FAILED', message: 'x', details: { field: 'image', reason: 'TOO_LARGE' } } } });
+    await open('inventory');
+    // The product is saved: the form closes, and the message says what went wrong.
+    expect(await save('inventory', 'onUpdateProduct', 11, { sell_price: 32 }, 'data:image/jpeg;base64,/9j/4AAQ')).toBe(true);
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+    await waitFor(() => expect(seen.inventory.products).toEqual(RESTOCKED));
   });
 
   it('reads the disabled products for the inventory filter, quietly', async () => {

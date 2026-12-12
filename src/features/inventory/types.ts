@@ -21,6 +21,12 @@ export type ProductPayload = {
   kind: ProductKind;
 };
 
+/**
+ * A change of the product's picture made in its form (owner, 2026-12-12),
+ * sent after the product is saved: a data URL to store, null to remove it.
+ */
+export type ProductImageChange = string | null;
+
 export type MovementType = 'purchase' | 'adjustment' | 'return';
 
 /** A manual stock movement (POST /api/inventory/movement). */

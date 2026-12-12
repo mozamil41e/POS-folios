@@ -53,13 +53,13 @@ export function createInventoryRouter(): Router {
     sendScoped(res, { products: await lists.products(), categories: await lists.categories() });
   });
 
-  // Deleted for good only with no records, else 409 PRODUCT_HAS_RECORDS (owner, 2026-12-06).
+  // Deleted for good only with no records, else 409 PRODUCT_HAS_RECORDS (owner, 2026-12-12).
   router.delete('/api/products/:id', ...manage, async (req, res) => {
     await service.deleteProduct(Number(req.params.id), actorOf(res));
     sendScoped(res, { products: await lists.products(), categories: await lists.categories() });
   });
 
-  // Disabled and enabled again (owner, 2026-12-06); the screen's answer carries the lists.
+  // Disabled and enabled again (owner, 2026-12-12); the screen's answer carries the lists.
   for (const [action, active] of [['deactivate', false], ['activate', true]] as const) {
     router.post(`/api/products/:id/${action}`, ...manage, async (req, res) => {
       await service.setProductActive(Number(req.params.id), active, actorOf(res));
@@ -99,7 +99,7 @@ export function createInventoryRouter(): Router {
 
   router.get('/api/v1/products', ...canView('products'), async (req, res) => {
     const page = pageFrom(req);
-    // active=0: the disabled products instead (owner, 2026-12-06).
+    // active=0: the disabled products instead (owner, 2026-12-12).
     if (req.query.active === '0') {
       const rows = await service.reads.inactiveProducts(page);
       sendList(res, scopedFor(res, 'products', rows), pageMeta(page, await service.reads.inactiveCount()));
@@ -113,6 +113,20 @@ export function createInventoryRouter(): Router {
     const product = await service.reads.product(Number(req.params.id));
     if (!product) throw new NotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
     sendData(res, scopedFor(res, 'product', product));
+  });
+
+  /**
+   * A product's picture (owner, 2026-12-12), for whoever sees products (the
+   * till included). The link carries the picture's time (?v=image_updated_at),
+   * so a new picture is a new link and this answer can be kept a year; private,
+   * as it needs the session. It replaces the no-store every /api answer starts with.
+   */
+  router.get('/api/v1/products/:id/image', ...canView('products'), async (req, res) => {
+    const image = await service.readProductImage(Number(req.params.id));
+    if (!image) throw new NotFoundError('IMAGE_NOT_FOUND', 'The product has no picture.');
+    res.setHeader('Content-Type', image.type);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.end(image.data);
   });
 
   router.get('/api/v1/categories', ...canView('categories'), async (_req, res) => {
@@ -138,7 +152,7 @@ export function createInventoryRouter(): Router {
     sendData(res, scopedFor(res, 'product', await lists.product(id)));
   });
 
-  // Disabled and enabled again (owner, 2026-12-06): the product as it now is.
+  // Disabled and enabled again (owner, 2026-12-12): the product as it now is.
   for (const [action, active] of [['deactivate', false], ['activate', true]] as const) {
     router.post(`/api/v1/products/:id/${action}`, ...manage, async (req, res) => {
       const id = Number(req.params.id);
@@ -147,8 +161,21 @@ export function createInventoryRouter(): Router {
     });
   }
 
+  // Its picture (owner, 2026-12-12): both answer with the product (its new image_updated_at).
+  router.put('/api/v1/products/:id/image', ...manage, async (req, res) => {
+    const id = Number(req.params.id);
+    await service.setProductImage(id, req.body as Record<string, unknown>, actorOf(res));
+    sendData(res, scopedFor(res, 'product', await lists.product(id)));
+  });
+
+  router.delete('/api/v1/products/:id/image', ...manage, async (req, res) => {
+    const id = Number(req.params.id);
+    await service.removeProductImage(id, actorOf(res));
+    sendData(res, scopedFor(res, 'product', await lists.product(id)));
+  });
+
   // Deleted for good only with no sale, purchase or movement, else 409 PRODUCT_HAS_RECORDS
-  // (owner, 2026-12-06); unknown ids change nothing.
+  // (owner, 2026-12-12); unknown ids change nothing.
   router.delete('/api/v1/products/:id', ...manage, async (req, res) => {
     await service.deleteProduct(Number(req.params.id), actorOf(res));
     res.status(204).end();

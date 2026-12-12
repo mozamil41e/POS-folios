@@ -161,6 +161,8 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       { name: 'fk_invoice_items_product', table: 'invoice_items', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_invoices_created_by', table: 'invoices', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_invoices_customer', table: 'invoices', references: 'customers', onDelete: 'RESTRICT' },
+      // 007: a product's picture belongs to it, and goes with a product deleted for good.
+      { name: 'fk_product_images_product', table: 'product_images', references: 'products', onDelete: 'CASCADE' },
       { name: 'fk_products_category', table: 'products', references: 'categories', onDelete: 'SET NULL' },
       { name: 'fk_purchase_items_product', table: 'purchase_items', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_purchase_items_purchase', table: 'purchase_items', references: 'purchases', onDelete: 'RESTRICT' },

@@ -3,7 +3,7 @@ import type { ImportReport } from '../../../shared/schemas/product-import';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
-import type { ProductPayload, StockMovementPayload } from './types';
+import type { ProductImageChange, ProductPayload, StockMovementPayload } from './types';
 
 type CatalogAnswer = {
   products?: BootstrapPayload['products'];
@@ -17,24 +17,45 @@ export function inventoryActions(api: WorkspaceApi) {
   // Product and category answers may carry any of these lists; merge what came back.
   const mergeCatalog = (body: CatalogAnswer) => api.merge({ products: body.products, categories: body.categories, movements: body.movements });
 
+  /**
+   * The picture chosen in the form (owner, 2026-12-12), once the product is
+   * saved; the product list the save answered gets its new version. False
+   * when it failed (already said: the product itself is saved).
+   */
+  const savePicture = async (id: number, image: ProductImageChange, products: Product[] | undefined): Promise<boolean> => {
+    const url = `/api/v1/products/${id}/image`;
+    const body =
+      image === null
+        ? await api.call<{ data: Product }>(url, { method: 'DELETE' }, 'Failed to remove the picture')
+        : await api.call<{ data: Product }>(url, jsonRequest('PUT', { image }), 'Failed to save the picture');
+    if (!body?.data) return false;
+    const stamp = body.data.image_updated_at ?? null;
+    if (products) api.merge({ products: products.map((p) => (p.id === id ? { ...p, image_updated_at: stamp } : p)) });
+    return true;
+  };
+
   return {
-    createProduct: async (payload: ProductPayload): Promise<boolean> => {
-      const body = await api.call<CatalogAnswer>('/api/products', jsonRequest('POST', payload), 'Failed to add product');
+    /** `image`: the picture chosen in the form, sent once the product exists. */
+    createProduct: async (payload: ProductPayload, image?: ProductImageChange): Promise<boolean> => {
+      const body = await api.call<CatalogAnswer & { product?: Product }>('/api/products', jsonRequest('POST', payload), 'Failed to add product');
       if (!body) return false;
       mergeCatalog(body);
+      if (typeof image === 'string' && body.product && !(await savePicture(body.product.id, image, body.products))) return true;
       api.notify(t.productAdded);
       return true;
     },
 
-    updateProduct: async (id: number, payload: ProductPayload): Promise<boolean> => {
+    /** `image`: a new picture, or null to remove it; left out, the picture stays. */
+    updateProduct: async (id: number, payload: ProductPayload, image?: ProductImageChange): Promise<boolean> => {
       const body = await api.call<CatalogAnswer>(`/api/products/${id}`, jsonRequest('PUT', payload), 'Failed to update product');
       if (!body) return false;
       mergeCatalog(body);
+      if (image !== undefined && !(await savePicture(id, image, body.products))) return true;
       api.notify(t.productUpdated);
       return true;
     },
 
-    /** Disables or enables a product (owner, 2026-12-06); the answer carries the lists. */
+    /** Disables or enables a product (owner, 2026-12-12); the answer carries the lists. */
     setProductActive: async (id: number, active: boolean): Promise<boolean> => {
       const url = `/api/products/${id}/${active ? 'activate' : 'deactivate'}`;
       const body = await api.call<CatalogAnswer>(url, { method: 'POST' }, active ? 'Failed to enable product' : 'Failed to disable product');
