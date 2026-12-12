@@ -1,4 +1,4 @@
-import type { Insertable, Kysely, Updateable } from 'kysely';
+import { sql, type Insertable, type Kysely, type Updateable } from 'kysely';
 import type { Category, Product, StockMovement } from '../../../../shared/types.ts';
 import { isDuplicateKey } from '../../db/errors.ts';
 import type { Database, ProductsTable } from '../../db/schema.ts';
@@ -79,9 +79,48 @@ export const products = {
     return new Set(rows.map((r) => r.sku));
   },
 
+  /**
+   * A new product goes last on the till (owner, 2026-12-12). Not locked: two
+   * products added at once may share a place, and ties go by id.
+   */
   async insert(q: Executor, values: Insertable<ProductsTable>): Promise<number> {
-    const result = await q.insertInto('products').values(values).executeTakeFirstOrThrow();
+    const last = await q
+      .selectFrom('products')
+      .select((eb) => eb.fn.coalesce(eb.fn.max('sort_order'), eb.val(0)).as('max'))
+      .executeTakeFirst();
+    const result = await q
+      .insertInto('products')
+      .values({ sort_order: Number(last?.max ?? 0) + 1, ...values })
+      .executeTakeFirstOrThrow();
     return Number(result.insertId);
+  },
+
+  /** The active products' ids; `{ forUpdate: true }` locks them (the till's order is saved against them). */
+  async activeIds(q: Executor, options: ReadOptions = {}): Promise<number[]> {
+    const rows = await q
+      .selectFrom('products')
+      .select('id')
+      .where('active', '=', 1)
+      .orderBy('id', 'asc')
+      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
+      .execute();
+    return rows.map((r) => Number(r.id));
+  },
+
+  /** Each product takes its place in `ids` (1 first), a few hundred per statement. */
+  async reorder(q: Executor, ids: readonly number[]): Promise<void> {
+    for (let start = 0; start < ids.length; start += 500) {
+      const chunk = ids.slice(start, start + 500);
+      const places = sql.join(
+        chunk.map((id, i) => sql`WHEN ${id} THEN ${start + i + 1}`),
+        sql` `
+      );
+      await q
+        .updateTable('products')
+        .set({ sort_order: sql<number>`CASE id ${places} END` })
+        .where('id', 'in', chunk)
+        .execute();
+    }
   },
 
   async update(q: Executor, id: number, values: Updateable<ProductsTable>): Promise<void> {

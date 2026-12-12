@@ -71,6 +71,8 @@ export const INPUT_LIMITS = {
   maxQty: 1_000_000,
   maxSortOrder: 100_000,
   maxCategories: 500,
+  // The till's arrange mode sends every active product at once (owner, 2026-12-12).
+  maxProducts: 10_000,
 } as const;
 
 export type Raw = Record<string, unknown>;

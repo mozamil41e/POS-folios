@@ -123,6 +123,14 @@ export function inventoryActions(api: WorkspaceApi) {
       return true;
     },
 
+    /** The till's order of the active products (owner, 2026-12-12); the till says when it is saved. */
+    reorderProducts: async (ids: number[]): Promise<boolean> => {
+      const body = await api.call<CatalogAnswer>('/api/products/order', jsonRequest('POST', { ids }), 'Failed to save the product order');
+      if (!body) return false;
+      mergeCatalog(body);
+      return true;
+    },
+
     stockMovement: async (payload: StockMovementPayload & { reference_no?: string }): Promise<boolean> => {
       const body = await api.call<CatalogAnswer>('/api/inventory/movement', jsonRequest('POST', payload), 'Movement failed');
       if (!body) return false;

@@ -30,6 +30,7 @@ export const ACTION_LABELS: Record<AuditAction, Text> = {
   'category.update': { ar: 'تعديل تصنيف', en: 'Category changed' },
   'category.delete': { ar: 'حذف تصنيف', en: 'Category deleted' },
   'category.reorder': { ar: 'ترتيب التصنيفات', en: 'Categories reordered' },
+  'product.reorder': { ar: 'ترتيب الأصناف في شاشة البيع', en: 'Till products reordered' },
   'customer.create': { ar: 'إضافة عميل', en: 'Customer added' },
   'customer.update': { ar: 'تعديل عميل', en: 'Customer changed' },
   'supplier.create': { ar: 'إضافة مورد', en: 'Supplier added' },

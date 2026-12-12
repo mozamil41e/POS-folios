@@ -84,6 +84,11 @@ export interface Product {
   kind: ProductKind;
   /** When its picture last changed, the version in its link; null or absent without one (owner, 2026-12-12). */
   image_updated_at?: string | null;
+  /**
+   * Its place on the till, 1 first, ties by id: one order for every device,
+   * set in the till's arrange mode (owner, 2026-12-12). A new product goes last.
+   */
+  sort_order?: number;
 }
 
 export interface StockMovement {

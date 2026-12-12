@@ -379,6 +379,8 @@ function PosWorkspace({
                 onHoldCart={sales.holdCart}
                 onDeleteHeldCart={sales.deleteHeldCart}
                 onCreateCustomer={sales.createCustomer}
+                onReorderProducts={inventory.reorderProducts}
+                onReorderCategories={inventory.reorderCategories}
                 onNotify={notify}
               />
             )}

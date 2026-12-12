@@ -92,6 +92,8 @@ export const AUDIT_ACTIONS = {
   CATEGORY_UPDATE: 'category.update',
   CATEGORY_DELETE: 'category.delete',
   CATEGORY_REORDER: 'category.reorder',
+  // The till's order of the products (owner, 2026-12-12).
+  PRODUCT_REORDER: 'product.reorder',
   CUSTOMER_CREATE: 'customer.create',
   CUSTOMER_UPDATE: 'customer.update',
   SUPPLIER_CREATE: 'supplier.create',

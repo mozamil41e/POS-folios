@@ -131,6 +131,7 @@
 | `PUT` | `/api/v1/products/:id/image` | `inventory.manage` | رفع صورة الصنف |
 | `GET` | `/api/v1/products/:id/image` | قراءة `products` | صورة الصنف |
 | `DELETE` | `/api/v1/products/:id/image` | `inventory.manage` | حذف صورة الصنف |
+| `PUT` | `/api/v1/products/order` | `inventory.manage` | ترتيب الأصناف في شاشة البيع |
 | `POST` | `/api/v1/products/import` | `inventory.manage` | استيراد الأصناف من CSV (معاينة افتراضياً) |
 | `POST` | `/api/v1/products/:id/deactivate` | `inventory.manage` | تعطيل صنف: يختفي من البيع والنماذج وتقارير المخزون وتبقى مستنداته |
 | `DELETE` | `/api/v1/products/:id` | `inventory.manage` | حذف صنف نهائياً إن لم تكن عليه أي حركة، وإلا يُعطَّل |

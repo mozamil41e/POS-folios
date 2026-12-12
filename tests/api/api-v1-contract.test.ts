@@ -89,6 +89,8 @@ describe('the v1 write contract', () => {
     await write('patch', '/api/v1/products/:id', `/api/v1/products/${productId}`, { sell_price: 11 });
     const ids = ((await request(t.app).get('/api/v1/categories').set('Authorization', `Bearer ${token}`)).body.data as Array<{ id: number }>).map((c) => c.id);
     await write('put', '/api/v1/categories/order', '/api/v1/categories/order', { ids: [...ids].reverse() });
+    const productIds = ((await request(t.app).get('/api/v1/products?pageSize=200').set('Authorization', `Bearer ${token}`)).body.data as Array<{ id: number }>).map((p) => p.id);
+    await write('put', '/api/v1/products/order', '/api/v1/products/order', { ids: [...productIds].reverse() });
     await write('post', '/api/v1/products/import', '/api/v1/products/import', { csv: 'الباركود,الاسم بالعربية,سعر البيع\nX-1,قهوة,9\n', dryRun: true });
     await write('post', '/api/v1/stock-movements', '/api/v1/stock-movements', { product_id: productId, type: 'adjustment', qty: -1 });
 

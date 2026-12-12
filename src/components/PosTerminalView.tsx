@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
   Barcode,
   CreditCard,
   LayoutGrid,
@@ -34,35 +35,15 @@ import { newIdempotencyKey } from '../idempotency';
 import { productImageUrl } from '../images';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { fieldsOf, formatErrors, keypadFor, numberKeys, typedValue } from '../ui/formats';
+import { lazyScreen } from '../stale-build';
+import { byTillOrder } from '../till-order';
+import { CHOICE_BASE, CHOICE_OFF, CHOICE_ON, initialOf, tileColourAt } from './till-look';
+import type { TillOrder } from './TillArrange';
 
-// The products have no pictures, so each product card starts with a coloured
-// tile and its first letter. Each category has its own colour, taken from this
-// palette in tab order (so neighbouring tabs never share one), which lets the
-// cashier tell sections apart at a glance on the till's touch screen.
-const TILE_COLOURS = [
-  'bg-emerald-600',
-  'bg-sky-600',
-  'bg-amber-500',
-  'bg-rose-500',
-  'bg-violet-600',
-  'bg-teal-600',
-  'bg-indigo-600',
-  'bg-orange-500',
-];
+export { tileColourAt };
 
-export function tileColourAt(index: number): string {
-  return TILE_COLOURS[index % TILE_COLOURS.length] ?? 'bg-slate-500';
-}
-
-const initialOf = (name: string) => Array.from(name.trim())[0] ?? '•';
-
-// Touch choices (categories, invoice type, payment method): one look, at least
-// 48px high; `active:` gives the press feedback hover cannot give on touch.
-const CHOICE_BASE =
-  'inline-flex items-center justify-center rounded-xl border text-sm font-semibold transition-colors whitespace-nowrap shrink-0';
-const CHOICE_ON = 'bg-emerald-600 border-emerald-600 text-white';
-const CHOICE_OFF =
-  'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-500 active:bg-emerald-50 dark:active:bg-emerald-950/40';
+// The arrange mode and its drag library load only when opened (owner, 2026-12-12).
+const TillArrange = lazyScreen(() => import('./TillArrange').then((m) => m.TillArrange));
 
 export interface CartLine {
   product: Product;
@@ -132,6 +113,9 @@ interface PosTerminalViewProps {
     address_ar: string;
     phone: string;
   }) => Promise<number>;
+  /** The till's order (owner, 2026-12-12): with inventory.manage, the arrange mode saves through these. */
+  onReorderProducts?: (ids: number[]) => Promise<boolean>;
+  onReorderCategories?: (ids: number[]) => Promise<boolean>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -148,6 +132,8 @@ export function PosTerminalView({
   onHoldCart,
   onDeleteHeldCart,
   onCreateCustomer,
+  onReorderProducts,
+  onReorderCategories,
   onNotify,
   isFullscreen = false,
   onToggleFullscreen,
@@ -165,6 +151,8 @@ export function PosTerminalView({
   const canDiscount = hasPermission(currentUser, 'pos.discount');
   const canHold = hasPermission(currentUser, 'pos.hold');
   const canAddCustomer = hasPermission(currentUser, 'customers.manage');
+  const canArrange = hasPermission(currentUser, 'inventory.manage') && onReorderProducts !== undefined && onReorderCategories !== undefined;
+  const [arranging, setArranging] = useState(false);
 
   const [barcodeInput, setBarcodeInput] = useState('');
   const [search, setSearch] = useState('');
@@ -200,7 +188,8 @@ export function PosTerminalView({
       if (e.key === 'F2') {
         e.preventDefault();
         barcodeRef.current?.focus();
-      } else if (e.key === 'Escape' && isFullscreen && onToggleFullscreen) {
+      } else if (e.key === 'Escape' && isFullscreen && onToggleFullscreen && !arranging) {
+        // While arranging, Escape belongs to the drag (it puts the item back).
         if (showNewCustomer) {
           setShowNewCustomer(false);
         } else if (showHeldDrawer) {
@@ -213,11 +202,12 @@ export function PosTerminalView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isFullscreen, onToggleFullscreen, showNewCustomer, showHeldDrawer]);
+  }, [isFullscreen, onToggleFullscreen, showNewCustomer, showHeldDrawer, arranging]);
 
   // Raw materials are bought and counted, never sold (owner, 2026-12-01): the
-  // till never shows them, nor a category that holds nothing else.
-  const sellable = useMemo(() => products.filter(isSellable), [products]);
+  // till never shows them, nor a category that holds nothing else. They come
+  // in the order set in the arrange mode (owner, 2026-12-12).
+  const sellable = useMemo(() => products.filter(isSellable).sort(byTillOrder), [products]);
 
   const categories = useMemo(() => {
     const map = new Map<string, { ar: string; en: string }>();
@@ -515,6 +505,14 @@ export function PosTerminalView({
     });
   };
 
+  /** The arrange mode's save: the categories, then the products; one message once both are saved. */
+  const saveArrangement = async (order: TillOrder): Promise<boolean> => {
+    if (order.categories && !(await onReorderCategories?.(order.categories))) return false;
+    if (order.products && !(await onReorderProducts?.(order.products))) return false;
+    onNotify(t.arrangementSaved);
+    return true;
+  };
+
   return (
     // Till layout (SUNMI T2, 1920×1080 touch): products on the start side, the
     // cart on the end side. On large screens the till fills the height App
@@ -522,8 +520,21 @@ export function PosTerminalView({
     // stay on top while only the product grid scrolls under them (owner,
     // 2026-11-29), and the cart scrolls on its own.
     <div className="flex flex-col lg:flex-row gap-4 lg:flex-1 lg:min-h-0">
-      {/* Main Catalog & Scanner Column */}
-      <div className="w-full lg:flex-1 min-w-0 flex flex-col gap-4 lg:min-h-0">
+      {arranging && (
+        <Suspense fallback={<div className="w-full lg:flex-1 p-12 text-center text-base text-slate-500">{t.arrangeLoading}</div>}>
+          <TillArrange
+            lang={lang}
+            products={products}
+            categories={categoryList}
+            colourOf={tileColourOf}
+            onSave={saveArrangement}
+            onClose={() => setArranging(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Main Catalog & Scanner Column: hidden, not unmounted, while arranging (the search and tab stay). */}
+      <div className={`w-full lg:flex-1 min-w-0 flex-col gap-4 lg:min-h-0 ${arranging ? 'hidden' : 'flex'}`}>
         {/* Scanner & Search Bar */}
         <div className="shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 space-y-3">
           <div className="flex flex-col md:flex-row gap-3">
@@ -559,6 +570,20 @@ export function PosTerminalView({
                 className="w-full h-12 ps-10 pe-3 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700"
               />
             </div>
+
+            {canArrange && (
+              <button
+                type="button"
+                onClick={() => setArranging(true)}
+                title={t.arrangeProducts}
+                aria-label={t.arrangeProducts}
+                className="inline-flex items-center justify-center gap-2 h-12 min-w-12 px-3 2xl:px-4 text-sm font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 active:bg-emerald-100 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300 dark:hover:border-emerald-800"
+              >
+                <ArrowUpDown className="w-5 h-5 shrink-0" aria-hidden="true" />
+                {/* Icon only beside the side navigation, as the fullscreen button. */}
+                <span className="hidden 2xl:inline">{t.arrangeProducts}</span>
+              </button>
+            )}
 
             {onToggleFullscreen && (
               <button

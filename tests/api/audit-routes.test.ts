@@ -43,6 +43,7 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'DELETE /api/v1/products/:id/image': A.PRODUCT_UPDATE,
   'PATCH /api/v1/categories/:id': A.CATEGORY_UPDATE,
   'PUT /api/v1/categories/order': A.CATEGORY_REORDER,
+  'PUT /api/v1/products/order': A.PRODUCT_REORDER,
   // The documented example is a preview (dryRun): nothing is saved.
   'POST /api/v1/products/import': null,
   'POST /api/v1/stock-movements': A.STOCK_MOVEMENT,

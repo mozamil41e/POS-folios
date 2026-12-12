@@ -192,6 +192,8 @@ export interface ProductsTable {
   kind: Generated<ProductKind>;
   /** When its picture last changed; null without one (migration 007, owner 2026-12-12). */
   image_updated_at: Generated<string | null>;
+  /** Its place on the till, 1 first, ties by id (migration 010, owner 2026-12-12). */
+  sort_order: Generated<number>;
 }
 
 /** A product's picture (migration 007): never in a product list, served by GET /api/v1/products/:id/image. */
@@ -353,7 +355,7 @@ export const TABLE_COLUMNS = {
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
   organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size', 'logo', 'logo_type', 'logo_updated_at', 'print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled'],
   product_images: ['product_id', 'image_type', 'data', 'updated_at'],
-  products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id', 'kind', 'image_updated_at'],
+  products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id', 'kind', 'image_updated_at', 'sort_order'],
   purchase_items: ['id', 'purchase_id', 'product_id', 'sku', 'name_ar', 'name_en', 'qty', 'unit_cost', 'tax_rate', 'line_subtotal', 'line_vat', 'line_total'],
   purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at', 'business_date', 'created_by', 'status', 'void_reason', 'voided_at', 'voided_by'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],

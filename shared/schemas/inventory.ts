@@ -242,6 +242,22 @@ export function parseCategoryOrder(raw: Raw): Parsed<number[]> {
   return { ok: true, value: ids as number[] };
 }
 
+/**
+ * The till's order of the products (owner, 2026-12-12): every active product
+ * id once, in the new order. The service checks the list against the products.
+ */
+export function parseProductOrder(raw: Raw): Parsed<number[]> {
+  const ids: unknown = raw.ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > INPUT_LIMITS.maxProducts) {
+    return fail([{ field: 'ids', reason: 'REQUIRED', message: 'ids must list the products in their new order.' }]);
+  }
+  const value = ids.filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0);
+  if (value.length !== ids.length || new Set(value).size !== value.length) {
+    return fail([{ field: 'ids', reason: 'INVALID_CHOICE', message: 'ids must be distinct product ids.' }]);
+  }
+  return { ok: true, value };
+}
+
 // ---------------------------------------------------------- stock movements
 
 export type MovementType = 'purchase' | 'adjustment' | 'return';

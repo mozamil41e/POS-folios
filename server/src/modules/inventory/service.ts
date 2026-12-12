@@ -7,6 +7,7 @@ import {
   parseMovement,
   parseOpeningStock,
   parseProduct,
+  parseProductOrder,
   type CategoryRef,
 } from '../../../../shared/schemas/inventory.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
@@ -546,6 +547,29 @@ export async function reorderCategories(raw: Raw, actor: Actor): Promise<void> {
   await withTransaction(async (trx) => {
     await repo.categories.reorder(trx, ids);
     await recordAudit(trx, actor, { action: AUDIT_ACTIONS.CATEGORY_REORDER, entityId: null, details: { order: ids } });
+  });
+}
+
+/**
+ * The till's order of the products (owner, 2026-12-12, options 1a 2a 3a):
+ * one order for every device, every active product listed once. A product
+ * added, disabled or enabled while the till was being arranged makes the list
+ * stale: 409, and the screen asks again rather than guessing where it goes.
+ */
+export async function reorderProducts(raw: Raw, actor: Actor): Promise<void> {
+  const ids = valueOrThrow(parseProductOrder(raw));
+  await withTransaction(async (trx) => {
+    // Locked: two arrangements saved at once wait for each other.
+    const active = new Set(await repo.products.activeIds(trx, { forUpdate: true }));
+    if (ids.length !== active.size || !ids.every((id) => active.has(id))) {
+      throw new ConflictError('PRODUCT_ORDER_STALE', 'The products changed while they were being arranged: load them again.');
+    }
+    await repo.products.reorder(trx, ids);
+    await recordAudit(trx, actor, {
+      action: AUDIT_ACTIONS.PRODUCT_REORDER,
+      entityId: null,
+      details: { products: ids.length, order: ids },
+    });
   });
 }
 

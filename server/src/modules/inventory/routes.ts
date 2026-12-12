@@ -48,6 +48,12 @@ export function createInventoryRouter(): Router {
     });
   });
 
+  // The till's order of the products (owner, 2026-12-12): the screen's answer carries the list.
+  router.post('/api/products/order', ...manage, async (req, res) => {
+    await service.reorderProducts(req.body as Record<string, unknown>, actorOf(res));
+    sendScoped(res, { products: await lists.products() });
+  });
+
   router.put('/api/products/:id', ...manage, async (req, res) => {
     await service.updateProduct(Number(req.params.id), req.body as Record<string, unknown>, actorOf(res));
     sendScoped(res, { products: await lists.products(), categories: await lists.categories() });
@@ -144,6 +150,12 @@ export function createInventoryRouter(): Router {
   router.post('/api/v1/products', ...manage, async (req, res) => {
     const id = await service.createProduct(req.body as Record<string, unknown>, actorOf(res));
     sendData(res, scopedFor(res, 'product', await lists.product(id)), 201);
+  });
+
+  // The till's order of all active products: answers with them (owner, 2026-12-12).
+  router.put('/api/v1/products/order', ...manage, async (req, res) => {
+    await service.reorderProducts(req.body as Record<string, unknown>, actorOf(res));
+    sendAll(res, scopedFor(res, 'products', await lists.products()));
   });
 
   router.patch('/api/v1/products/:id', ...manage, async (req, res) => {
