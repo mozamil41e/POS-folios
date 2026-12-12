@@ -4206,7 +4206,7 @@
         "tags": [
           "Products"
         ],
-        "summary": "Active products, oldest first",
+        "summary": "Active products, oldest first; active=0: the disabled ones instead",
         "description": "Read rule \"products\" (DATA_VISIBILITY in shared/permissions.ts).",
         "operationId": "getApiV1Products",
         "parameters": [
@@ -4516,7 +4516,7 @@
         "tags": [
           "Products"
         ],
-        "summary": "Hide a product (soft delete)",
+        "summary": "Delete a product for good, only with no sale, purchase or stock movement (an opening stock is one); otherwise 409: disable it",
         "description": "Permission inventory.manage.",
         "operationId": "deleteApiV1ProductsId",
         "x-permission": "inventory.manage",
@@ -4555,6 +4555,16 @@
           },
           "403": {
             "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: PRODUCT_HAS_RECORDS.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6685,6 +6695,168 @@
           },
           "4XX": {
             "description": "Error codes: INVOICE_NOT_FOUND, NOT_A_SALES_INVOICE, ALREADY_RETURNED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}/deactivate": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Disable a product: off the till, the forms and the stock reports; its documents keep it",
+        "description": "Permission inventory.manage.",
+        "operationId": "postApiV1ProductsIdDeactivate",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Product (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: PRODUCT_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}/activate": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Enable a disabled product again (its category made again by name if it was deleted)",
+        "description": "Permission inventory.manage.",
+        "operationId": "postApiV1ProductsIdActivate",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Product (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: PRODUCT_NOT_FOUND.",
             "content": {
               "application/json": {
                 "schema": {

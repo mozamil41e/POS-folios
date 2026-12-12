@@ -109,6 +109,9 @@ describe('the v1 write contract', () => {
     await write('post', '/api/v1/invoices/:id/credit-note', `/api/v1/invoices/${sale.body.data.id}/credit-note`);
 
     const spare = await write('post', '/api/v1/products', '/api/v1/products', { sku: 'P-2', name_ar: 'مؤقت', sell_price: 1, tax_rate: 0 });
+    // Disabled and enabled again, then deleted: it has no records (owner, 2026-12-06).
+    await write('post', '/api/v1/products/:id/deactivate', `/api/v1/products/${spare.body.data.id}/deactivate`);
+    await write('post', '/api/v1/products/:id/activate', `/api/v1/products/${spare.body.data.id}/activate`);
     await write('delete', '/api/v1/products/:id', `/api/v1/products/${spare.body.data.id}`);
     const empty = await write('post', '/api/v1/categories', '/api/v1/categories', { name_ar: 'فارغ' });
     await write('delete', '/api/v1/categories/:id', `/api/v1/categories/${empty.body.data.id}`);

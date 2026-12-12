@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownUp, Edit3 } from 'lucide-react';
+import { ArrowDownUp, Edit3, EyeOff, RotateCcw, Trash2 } from 'lucide-react';
 import { holdsStock } from '../../../shared/constants';
 import type { Product } from '../../../shared/types';
 import { useLang, useT } from '../../i18n-context';
-import { DataTable, ICON_BUTTON, SearchInput, type Column } from '../../ui';
+import { DataTable, ICON_BUTTON, SearchInput, useConfirm, type Column } from '../../ui';
 import { useInventoryWords } from './messages';
 
-type StockFilter = 'all' | 'low' | 'out';
+type StockFilter = 'all' | 'low' | 'out' | 'inactive';
 
 // A dish holds no stock (owner, 2026-12-01): it is never low or out.
 const isLowStock = (p: Product) => holdsStock(p) && p.stock_qty > 0 && p.stock_qty <= p.min_stock_alert;
@@ -20,26 +20,57 @@ interface ProductsTabProps {
   canAdjust: boolean;
   onEdit: (product: Product) => void;
   onAdjust: (product: Product) => void;
+  /** Disable / enable and delete (owner, 2026-12-06): each button shows only when its handler is given. */
+  onSetActive?: (product: Product, active: boolean) => Promise<boolean>;
+  onDelete?: (product: Product) => Promise<boolean>;
+  /** The disabled products, for the "disabled" filter (shown only when given). */
+  onLoadInactive?: () => Promise<Product[] | null>;
 }
 
-/** The product list: search, the low / out of stock filter, and one row per product. */
-export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjust, onEdit, onAdjust }: ProductsTabProps) {
+/** The product list: search, the low / out of stock / disabled filter, and one row per product. */
+export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjust, onEdit, onAdjust, onSetActive, onDelete, onLoadInactive }: ProductsTabProps) {
   const t = useInventoryWords();
   const common = useT();
   const lang = useLang();
   const isAr = lang === 'ar';
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
+  /** The disabled products, asked for each time their filter is chosen; null before. */
+  const [inactive, setInactive] = useState<Product[] | null>(null);
+  const confirm = useConfirm();
+  const nameOf = (p: Product) => (isAr ? p.name_ar : p.name_en);
+
+  const reloadInactive = async () => {
+    const list = await onLoadInactive?.();
+    if (list) setInactive(list);
+  };
+  const chooseFilter = (key: StockFilter) => {
+    setStockFilter(key);
+    if (key === 'inactive') void reloadInactive();
+  };
+  const disable = async (p: Product) => {
+    const message = holdsStock(p) && p.stock_qty > 0 ? `${t.disableMessage} ${t.disableStock(p.stock_qty)}` : t.disableMessage;
+    if (!(await confirm({ title: t.disableTitle(nameOf(p)), message, confirmLabel: t.disableAction }))) return;
+    await onSetActive?.(p, false);
+  };
+  const enable = async (p: Product) => {
+    if (await onSetActive?.(p, true)) await reloadInactive();
+  };
+  const remove = async (p: Product) => {
+    if (!(await confirm({ title: t.deleteTitle(nameOf(p)), message: t.deleteMessage, confirmLabel: t.deleteAction, tone: 'danger' }))) return;
+    if ((await onDelete?.(p)) && stockFilter === 'inactive') await reloadInactive();
+  };
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((p) => {
+    const source = stockFilter === 'inactive' ? (inactive ?? []) : products;
+    return source.filter((p) => {
       if (stockFilter === 'low' && !isLowStock(p)) return false;
       if (stockFilter === 'out' && !isOutOfStock(p)) return false;
       if (!q) return true;
       return [p.name_ar, p.name_en, p.sku].some((text) => text.toLowerCase().includes(q));
     });
-  }, [products, search, stockFilter]);
+  }, [products, inactive, search, stockFilter]);
 
   const columns: Column<Product>[] = [
     { key: 'sku', header: common.skuCol, className: 'font-mono tabular-nums', cell: (p) => p.sku },
@@ -78,7 +109,9 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
       key: 'status',
       header: t.statusCol,
       cell: (p) =>
-        !holdsStock(p) ? (
+        p.active === 0 ? (
+          <span className="font-medium text-slate-500 dark:text-slate-400">{t.disabledStatus}</span>
+        ) : !holdsStock(p) ? (
           <span className="font-medium text-slate-500 dark:text-slate-400">{t.madeToOrder}</span>
         ) : p.stock_qty <= 0 ? (
           <span className="font-medium text-red-600 dark:text-red-400">{common.outOfStock}</span>
@@ -96,7 +129,17 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
             align: 'end' as const,
             cell: (p: Product) => (
               <div className="inline-flex items-center gap-2">
-                {canAdjust && holdsStock(p) && (
+                {p.active === 0 && canEdit && onSetActive && (
+                  <button
+                    type="button"
+                    onClick={() => void enable(p)}
+                    className={`${ICON_BUTTON} gap-1 px-2.5 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-400 whitespace-nowrap`}
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    {t.enableAction}
+                  </button>
+                )}
+                {p.active !== 0 && canAdjust && holdsStock(p) && (
                   <button
                     type="button"
                     onClick={() => onAdjust(p)}
@@ -106,7 +149,7 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
                     {t.restockAction}
                   </button>
                 )}
-                {canEdit && (
+                {p.active !== 0 && canEdit && (
                   <button
                     type="button"
                     onClick={() => onEdit(p)}
@@ -115,6 +158,28 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
                     className={`${ICON_BUTTON} border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300`}
                   >
                     <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+                {p.active !== 0 && canEdit && onSetActive && (
+                  <button
+                    type="button"
+                    onClick={() => void disable(p)}
+                    title={t.disableAction}
+                    aria-label={`${t.disableAction} ${nameOf(p)}`}
+                    className={`${ICON_BUTTON} border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300`}
+                  >
+                    <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+                {canEdit && onDelete && (
+                  <button
+                    type="button"
+                    onClick={() => void remove(p)}
+                    title={t.deleteAction}
+                    aria-label={`${t.deleteAction} ${nameOf(p)}`}
+                    className={`${ICON_BUTTON} border-slate-200 dark:border-slate-700 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -128,6 +193,7 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
     { key: 'all', label: common.filterAll },
     { key: 'low', label: t.filterLow },
     { key: 'out', label: t.filterOut },
+    ...(canEdit && onLoadInactive ? [{ key: 'inactive' as const, label: t.filterInactive }] : []),
   ];
   const toolbar = (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -138,7 +204,7 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
             key={f.key}
             type="button"
             aria-pressed={stockFilter === f.key}
-            onClick={() => setStockFilter(f.key)}
+            onClick={() => chooseFilter(f.key)}
             className={`min-h-9 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
               stockFilter === f.key
                 ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
@@ -158,7 +224,7 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
       columns={columns}
       rows={rows}
       rowKey={(p) => p.id}
-      emptyText={t.noMatches}
+      emptyText={stockFilter === 'inactive' && !search.trim() ? t.noInactive : t.noMatches}
       pageSize={pageSize}
       resetKey={`${search}|${stockFilter}`}
       caption={t.catalogTab}

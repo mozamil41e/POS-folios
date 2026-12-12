@@ -1,4 +1,4 @@
-import type { BootstrapPayload, Category } from '../../../shared/types';
+import type { BootstrapPayload, Category, Product } from '../../../shared/types';
 import type { ImportReport } from '../../../shared/schemas/product-import';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
@@ -32,6 +32,31 @@ export function inventoryActions(api: WorkspaceApi) {
       mergeCatalog(body);
       api.notify(t.productUpdated);
       return true;
+    },
+
+    /** Disables or enables a product (owner, 2026-12-06); the answer carries the lists. */
+    setProductActive: async (id: number, active: boolean): Promise<boolean> => {
+      const url = `/api/products/${id}/${active ? 'activate' : 'deactivate'}`;
+      const body = await api.call<CatalogAnswer>(url, { method: 'POST' }, active ? 'Failed to enable product' : 'Failed to disable product');
+      if (!body) return false;
+      mergeCatalog(body);
+      api.notify(active ? t.productEnabled : t.productDisabled);
+      return true;
+    },
+
+    /** Deletes a product for good; one with records is refused, and its message says to disable it. */
+    deleteProduct: async (id: number): Promise<boolean> => {
+      const body = await api.call<CatalogAnswer>(`/api/products/${id}`, { method: 'DELETE' }, 'Failed to delete product');
+      if (!body) return false;
+      mergeCatalog(body);
+      api.notify(t.productDeleted);
+      return true;
+    },
+
+    /** The disabled products, for the inventory screen's "disabled" filter (at most 200). */
+    loadInactiveProducts: async (): Promise<Product[] | null> => {
+      const body = await api.call<{ data: Product[] }>('/api/v1/products?active=0&pageSize=200', {}, 'Failed to load disabled products');
+      return body?.data ?? null;
     },
 
     /** CSV import (R2.4a): `dryRun` asks for the preview; otherwise all rows are added at once. */

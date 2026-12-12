@@ -88,9 +88,22 @@ export const products = {
     await q.updateTable('products').set(values).where('id', '=', id).execute();
   },
 
-  /** Soft delete: the row stays for invoices and history. */
-  async deactivate(q: Executor, id: number): Promise<void> {
-    await q.updateTable('products').set({ active: 0 }).where('id', '=', id).execute();
+  /**
+   * Whether a sale, a purchase or a stock movement (an opening stock is one)
+   * points at the product: then it is never deleted, only disabled (owner, 2026-12-06).
+   */
+  async hasRecords(q: Executor, id: number): Promise<boolean> {
+    const movement = await q.selectFrom('stock_movements').select('id').where('product_id', '=', id).limit(1).executeTakeFirst();
+    if (movement) return true;
+    const sold = await q.selectFrom('invoice_items').select('id').where('product_id', '=', id).limit(1).executeTakeFirst();
+    if (sold) return true;
+    const bought = await q.selectFrom('purchase_items').select('id').where('product_id', '=', id).limit(1).executeTakeFirst();
+    return Boolean(bought);
+  },
+
+  /** Deletes the row for good: only after hasRecords said no (the foreign keys refuse it otherwise). */
+  async remove(q: Executor, id: number): Promise<void> {
+    await q.deleteFrom('products').where('id', '=', id).execute();
   },
 
   async setStock(q: Executor, id: number, stockQty: number): Promise<void> {
@@ -105,6 +118,18 @@ export const products = {
 
   async countActive(q: Executor): Promise<number> {
     const row = await q.selectFrom('products').select((eb) => eb.fn.countAll<number>().as('n')).where('active', '=', 1).executeTakeFirst();
+    return Number(row?.n ?? 0);
+  },
+
+  /** The disabled products (owner, 2026-12-06), oldest first, for the inventory screen to bring back or delete. */
+  async listInactive(q: Executor, limit?: number, offset = 0): Promise<Product[]> {
+    let query = q.selectFrom('products').selectAll().where('active', '=', 0).orderBy('id', 'asc');
+    if (limit !== undefined) query = query.limit(limit).offset(offset);
+    return (await query.execute()) as Product[];
+  },
+
+  async countInactive(q: Executor): Promise<number> {
+    const row = await q.selectFrom('products').select((eb) => eb.fn.countAll<number>().as('n')).where('active', '=', 0).executeTakeFirst();
     return Number(row?.n ?? 0);
   },
 };

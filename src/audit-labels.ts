@@ -20,7 +20,10 @@ export const ACTION_LABELS: Record<AuditAction, Text> = {
   'stock_movement.create': { ar: 'حركة مخزون يدوية', en: 'Stock movement' },
   'product.create': { ar: 'إضافة صنف', en: 'Product added' },
   'product.update': { ar: 'تعديل صنف', en: 'Product changed' },
-  'product.delete': { ar: 'إيقاف صنف', en: 'Product removed' },
+  // Before 2026-12-06 this only hid a product; since then it deletes one that has no records.
+  'product.delete': { ar: 'حذف صنف', en: 'Product deleted' },
+  'product.deactivate': { ar: 'تعطيل صنف', en: 'Product disabled' },
+  'product.activate': { ar: 'تفعيل صنف', en: 'Product enabled' },
   'product.import': { ar: 'استيراد أصناف', en: 'Products imported' },
   'category.create': { ar: 'إضافة تصنيف', en: 'Category added' },
   'category.update': { ar: 'تعديل تصنيف', en: 'Category changed' },

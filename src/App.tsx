@@ -415,6 +415,9 @@ function PosWorkspace({
                 onCreateProduct={inventory.createProduct}
                 onUpdateProduct={inventory.updateProduct}
                 onStockMovement={inventory.stockMovement}
+                onSetProductActive={inventory.setProductActive}
+                onDeleteProduct={inventory.deleteProduct}
+                onLoadInactiveProducts={inventory.loadInactiveProducts}
                 onCreateCategory={inventory.createCategory}
                 onUpdateCategory={inventory.updateCategory}
                 onDeleteCategory={inventory.deleteCategory}

@@ -57,14 +57,4 @@ describe('products & inventory movements', () => {
     expect(res.status).toBe(200);
     expect(res.body.movements[0]).toMatchObject({ product_id: SEED.coffee.id, qty_delta: -SEED.coffee.stock, balance_after: 0 });
   });
-
-  it('soft-deletes a product (hidden from the list, row kept)', async () => {
-    const created = await createProduct({ sku: 'TEST-DEL', name_ar: 'للحذف', sell_price: 3 });
-    const id = created.body.product.id as number;
-    const res = await request(t.app).delete(`/api/products/${id}`).set(bearer(adminToken));
-    expect(res.status).toBe(200);
-    expect(res.body.products.some((p: { id: number }) => p.id === id)).toBe(false);
-    const row = (await t.one('SELECT active FROM products WHERE id = ?', [id])) as { active: number };
-    expect(row.active).toBe(0);
-  });
 });

@@ -10,7 +10,7 @@ import {
   type CategoryRef,
 } from '../../../../shared/schemas/inventory.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
-import { isDuplicateKey } from '../../db/errors.ts';
+import { isDuplicateKey, isRowReferenced } from '../../db/errors.ts';
 import { kysely } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.ts';
@@ -30,6 +30,8 @@ export { valueOrThrow };
 
 const skuExists = () => new ConflictError('SKU_EXISTS', 'SKU/Barcode already exists.', { field: 'sku' });
 const productNotFound = () => new NotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
+const productHasRecords = () =>
+  new ConflictError('PRODUCT_HAS_RECORDS', 'The product has sales, purchases or stock movements: deactivate it instead of deleting it.');
 const categoryNotFound = () => new NotFoundError('CATEGORY_NOT_FOUND', 'Category not found.');
 /**
  * A dish holds no stock (owner, 2026-12-01): it is never bought, counted or
@@ -185,19 +187,60 @@ export async function updateProduct(id: number, raw: Raw, actor: Actor): Promise
   }
 }
 
-/** Soft delete (unknown ids are ignored, as before). */
-export async function deleteProduct(id: number, actor: Actor): Promise<void> {
+/**
+ * Disables or enables a product (owner, 2026-12-06). Disabled, it leaves the
+ * till, the sale and purchase forms and the stock reports; its invoices,
+ * purchases and movements keep it, and its SKU stays taken. Enabled, it comes
+ * back as it was (its category found or made again by name, should it have
+ * been deleted meanwhile). A product already so changes nothing.
+ */
+export async function setProductActive(id: number, active: boolean, actor: Actor): Promise<void> {
   await withTransaction(async (trx) => {
-    const product = await repo.products.findActiveById(trx, id, { forUpdate: true });
-    if (!product) return;
-    await repo.products.deactivate(trx, id);
+    const product = await repo.products.findById(trx, id, { forUpdate: true });
+    if (!product) throw productNotFound();
+    if ((product.active === 1) === active) return;
+    let categoryCreated = false;
+    const values: Parameters<typeof repo.products.update>[2] = { active: active ? 1 : 0, updated_at: timestamp() };
+    if (active && !product.category_id) {
+      const { category, created } = await resolveCategory(trx, null, product);
+      Object.assign(values, { category_id: category.id, category_ar: category.name_ar, category_en: category.name_en });
+      categoryCreated = created;
+    }
+    await repo.products.update(trx, id, values);
     await recordAudit(trx, actor, {
-      action: AUDIT_ACTIONS.PRODUCT_DELETE,
+      action: active ? AUDIT_ACTIONS.PRODUCT_ACTIVATE : AUDIT_ACTIONS.PRODUCT_DEACTIVATE,
       entityId: id,
       entityRef: `${product.sku} · ${product.name_ar}`,
-      details: { stock_qty: product.stock_qty },
+      details: { stock_qty: product.stock_qty, ...(categoryCreated ? { category_created: true } : {}) },
     });
   });
+}
+
+/**
+ * Deletes a product for good (owner, 2026-12-06), only when nothing points at
+ * it: no sale, purchase or stock movement (an opening stock is one). Otherwise
+ * 409 PRODUCT_HAS_RECORDS: disable it instead. Unknown ids change nothing, as before.
+ */
+export async function deleteProduct(id: number, actor: Actor): Promise<void> {
+  try {
+    await withTransaction(async (trx) => {
+      // Locked: a sale, a purchase or a movement of it waits, so none slips in before the delete.
+      const product = await repo.products.findById(trx, id, { forUpdate: true });
+      if (!product) return;
+      if (await repo.products.hasRecords(trx, id)) throw productHasRecords();
+      await repo.products.remove(trx, id);
+      await recordAudit(trx, actor, {
+        action: AUDIT_ACTIONS.PRODUCT_DELETE,
+        entityId: id,
+        entityRef: `${product.sku} · ${product.name_ar}`,
+        details: { stock_qty: product.stock_qty, was_active: product.active === 1 },
+      });
+    });
+  } catch (err) {
+    // The foreign keys refuse it too (RESTRICT), as a backstop.
+    if (isRowReferenced(err)) throw productHasRecords();
+    throw err;
+  }
 }
 
 // --------------------------------------------------------- stock movements
@@ -446,6 +489,9 @@ export const reads = {
   productCount: () => repo.products.countActive(kysely),
   /** Active products only, like the list. */
   product: (id: number) => repo.products.findActiveById(kysely, id),
+  /** The disabled ones (owner, 2026-12-06): GET /api/v1/products?active=0. */
+  inactiveProducts: (page: PageRequest) => repo.products.listInactive(kysely, page.pageSize, page.offset),
+  inactiveCount: () => repo.products.countInactive(kysely),
   movements: (page: PageRequest) => repo.movements.recent(kysely, page.pageSize, page.offset),
   movementCount: () => repo.movements.count(kysely),
   movement: (id: number) => repo.movements.findById(kysely, id),

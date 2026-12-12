@@ -54,8 +54,11 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'DELETE /api/v1/held-carts/:id': null,
   'POST /api/v1/invoices': A.SALE,
   'POST /api/v1/invoices/:id/credit-note': A.CREDIT_NOTE,
-  'DELETE /api/v1/products/:id': A.PRODUCT_DELETE,
+  // Product 1 has records: disabled, its delete refused (409), enabled again (owner, 2026-12-06).
+  'POST /api/v1/products/:id/deactivate': A.PRODUCT_DEACTIVATE,
+  'DELETE /api/v1/products/:id': null,
   'DELETE /api/v1/categories/:id': A.CATEGORY_DELETE,
+  'POST /api/v1/products/:id/activate': A.PRODUCT_ACTIVATE,
   'DELETE /api/v1/roles/:id': A.ROLE_DELETE,
   'DELETE /api/v1/users/:id': A.USER_DELETE,
   'POST /api/v1/auth/logout': null,

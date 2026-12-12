@@ -32,6 +32,11 @@ export interface InventoryViewProps extends CategoryHandlers {
   onCreateProduct: (payload: ProductPayload) => Promise<boolean>;
   onUpdateProduct: (id: number, payload: ProductPayload) => Promise<boolean>;
   onStockMovement: (payload: StockMovementPayload) => Promise<boolean>;
+  /** Disable / enable and delete (owner, 2026-12-06); each button shows only when its handler is given. */
+  onSetProductActive?: (id: number, active: boolean) => Promise<boolean>;
+  onDeleteProduct?: (id: number) => Promise<boolean>;
+  /** The disabled products, for the "disabled" filter. */
+  onLoadInactiveProducts?: () => Promise<Product[] | null>;
   /** CSV import (R2.4a): preview, then import; the buttons show only when both are given. */
   onPreviewImport?: (csv: string) => Promise<ImportReport | null>;
   onImportProducts?: (csv: string) => Promise<ImportReport | null>;
@@ -55,6 +60,9 @@ export function InventoryView({
   onCreateProduct,
   onUpdateProduct,
   onStockMovement,
+  onSetProductActive,
+  onDeleteProduct,
+  onLoadInactiveProducts,
   onPreviewImport,
   onImportProducts,
   ...categoryHandlers
@@ -134,6 +142,9 @@ export function InventoryView({
             canAdjust={canAdjust}
             onEdit={(product) => setProductForm({ product })}
             onAdjust={setMovementTarget}
+            onSetActive={onSetProductActive && ((product, active) => onSetProductActive(product.id, active))}
+            onDelete={onDeleteProduct && ((product) => onDeleteProduct(product.id))}
+            onLoadInactive={onLoadInactiveProducts}
           />
         ) : section === 'movements' ? (
           <MovementsTab movements={movements} pageSize={pageSize} />

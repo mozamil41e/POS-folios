@@ -253,6 +253,10 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
       return isAr ? 'لا يمكنك إيقاف حسابك أنت' : 'You cannot deactivate your own account';
     case 'CANNOT_DELETE_SELF':
       return isAr ? 'لا يمكنك حذف حسابك أنت' : 'You cannot delete your own account';
+    case 'PRODUCT_HAS_RECORDS':
+      return isAr
+        ? 'على هذا الصنف مبيعات أو مشتريات أو حركات مخزون، فلا يُحذف. عطّله بدلاً من ذلك'
+        : 'This product has sales, purchases or stock movements and cannot be deleted. Disable it instead';
     case 'USER_HAS_RECORDS':
       return isAr
         ? 'لهذا المستخدم مستندات أو عمليات مسجّلة، فلا يمكن حذفه. عطّله بدلاً من ذلك'

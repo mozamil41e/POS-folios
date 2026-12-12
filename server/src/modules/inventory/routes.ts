@@ -53,10 +53,19 @@ export function createInventoryRouter(): Router {
     sendScoped(res, { products: await lists.products(), categories: await lists.categories() });
   });
 
+  // Deleted for good only with no records, else 409 PRODUCT_HAS_RECORDS (owner, 2026-12-06).
   router.delete('/api/products/:id', ...manage, async (req, res) => {
     await service.deleteProduct(Number(req.params.id), actorOf(res));
     sendScoped(res, { products: await lists.products(), categories: await lists.categories() });
   });
+
+  // Disabled and enabled again (owner, 2026-12-06); the screen's answer carries the lists.
+  for (const [action, active] of [['deactivate', false], ['activate', true]] as const) {
+    router.post(`/api/products/:id/${action}`, ...manage, async (req, res) => {
+      await service.setProductActive(Number(req.params.id), active, actorOf(res));
+      sendScoped(res, { products: await lists.products(), categories: await lists.categories() });
+    });
+  }
 
   // ----------------------------------------------------- stock movements
   router.post('/api/inventory/movement', auth, requirePermission('inventory.adjust'), async (req, res) => {
@@ -90,6 +99,12 @@ export function createInventoryRouter(): Router {
 
   router.get('/api/v1/products', ...canView('products'), async (req, res) => {
     const page = pageFrom(req);
+    // active=0: the disabled products instead (owner, 2026-12-06).
+    if (req.query.active === '0') {
+      const rows = await service.reads.inactiveProducts(page);
+      sendList(res, scopedFor(res, 'products', rows), pageMeta(page, await service.reads.inactiveCount()));
+      return;
+    }
     const rows = await service.reads.products(page);
     sendList(res, scopedFor(res, 'products', rows), pageMeta(page, await service.reads.productCount()));
   });
@@ -123,7 +138,17 @@ export function createInventoryRouter(): Router {
     sendData(res, scopedFor(res, 'product', await lists.product(id)));
   });
 
-  // Soft delete (the row stays for invoices and history); unknown ids change nothing.
+  // Disabled and enabled again (owner, 2026-12-06): the product as it now is.
+  for (const [action, active] of [['deactivate', false], ['activate', true]] as const) {
+    router.post(`/api/v1/products/:id/${action}`, ...manage, async (req, res) => {
+      const id = Number(req.params.id);
+      await service.setProductActive(id, active, actorOf(res));
+      sendData(res, scopedFor(res, 'product', await lists.product(id)));
+    });
+  }
+
+  // Deleted for good only with no sale, purchase or movement, else 409 PRODUCT_HAS_RECORDS
+  // (owner, 2026-12-06); unknown ids change nothing.
   router.delete('/api/v1/products/:id', ...manage, async (req, res) => {
     await service.deleteProduct(Number(req.params.id), actorOf(res));
     res.status(204).end();

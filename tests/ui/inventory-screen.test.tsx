@@ -12,6 +12,8 @@ import { CATEGORIES, PRODUCT, admin, makeUser, resolves } from './fixtures.ts';
 const LOW: Product = { ...PRODUCT, id: 21, sku: 'RICE-005', name_ar: 'أرز بسمتي', name_en: 'Basmati Rice', cost_price: 30, sell_price: 45, stock_qty: 2, min_stock_alert: 5 };
 const OUT: Product = { ...PRODUCT, id: 22, sku: 'OIL-002', name_ar: 'زيت زيتون', name_en: 'Olive Oil', cost_price: 18, sell_price: 25, stock_qty: 0, min_stock_alert: 3, expiry_date: '2027-06-30' };
 const PRODUCTS = [PRODUCT, LOW, OUT];
+// Disabled (owner, 2026-12-06): listed only under its filter.
+const DISABLED: Product = { ...PRODUCT, id: 23, sku: 'SOUP-001', name_ar: 'شوربة عدس', name_en: 'Lentil Soup', stock_qty: 0, active: 0 };
 
 const movement = (id: number, type: StockMovement['type'], qty_delta: number, reference_no: string, notes = ''): StockMovement => ({
   id,
@@ -52,6 +54,9 @@ function renderInventory(options: { user?: AuthUser; canViewCost?: boolean; lang
     onReorderCategories: resolves(true),
     onPreviewImport: resolves(null),
     onImportProducts: resolves(null),
+    onSetProductActive: resolves(ok),
+    onDeleteProduct: resolves(ok),
+    onLoadInactiveProducts: resolves<Product[] | null>([DISABLED]),
   };
   const { onPreviewImport, onImportProducts, ...rest } = handlers;
   const screenWith = () => (
@@ -309,6 +314,74 @@ describe('a stock movement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحركة' }));
     await waitFor(() => expect(onStockMovement).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('disabling, enabling and deleting a product', () => {
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  it('asks before disabling, says what stock it holds, and sends nothing when cancelled', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const { onSetProductActive } = renderInventory();
+    fireEvent.click(button(`تعطيل ${PRODUCT.name_ar}`));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][0]).toContain(`تعطيل ⁨${PRODUCT.name_ar}⁩؟`);
+    expect(confirm.mock.calls[0][0]).toContain('لديه 20 في المخزون');
+    expect(onSetProductActive).not.toHaveBeenCalled();
+    fireEvent.click(button(`تعطيل ${PRODUCT.name_ar}`));
+    await waitFor(() => expect(onSetProductActive).toHaveBeenCalledWith(PRODUCT.id, false));
+    confirm.mockRestore();
+  });
+
+  it('says nothing about stock for a product with none', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderInventory();
+    fireEvent.click(button(`تعطيل ${OUT.name_ar}`));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][0]).not.toContain('في المخزون،');
+    confirm.mockRestore();
+  });
+
+  it('lists the disabled products under their filter, and enables one', async () => {
+    const { onLoadInactiveProducts, onSetProductActive } = renderInventory();
+    expect(screen.queryByText(DISABLED.sku)).toBeNull();
+    fireEvent.click(button('المعطّلة'));
+    await screen.findByText(DISABLED.sku);
+    expect(screen.queryByText(PRODUCT.sku)).toBeNull();
+    expect(row(DISABLED.sku).textContent).toContain('معطّل');
+    // Only enable and delete: no restock, edit or disable for a disabled product.
+    expect(within(row(DISABLED.sku)).queryByRole('button', { name: /توريد/ })).toBeNull();
+    expect(within(row(DISABLED.sku)).queryByRole('button', { name: 'تعديل' })).toBeNull();
+    fireEvent.click(within(row(DISABLED.sku)).getByRole('button', { name: 'تفعيل' }));
+    await waitFor(() => expect(onSetProductActive).toHaveBeenCalledWith(DISABLED.id, true));
+    // The list is asked again once the product is back.
+    await waitFor(() => expect(onLoadInactiveProducts).toHaveBeenCalledTimes(2));
+  });
+
+  it('says so when no product is disabled', async () => {
+    const handlers = renderInventory();
+    handlers.onLoadInactiveProducts.mockResolvedValueOnce([]);
+    fireEvent.click(button('المعطّلة'));
+    expect(await screen.findByText('لا توجد أصناف معطّلة')).toBeTruthy();
+  });
+
+  it('asks before deleting for good, and sends the delete only when confirmed', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const { onDeleteProduct } = renderInventory();
+    fireEvent.click(button(`حذف نهائي ${LOW.name_ar}`));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][0]).toContain(`حذف ⁨${LOW.name_ar}⁩ نهائياً؟`);
+    expect(onDeleteProduct).not.toHaveBeenCalled();
+    fireEvent.click(button(`حذف نهائي ${LOW.name_ar}`));
+    await waitFor(() => expect(onDeleteProduct).toHaveBeenCalledWith(LOW.id));
+    confirm.mockRestore();
+  });
+
+  it('shows none of it to a user who may only adjust stock', () => {
+    renderInventory({ user: userWith('inventory.adjust') });
+    expect(screen.queryByRole('button', { name: 'المعطّلة' })).toBeNull();
+    expect(screen.queryByRole('button', { name: `تعطيل ${PRODUCT.name_ar}` })).toBeNull();
+    expect(screen.queryByRole('button', { name: `حذف نهائي ${PRODUCT.name_ar}` })).toBeNull();
   });
 });
 

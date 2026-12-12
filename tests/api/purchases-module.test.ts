@@ -192,7 +192,8 @@ describe('the old messages and codes, now with the line and field', () => {
       field: 'product_id',
     });
     const hidden = (await api('post', '/api/products', { sku: 'HIDDEN', name_ar: 'موقوف', sell_price: 1, tax_rate: 0 })).body.product.id;
-    await request(t.app).delete(`/api/products/${hidden}`).set(bearer(adminToken));
+    // Disabled (owner, 2026-12-06; it used to be the soft delete).
+    await request(t.app).post(`/api/products/${hidden}/deactivate`).set(bearer(adminToken));
     expect((await buy({ items: [line(hidden, 1)] })).body).toMatchObject({ code: 'PRODUCT_NOT_FOUND', line: 1 });
   });
 

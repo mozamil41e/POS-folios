@@ -80,6 +80,9 @@ export const AUDIT_ACTIONS = {
   PRODUCT_CREATE: 'product.create',
   PRODUCT_UPDATE: 'product.update',
   PRODUCT_DELETE: 'product.delete',
+  // Disabled and enabled again (owner, 2026-12-06); before that date product.delete only hid a product.
+  PRODUCT_DEACTIVATE: 'product.deactivate',
+  PRODUCT_ACTIVATE: 'product.activate',
   PRODUCT_IMPORT: 'product.import',
   CATEGORY_CREATE: 'category.create',
   CATEGORY_UPDATE: 'category.update',

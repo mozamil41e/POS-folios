@@ -175,6 +175,10 @@ const cases: Case[] = [
   { name: 'renames a category', screen: 'inventory', handler: 'onUpdateCategory', args: [2, { name_ar: 'مشروبات باردة', name_en: '' }], route: 'PUT /api/categories/2', reply: { status: 200, body: { categories: CATEGORIES } }, sends: { name_ar: 'مشروبات باردة', name_en: '' }, returns: true, message: 'تم تحديث التصنيف وأصنافه' },
   { name: 'deletes a category', screen: 'inventory', handler: 'onDeleteCategory', args: [2], route: 'DELETE /api/categories/2', reply: { status: 200, body: { categories: [CATEGORIES[0]] } }, returns: true, message: 'تم حذف التصنيف', after: { prop: 'categories', equals: [CATEGORIES[0]] } },
   { name: 'reorders the categories quietly', screen: 'inventory', handler: 'onReorderCategories', args: [[2, 1]], route: 'POST /api/categories/order', reply: { status: 200, body: { categories: CATEGORIES } }, sends: { ids: [2, 1] }, returns: true, message: '' },
+  // Disabled, enabled again and deleted for good (owner, 2026-12-06): the answer carries the lists.
+  { name: 'disables a product', screen: 'inventory', handler: 'onSetProductActive', args: [11, false], route: 'POST /api/products/11/deactivate', reply: { status: 200, body: { products: [], categories: CATEGORIES } }, returns: true, message: 'تم تعطيل الصنف', after: { prop: 'products', equals: [] } },
+  { name: 'enables a product', screen: 'inventory', handler: 'onSetProductActive', args: [23, true], route: 'POST /api/products/23/activate', reply: { status: 200, body: { products: RESTOCKED, categories: CATEGORIES } }, returns: true, message: 'تم تفعيل الصنف', after: { prop: 'products', equals: RESTOCKED } },
+  { name: 'deletes a product for good', screen: 'inventory', handler: 'onDeleteProduct', args: [11], route: 'DELETE /api/products/11', reply: { status: 200, body: { products: [], categories: CATEGORIES } }, returns: true, message: 'تم حذف الصنف نهائياً', after: { prop: 'products', equals: [] } },
   { name: 'records a stock movement', screen: 'inventory', handler: 'onStockMovement', args: [{ product_id: 11, type: 'purchase', qty: 20, notes: '' }], route: 'POST /api/inventory/movement', reply: { status: 201, body: { products: RESTOCKED, movements: [{ id: 1 }] } }, sends: { product_id: 11, type: 'purchase', qty: 20, notes: '' }, returns: true, message: 'تم تحديث الرصيد المخزني', after: { prop: 'movements', equals: [{ id: 1 }] } },
   // Purchases
   { name: 'adds a supplier', screen: 'purchases', handler: 'onCreateSupplier', args: [{ name_ar: 'مورد', name_en: '', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '' }], route: 'POST /api/suppliers', reply: { status: 201, body: { supplierId: 4, suppliers: [{ id: 4 }] } }, sends: { name_ar: 'مورد', name_en: '', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '' }, returns: 4, message: 'تمت إضافة المورد بنجاح', after: { prop: 'suppliers', equals: [{ id: 4 }] } },
@@ -347,6 +351,22 @@ describe('the audit log and the session', () => {
     routes['GET /api/v1/invoices/export'] = () => ({ status: 500, body: { error: 'boom' } });
     await open('sales');
     expect(await save('sales', 'onExportInvoices', {})).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
+  it('reads the disabled products for the inventory filter, quietly', async () => {
+    const disabled = [{ ...PRODUCT, id: 23, active: 0 }];
+    routes['GET /api/v1/products'] = () => ({ status: 200, body: { data: disabled, meta: { page: 1, pageSize: 200, total: 1 } } });
+    await open('inventory');
+    expect(await save('inventory', 'onLoadInactiveProducts')).toEqual(disabled);
+    expect(lastSent().query).toBe('?active=0&pageSize=200');
+    expect(toast()).toBe('');
+  });
+
+  it('says when the disabled products cannot be read', async () => {
+    routes['GET /api/v1/products'] = () => ({ status: 500, body: { error: { code: 'INTERNAL', message: 'x' } } });
+    await open('inventory');
+    expect(await save('inventory', 'onLoadInactiveProducts')).toBeNull();
     expect(screen.getByRole('alert').textContent).not.toBe('');
   });
 
