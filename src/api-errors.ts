@@ -90,7 +90,31 @@ const FIELD_LABELS: Record<string, Bilingual> = {
   label: { ar: 'اسم الطلب المعلق', en: 'Held order name' },
   description_ar: { ar: 'الوصف بالعربية', en: 'Arabic description' },
   description_en: { ar: 'الوصف بالإنجليزية', en: 'English description' },
+  // Units of measure (owner, 2026-12-13, stage A).
+  base_unit_id: { ar: 'الوحدة الأساسية', en: 'Base unit' },
+  purchase_units: { ar: 'وحدات الشراء', en: 'Purchase units' },
+  unit_id: { ar: 'وحدة الشراء', en: 'Purchase unit' },
+  actual_qty: { ar: 'الوزن أو الحجم الفعلي', en: 'Actual weight or volume' },
+  actual_unit_id: { ar: 'وحدة الوزن أو الحجم الفعلي', en: 'Unit of the actual weight or volume' },
+  dimension: { ar: 'نوع الوحدة', en: 'Unit type' },
+  base_size: { ar: 'حجم الوحدة', en: 'Unit size' },
 };
+
+/** One entry of a product's purchase units, as the server names it: purchase_units.2.factor. */
+const PURCHASE_UNIT_PARTS: Record<string, Bilingual> = {
+  unit_id: { ar: 'الوحدة', en: 'unit' },
+  factor: { ar: 'المعامل', en: 'factor' },
+};
+
+function fieldLabel(field: string | undefined): Bilingual | undefined {
+  if (!field) return undefined;
+  const entry = /^purchase_units\.(\d+)\.(\w+)$/.exec(field);
+  if (!entry) return FIELD_LABELS[field];
+  const part = PURCHASE_UNIT_PARTS[entry[2]];
+  if (!part) return FIELD_LABELS.purchase_units;
+  const n = Number(entry[1]) + 1;
+  return { ar: `وحدة الشراء ${n} - ${part.ar}`, en: `Purchase unit ${n} ${part.en}` };
+}
 
 const REASONS: Record<string, Bilingual> = {
   REQUIRED: { ar: 'مطلوب', en: 'is required' },
@@ -123,6 +147,17 @@ const REASONS: Record<string, Bilingual> = {
   FUTURE_DATE: { ar: 'لا يمكن أن يكون بعد اليوم', en: 'cannot be after today' },
   NOT_STOCKED: { ar: 'الطبق لا يحمل رصيداً في المخزون', en: 'a dish holds no stock' },
   INVALID_URL: { ar: 'رابط غير صحيح، يبدأ بـ https:// أو http://', en: 'must be a link starting with https:// or http://' },
+  // Units of measure (owner, 2026-12-13, stage A).
+  TOO_MANY_DECIMALS: { ar: 'ثلاث خانات عشرية على الأكثر', en: 'can have at most 3 decimals' },
+  DUPLICATE: { ar: 'مكرر', en: 'is listed twice' },
+  IS_BASE_UNIT: { ar: 'هي الوحدة الأساسية نفسها، فلا تُضاف وحدة شراء', en: 'is the base unit itself, not a purchase unit' },
+  FACTOR_REQUIRED: {
+    ar: 'اكتب كم وحدة أساسية فيها، أو اجعلها بالوزن الفعلي عند الاستلام',
+    en: 'needs how many base units it holds, or to be weighed on receipt',
+  },
+  UNIT_NOT_ALLOWED: { ar: 'ليست من وحدات شراء هذا الصنف', en: "is not one of this product's purchase units" },
+  UNIT_INCOMPATIBLE: { ar: 'لا تتحول إلى وحدة الصنف الأساسية', en: "does not convert to the product's base unit" },
+  ACTUAL_QTY_REQUIRED: { ar: 'مطلوب: هذه الوحدة تُستلم بالوزن الفعلي', en: 'is required: this unit is weighed on receipt' },
 };
 
 /** The Arabic or English text of a validation reason (also used by the import preview). */
@@ -138,7 +173,7 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
 
   switch (body.code) {
     case 'VALIDATION_FAILED': {
-      const label = body.field ? FIELD_LABELS[body.field] : undefined;
+      const label = fieldLabel(body.field);
       const reason = body.reason ? REASONS[body.reason] : undefined;
       if (!label || !reason) return null;
       return isAr ? `${label.ar}: ${reason.ar}` : `${label.en} ${reason.en}`;
@@ -147,6 +182,15 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
       return isAr ? 'هذا الباركود مستخدم لصنف آخر' : 'This SKU / barcode is already used by another product';
     case 'CATEGORY_EXISTS':
       return isAr ? 'يوجد تصنيف بهذا الاسم' : 'A category with this name already exists';
+    // Units of measure (owner, 2026-12-13, stage A).
+    case 'UNIT_NOT_FOUND':
+      return isAr ? 'الوحدة غير موجودة' : 'Unit not found';
+    case 'UNIT_EXISTS':
+      return isAr ? 'توجد وحدة بهذا الاسم' : 'A unit with this name already exists';
+    case 'PRODUCT_UNIT_LOCKED':
+      return isAr
+        ? 'على هذا الصنف حركات مسجّلة، فلا تتغير وحدته الأساسية. عطّله وأضفه من جديد بالوحدة الصحيحة'
+        : 'This product has records, so its base unit cannot change. Disable it and add it again in the right unit';
     case 'CATEGORY_IN_USE':
       return typeof body.count === 'number'
         ? isAr
@@ -220,7 +264,7 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
     }
     // Purchases (R2.4b): the line number and the field of the problem.
     case 'INVALID_PURCHASE_LINE': {
-      const label = body.field ? FIELD_LABELS[body.field] : undefined;
+      const label = fieldLabel(body.field);
       const reason = body.reason ? REASONS[body.reason] : undefined;
       if (typeof body.line !== 'number' || !label || !reason) return null;
       return isAr ? `البند ${body.line} - ${label.ar}: ${reason.ar}` : `Line ${body.line}: ${label.en} ${reason.en}`;

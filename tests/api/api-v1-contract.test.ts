@@ -82,6 +82,8 @@ describe('the v1 write contract', () => {
     const supplier = await write('post', '/api/v1/suppliers', '/api/v1/suppliers', { name_ar: 'مورد' });
     await write('patch', '/api/v1/suppliers/:id', `/api/v1/suppliers/${supplier.body.data.id}`, { phone: '0500' });
 
+    const unit = await write('post', '/api/v1/units', '/api/v1/units', { name_ar: 'دزينة', dimension: 'count', base_size: 12 });
+    await write('patch', '/api/v1/units/:id', `/api/v1/units/${unit.body.data.id}`, { name_en: 'Dozen' });
     const category = await write('post', '/api/v1/categories', '/api/v1/categories', { name_ar: 'مؤقت' });
     await write('patch', '/api/v1/categories/:id', `/api/v1/categories/${category.body.data.id}`, { name_ar: 'مؤقت 2' });
     const product = await write('post', '/api/v1/products', '/api/v1/products', { sku: 'P-1', name_ar: 'شاي', sell_price: 10, tax_rate: 15, stock_qty: 50 });

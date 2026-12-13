@@ -411,6 +411,7 @@ function PosWorkspace({
                 currentUser={authUser}
                 products={data.products ?? []}
                 categories={data.categories ?? []}
+                units={data.units ?? []}
                 movements={data.movements ?? []}
                 pageSize={data.settings.table_page_size || 10}
                 canViewCost={canViewCost(authUser)}
@@ -424,6 +425,8 @@ function PosWorkspace({
                 onUpdateCategory={inventory.updateCategory}
                 onDeleteCategory={inventory.deleteCategory}
                 onReorderCategories={inventory.reorderCategories}
+                onCreateUnit={inventory.createUnit}
+                onUpdateUnit={inventory.updateUnit}
                 onPreviewImport={(csv) => inventory.importProducts(csv, true)}
                 onImportProducts={(csv) => inventory.importProducts(csv, false)}
               />
@@ -434,6 +437,7 @@ function PosWorkspace({
                 lang={lang}
                 currentUser={authUser}
                 products={data.products ?? []}
+                units={data.units ?? []}
                 suppliers={data.suppliers ?? []}
                 purchases={data.purchases ?? []}
                 pageSize={data.settings.table_page_size || 10}

@@ -163,9 +163,15 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       { name: 'fk_invoices_customer', table: 'invoices', references: 'customers', onDelete: 'RESTRICT' },
       // 007: a product's picture belongs to it, and goes with a product deleted for good.
       { name: 'fk_product_images_product', table: 'product_images', references: 'products', onDelete: 'CASCADE' },
+      // 011: a product's purchase units belong to it; a unit in use is never deleted.
+      { name: 'fk_product_units_product', table: 'product_units', references: 'products', onDelete: 'CASCADE' },
+      { name: 'fk_product_units_unit', table: 'product_units', references: 'units', onDelete: 'RESTRICT' },
+      { name: 'fk_products_base_unit', table: 'products', references: 'units', onDelete: 'RESTRICT' },
       { name: 'fk_products_category', table: 'products', references: 'categories', onDelete: 'SET NULL' },
       { name: 'fk_purchase_items_product', table: 'purchase_items', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_purchase_items_purchase', table: 'purchase_items', references: 'purchases', onDelete: 'RESTRICT' },
+      // 012: the unit a line was bought in.
+      { name: 'fk_purchase_items_unit', table: 'purchase_items', references: 'units', onDelete: 'RESTRICT' },
       { name: 'fk_purchases_created_by', table: 'purchases', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_purchases_supplier', table: 'purchases', references: 'suppliers', onDelete: 'RESTRICT' },
       // 009: who voided a purchase can no longer be deleted, as on vouchers.
@@ -226,8 +232,9 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     const product = (sku: string, stock = 5, taxCategory = 'S') =>
       sql`
         INSERT INTO products (sku, name_ar, name_en, category_ar, category_en, unit_ar, unit_en, cost_price, sell_price,
-                              tax_category, stock_qty, created_at, updated_at)
-        VALUES (${sku}, 'شاي 🍵', 'Tea', '', '', 'كوب', 'cup', 2.5, 5, ${taxCategory}, ${stock}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+                              tax_category, stock_qty, created_at, updated_at, base_unit_id)
+        VALUES (${sku}, 'شاي 🍵', 'Tea', '', '', 'كوب', 'cup', 2.5, 5, ${taxCategory}, ${stock}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3),
+                (SELECT id FROM units WHERE code = 'piece'))
       `.execute(t.kysely);
     const invoice = (number: string, values: { method?: string; total?: number } = {}) =>
       sql`

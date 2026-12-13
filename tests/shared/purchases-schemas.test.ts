@@ -50,11 +50,20 @@ describe('initialPayment and paymentStatusFor', () => {
 });
 
 describe('parsePurchaseLine', () => {
-  it('defaults the VAT rate to 15 and the unit cost to 0', () => {
+  it('defaults the VAT rate to 15, the unit cost to 0, and the unit to the base unit (none)', () => {
     expect(parsePurchaseLine({ product_id: '7', qty: '2' })).toEqual({
       ok: true,
-      value: { product_id: 7, qty: 2, unit_cost: 0, tax_rate: 15 },
+      value: { product_id: 7, qty: 2, unit_cost: 0, tax_rate: 15, unit_id: null, actual_qty: null, actual_unit_id: null },
     });
+  });
+
+  // Owner, 2026-12-13 (stage A): the unit decides whether a part is allowed (shared/units.ts).
+  it('reads the purchase unit and the actual weight, up to 3 decimals', () => {
+    expect(parsePurchaseLine({ product_id: 7, qty: '1', unit_id: '3', actual_qty: '٧٫٢٥', actual_unit_id: 6 })).toEqual({
+      ok: true,
+      value: { product_id: 7, qty: 1, unit_cost: 0, tax_rate: 15, unit_id: 3, actual_qty: 7.25, actual_unit_id: 6 },
+    });
+    expect(parsePurchaseLine({ product_id: 7, qty: 2.5 })).toMatchObject({ ok: true, value: { qty: 2.5 } });
   });
 
   it('gives the reason of the first problem', () => {
@@ -62,7 +71,8 @@ describe('parsePurchaseLine', () => {
       const parsed = parsePurchaseLine(entry);
       return parsed.ok ? null : `${parsed.problems[0].field}:${parsed.problems[0].reason}`;
     };
-    expect(reason({ qty: 2.5 })).toBe('qty:NOT_INTEGER');
+    expect(reason({ qty: 1.2345 })).toBe('qty:TOO_MANY_DECIMALS');
+    expect(reason({ qty: 1, actual_qty: 0 })).toBe('actual_qty:MUST_BE_POSITIVE');
     expect(reason({ qty: 0 })).toBe('qty:MUST_BE_POSITIVE');
     expect(reason({ qty: 1_000_001 })).toBe('qty:TOO_LARGE');
     expect(reason({ qty: 1, unit_cost: -1 })).toBe('unit_cost:MUST_NOT_BE_NEGATIVE');

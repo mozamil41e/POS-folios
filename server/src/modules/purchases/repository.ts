@@ -43,6 +43,12 @@ const ITEM_COLUMNS = [
   'line_subtotal',
   'line_vat',
   'line_total',
+  'unit_id',
+  'unit_ar',
+  'unit_en',
+  'unit_qty',
+  'unit_factor',
+  'unit_price',
 ] as const;
 
 /** Stored statuses are always valid; anything else reads as paid, the legacy default. */
@@ -162,28 +168,5 @@ export const purchases = {
 
   async void(q: Executor, id: number, reason: string, at: string, userId: number): Promise<void> {
     await q.updateTable('purchases').set({ status: 'void', void_reason: reason, voided_at: at, voided_by: userId }).where('id', '=', id).execute();
-  },
-
-  /**
-   * A product's latest line on an active purchase (by line id), outside one
-   * purchase when `except` is given: what its cost goes back to when the purchase
-   * that set it is voided. `forUpdate` inside the void's transaction (R3.3).
-   */
-  async latestActiveLine(
-    q: Executor,
-    productId: number,
-    options: { except?: number; forUpdate?: boolean } = {}
-  ): Promise<{ purchase_id: number; unit_cost: number } | undefined> {
-    return q
-      .selectFrom('purchase_items as pi')
-      .innerJoin('purchases as p', 'p.id', 'pi.purchase_id')
-      .select(['pi.purchase_id', 'pi.unit_cost'])
-      .where('pi.product_id', '=', productId)
-      .where('p.status', '=', 'active')
-      .$if(options.except !== undefined, (qb) => qb.where('pi.purchase_id', '<>', options.except ?? 0))
-      .orderBy('pi.id', 'desc')
-      .limit(1)
-      .$if(Boolean(options.forUpdate), (qb) => qb.forUpdate())
-      .executeTakeFirst();
   },
 };

@@ -100,8 +100,24 @@ export function createInventoryRouter(): Router {
     sendScoped(res, { categories: await lists.categories() });
   });
 
+  // ------------------------------------------- units (owner, 2026-12-13)
+  router.post('/api/units', ...manage, async (req, res) => {
+    const unit = await service.createUnit(req.body as Record<string, unknown>, actorOf(res));
+    sendScoped(res.status(201), { unit, units: await lists.units() });
+  });
+
+  // A new name reaches the products kept in the unit (their copy for the receipt).
+  router.put('/api/units/:id', ...manage, async (req, res) => {
+    await service.updateUnit(Number(req.params.id), req.body as Record<string, unknown>, actorOf(res));
+    sendScoped(res, { units: await lists.units(), products: await lists.products() });
+  });
+
   // ------------------------------------------------ API v1 reads (R2.5b)
   const canView = (key: VisibleDataKey) => [auth, requireCanView(key)];
+
+  router.get('/api/v1/units', ...canView('units'), async (_req, res) => {
+    sendAll(res, await lists.units());
+  });
 
   router.get('/api/v1/products', ...canView('products'), async (req, res) => {
     const page = pageFrom(req);
@@ -209,6 +225,14 @@ export function createInventoryRouter(): Router {
 
   router.post('/api/v1/categories', ...manage, async (req, res) => {
     sendData(res, await service.createCategory(req.body as Record<string, unknown>, actorOf(res)), 201);
+  });
+
+  router.post('/api/v1/units', ...manage, async (req, res) => {
+    sendData(res, await service.createUnit(req.body as Record<string, unknown>, actorOf(res)), 201);
+  });
+
+  router.patch('/api/v1/units/:id', ...manage, async (req, res) => {
+    sendData(res, await service.updateUnit(Number(req.params.id), req.body as Record<string, unknown>, actorOf(res)));
   });
 
   router.patch('/api/v1/categories/:id', ...manage, async (req, res) => {

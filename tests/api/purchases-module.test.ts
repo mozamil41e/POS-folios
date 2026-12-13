@@ -47,8 +47,8 @@ describe('recording a purchase', () => {
       balance_after: number;
     }>).map((m) => m.balance_after);
     expect(balances).toEqual([3, 8]);
-    // The last line's cost becomes the cost price (moving average comes in R5).
-    expect(((await t.one('SELECT cost_price FROM products WHERE id = ?', [productA])) as { cost_price: number }).cost_price).toBe(12);
+    // Moving average (owner, 2026-12-13): (3 × 10 + 5 × 12) / 8 = 11.25.
+    expect(((await t.one('SELECT cost_price FROM products WHERE id = ?', [productA])) as { cost_price: number }).cost_price).toBe(11.25);
   });
 
   it('computes the totals line by line, with VAT 15% and 0%', async () => {
@@ -73,9 +73,14 @@ describe('recording a purchase', () => {
 describe('prices that include VAT', () => {
   const cost = async (id: number) => ((await t.one('SELECT cost_price FROM products WHERE id = ?', [id])) as { cost_price: number }).cost_price;
   type Item = { unit_cost: number; line_subtotal: number; line_vat: number; line_total: number };
+  // A product of its own, so its average starts from these purchases.
+  let productC: number;
+  beforeAll(async () => {
+    productC = (await api('post', '/api/products', { sku: 'C', name_ar: 'دجاج', sell_price: 30, tax_rate: 15 })).body.product.id;
+  });
 
   it('takes the VAT out of the price paid, and keeps the cost before VAT', async () => {
-    const res = await buy({ prices_include_vat: true, items: [line(productA, 2, 57.5, 15), line(productB, 4, 5, 0)] });
+    const res = await buy({ prices_include_vat: true, items: [line(productC, 2, 57.5, 15), line(productB, 4, 5, 0)] });
     expect(res.status).toBe(201);
     // 2 × 57.50 = 115.00 with VAT: 100.00 + 15.00; 4 × 5.00 at 0% = 20.00
     expect(res.body.purchase).toMatchObject({ subtotal: 120, vat_total: 15, grand_total: 135, paid_amount: 135 });
@@ -83,15 +88,16 @@ describe('prices that include VAT', () => {
       [50, 100, 15, 115],
       [5, 20, 0, 20],
     ]);
-    expect(await cost(productA)).toBe(50);
+    expect(await cost(productC)).toBe(50);
   });
 
   it('rounds the VAT once per line, and keeps the unit cost to 6 decimals', async () => {
-    const res = await buy({ prices_include_vat: true, items: [line(productA, 3, 10, 15)] });
+    const res = await buy({ prices_include_vat: true, items: [line(productC, 3, 10, 15)] });
     // 30.00 with VAT: VAT 30 × 15 / 115 = 3.913 → 3.91, net 26.09, one unit 8.696667
     expect(res.body.purchase).toMatchObject({ subtotal: 26.09, vat_total: 3.91, grand_total: 30 });
     expect(res.body.purchase.items[0].unit_cost).toBe(8.696667);
-    expect(await cost(productA)).toBe(8.696667);
+    // The average of the 2 held at 50 and these 3: (2 × 50 + 3 × 8.696667) / 5 = 25.218
+    expect(await cost(productC)).toBe(25.218);
   });
 
   it('reads 1 / 0 and true / false, keeps prices before VAT when not sent, and refuses anything else', async () => {
@@ -106,7 +112,9 @@ describe('prices that include VAT', () => {
   });
 });
 
-describe("owner's decision (a): whole quantities only", () => {
+// Owner's decision (a), kept for what is counted (owner, 2026-12-13: decimals
+// only for units of weight and volume).
+describe('a product counted in pieces takes whole quantities only', () => {
   it('refuses 2.7 instead of recording 2, and changes nothing', async () => {
     const before = { stock: await stock(productB), purchases: await purchaseCount() };
     const res = await buy({ items: [line(productB, 1), line(productB, 2.7)] });

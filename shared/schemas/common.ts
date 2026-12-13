@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hasAtMost3Decimals } from '../units';
 import { FORMAT_MESSAGES, formatReason, type FormatKind } from '../validation';
 
 /**
@@ -36,6 +37,14 @@ export const INPUT_REASONS = [
   'INVALID_BUILDING_NO',
   'INVALID_POSTAL_CODE',
   'INVALID_SKU',
+  // Units of measure (owner, 2026-12-13): see shared/units.ts.
+  'TOO_MANY_DECIMALS',
+  'DUPLICATE',
+  'IS_BASE_UNIT',
+  'FACTOR_REQUIRED',
+  'UNIT_NOT_ALLOWED',
+  'UNIT_INCOMPATIBLE',
+  'ACTUAL_QTY_REQUIRED',
 ] as const;
 
 export type InputReason = (typeof INPUT_REASONS)[number];
@@ -199,6 +208,22 @@ export function amountField(field: string, positive: boolean) {
           : rule('MUST_NOT_BE_NEGATIVE', `${field} cannot be negative.`)
       )
       .refine((v) => v <= INPUT_LIMITS.maxAmount, rule('TOO_LARGE', `${field} is too large.`))
+  );
+}
+
+/**
+ * A quantity >= 0 with at most 3 decimals (DECIMAL(14,3)), at most 1,000,000.
+ * Whether it must be whole depends on its unit (shared/units.ts quantityFits),
+ * which the module checks once it knows the unit.
+ */
+export function quantityField(field: string) {
+  return z.preprocess(
+    toNumberInput,
+    z
+      .number({ error: `${field} must be a number.` })
+      .refine((v) => Number.isFinite(v) && hasAtMost3Decimals(v), rule('TOO_MANY_DECIMALS', `${field} has more than 3 decimals.`))
+      .refine((v) => v >= 0, rule('MUST_NOT_BE_NEGATIVE', `${field} cannot be negative.`))
+      .refine((v) => v <= INPUT_LIMITS.maxQty, rule('TOO_LARGE', `${field} is too large.`))
   );
 }
 

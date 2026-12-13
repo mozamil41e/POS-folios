@@ -1,6 +1,7 @@
 import { AUDIT_ACTIONS, PRODUCT_KINDS } from '../../../../shared/constants.ts';
 import { isBlankRow, parseCsv } from '../../../../shared/csv.ts';
-import type { Category } from '../../../../shared/types.ts';
+import type { Category, Unit } from '../../../../shared/types.ts';
+import { quantityFits } from '../../../../shared/units.ts';
 import { parseCategoryRef, parseOpeningStock, parseProduct, type ProductInput } from '../../../../shared/schemas/inventory.ts';
 import {
   IMPORT_MAX_ROWS,
@@ -15,6 +16,7 @@ import { kysely } from '../../db/kysely.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { recordAudit, type Actor } from '../audit/service.ts';
 import * as repo from './repository.ts';
+import { dimensionForText, unitForText } from './units.ts';
 
 /**
  * Product import from CSV (R2.4a). Every row passes the same rules as adding a
@@ -90,6 +92,8 @@ export async function importProducts(body: Record<string, unknown>, actor: Actor
 
   const valid: ValidRow[] = [];
   const firstRowOfSku = new Map<string, number>();
+  // The units there are, to tell which opening stocks may have decimals (a weight or a volume).
+  const knownUnits = await repo.units.list(kysely);
   for (const { cells, row } of dataRows) {
     const raw: Record<string, unknown> = {
       sku: cell(cells, 'sku'),
@@ -112,6 +116,16 @@ export async function importProducts(body: Record<string, unknown>, actor: Actor
     const rowProblems: ImportRowProblem[] = [];
     for (const parsed of [product, stock, category]) {
       if (!parsed.ok) for (const p of parsed.problems) rowProblems.push(problem(row, p.field, p.reason, p.message));
+    }
+    // Pieces and packages are whole (owner, 2026-12-13); the unit comes from the row's unit
+    // text, so a fractional stock is named even when the row has other problems.
+    if (stock.ok) {
+      const dimension = product.ok
+        ? dimensionForText(product.value.unit_ar, product.value.unit_en, knownUnits)
+        : dimensionForText(String(raw.unit_ar ?? ''), '', knownUnits);
+      if (!quantityFits(stock.value, { dimension })) {
+        rowProblems.push(problem(row, 'stock_qty', 'NOT_INTEGER', 'stock_qty must be a whole number in this unit.'));
+      }
     }
 
     const sku = String(raw.sku ?? '').trim();
@@ -163,6 +177,7 @@ export async function importProducts(body: Record<string, unknown>, actor: Actor
   const stamp = new Date().toISOString();
   await withTransaction(async (trx) => {
     const byKey = new Map<string, Category>();
+    const unitByText = new Map<string, Unit>();
     for (const v of valid) {
       const key = repo.categoryKey(v.categoryName);
       let category = byKey.get(key);
@@ -170,8 +185,17 @@ export async function importProducts(body: Record<string, unknown>, actor: Actor
         category = (await repo.categories.findOrCreate(trx, v.categoryName, v.categoryNameEn)).category;
         byKey.set(key, category);
       }
+      const unitKey = `${v.product.unit_ar}\u0000${v.product.unit_en}`;
+      let unit = unitByText.get(unitKey);
+      if (!unit) {
+        unit = (await unitForText(trx, v.product.unit_ar, v.product.unit_en, stamp)).unit;
+        unitByText.set(unitKey, unit);
+      }
       const id = await repo.products.insert(trx, {
         ...v.product,
+        unit_ar: unit.name_ar,
+        unit_en: unit.name_en || unit.name_ar,
+        base_unit_id: unit.id,
         category_id: category.id,
         category_ar: category.name_ar,
         category_en: category.name_en,
@@ -190,6 +214,7 @@ export async function importProducts(body: Record<string, unknown>, actor: Actor
           notes: 'رصيد افتتاحي (استيراد من ملف)',
           created_at: stamp,
           created_by: actor.user.id,
+          unit_cost: v.product.cost_price,
         });
       }
     }

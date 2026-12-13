@@ -1,6 +1,7 @@
 import { AUDIT_ACTIONS, holdsStock } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
-import { netUnitCost, purchaseLineAmounts, roundMoney, sumMoney, type LineAmounts } from '../../../../shared/money.ts';
+import { purchaseLineAmounts, roundMoney, sumMoney, type LineAmounts } from '../../../../shared/money.ts';
+import { baseUnitCost, receivedQuantity, type ReceivedQuantity } from '../../../../shared/units.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import type { FieldProblem, Raw } from '../../../../shared/schemas/common.ts';
 import {
@@ -21,7 +22,14 @@ import { withTransaction } from '../../db/transaction.ts';
 import { amountTooLarge, AppError, ConflictError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { recordAudit, type Actor } from '../audit/service.ts';
-import { lockProducts, productNotStocked, receiveStock, returnStockToSupplier, type ReturnedLine } from '../inventory/service.ts';
+import {
+  lockProducts,
+  productNotStocked,
+  purchaseUnitsFor,
+  receiveStock,
+  returnStockToSupplier,
+  type ReturnedLine,
+} from '../inventory/service.ts';
 import { suppliers } from '../suppliers/repository.ts';
 import * as repo from './repository.ts';
 
@@ -71,8 +79,10 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
       })
     );
 
+    const { units, byProduct } = await purchaseUnitsFor(trx, [...locked.keys()]);
+
     // Line by line, as before: the first bad line or unknown product stops it.
-    const lines: Array<PurchaseLineInput & { product: Product; amounts: LineAmounts }> = [];
+    const lines: Array<PurchaseLineInput & { product: Product; amounts: LineAmounts; received: ReceivedQuantity; base_cost: number }> = [];
     for (const [index, entry] of header.items.entries()) {
       const parsed = parsePurchaseLine(entry);
       if (!parsed.ok) throw invalidLine(index + 1, parsed.problems[0]);
@@ -80,13 +90,18 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
       if (!product || product.active !== 1) throw productNotFound(index + 1);
       // A dish holds no stock, so it is never bought (owner, 2026-12-01): its ingredients are.
       if (!holdsStock(product)) throw productNotStocked(index + 1);
+      const base = units.get(product.base_unit_id ?? 0);
+      if (!base) throw productNotFound(index + 1);
+      // Bought in a unit, converted to the product's base unit (owner, 2026-12-13): 2 cartons of 36 add 72 pieces.
+      const received = receivedQuantity(parsed.value, base, byProduct.get(product.id) ?? [], units);
+      if (!received.ok) throw invalidLine(index + 1, { ...received.problem, message: received.problem.reason });
       const { unit_cost, qty, tax_rate } = parsed.value;
       const amounts = purchaseLineAmounts(unit_cost, qty, tax_rate, header.prices_include_vat);
       if (amounts.total > INPUT_LIMITS.maxDocumentAmount) throw amountTooLarge({ line: index + 1, field: 'qty' });
-      // The line, the stock and the product keep the cost before VAT (the input VAT is
-      // recovered): a price typed with VAT becomes its net unit cost (owner, 2026-12-12).
-      const cost = header.prices_include_vat ? netUnitCost(amounts.subtotal, qty) : unit_cost;
-      lines.push({ ...parsed.value, unit_cost: cost, product, amounts });
+      // The line, the stock and the product keep the cost per base unit before VAT (the
+      // input VAT is recovered): a price typed with VAT starts from its net amount (owner, 2026-12-12).
+      const baseCost = baseUnitCost(unit_cost, qty, received.value.baseQty, amounts.subtotal, header.prices_include_vat);
+      lines.push({ ...parsed.value, product, amounts, received: received.value, base_cost: baseCost });
     }
 
     const subtotal = sumMoney(lines.map((l) => l.amounts.subtotal));
@@ -120,15 +135,30 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
         sku: line.product.sku,
         name_ar: line.product.name_ar,
         name_en: line.product.name_en,
-        qty: line.qty,
-        unit_cost: line.unit_cost,
+        // What entered stock, in the base unit, and its cost per base unit: every report reads these.
+        qty: line.received.baseQty,
+        unit_cost: line.base_cost,
         tax_rate: line.tax_rate,
         line_subtotal: line.amounts.subtotal,
         line_vat: line.amounts.vat,
         line_total: line.amounts.total,
+        // As on the supplier's invoice: 2 cartons at 30.
+        unit_id: line.received.unit.id,
+        unit_ar: line.received.unit.name_ar,
+        unit_en: line.received.unit.name_en,
+        unit_qty: line.qty,
+        unit_factor: line.received.factor,
+        unit_price: line.unit_cost,
       });
     }
-    await receiveStock(trx, lines, purchaseNumber, `فاتورة مشتريات من ${supplier.name_ar}`, now, actor.user.id);
+    await receiveStock(
+      trx,
+      lines.map((l) => ({ product_id: l.product.id, qty: l.received.baseQty, unit_cost: l.base_cost })),
+      purchaseNumber,
+      `فاتورة مشتريات من ${supplier.name_ar}`,
+      now,
+      actor.user.id
+    );
     await recordAudit(
       trx,
       actor,
@@ -188,10 +218,10 @@ export async function payPurchase(id: number, raw: Raw, actor: Actor): Promise<v
  * marked void with its reason, who and when, and counted in no report, total or
  * payable (what was paid counts as refunded by the supplier). Its quantities
  * leave stock as 'purchase_void' movements; refused when stock no longer holds
- * them (no negative stock). A product's cost goes back to its latest remaining
- * active purchase only when this purchase set the cost it has now: this was its
- * latest active purchase and the cost was not changed since; otherwise the cost
- * stays (no other purchase: it stays too).
+ * them (no negative stock). Each line's share leaves the product's average
+ * cost (owner, 2026-12-13, decision 1): the average of what is left, as if it
+ * had not been bought; with nothing left, or a cost changed by hand since that
+ * would leave a negative value, the cost stays.
  * Checked in the voucher's order: id, reason, exists, not already void.
  */
 export async function voidPurchase(id: number, raw: Raw, actor: Actor): Promise<void> {
@@ -206,35 +236,23 @@ export async function voidPurchase(id: number, raw: Raw, actor: Actor): Promise<
     if (purchase.status === 'void') throw purchaseIsVoid();
     const items = await repo.purchases.items(trx, id);
     // The products locked in id order (R3.3), as a sale or a purchase locks them.
-    const locked = await lockProducts(
+    await lockProducts(
       trx,
       items.map((item) => item.product_id)
     );
 
-    const costs: Array<{ product_id: number; from: number; to: number }> = [];
-    const restoreCost = new Map<number, number | null>();
-    for (const productId of new Set(items.map((item) => item.product_id))) {
-      const product = locked.get(productId);
-      const latest = await repo.purchases.latestActiveLine(trx, productId, { forUpdate: true });
-      let restore: number | null = null;
-      if (product && latest?.purchase_id === id && product.cost_price === latest.unit_cost) {
-        const before = await repo.purchases.latestActiveLine(trx, productId, { except: id, forUpdate: true });
-        if (before && before.unit_cost !== product.cost_price) {
-          restore = before.unit_cost;
-          costs.push({ product_id: productId, from: product.cost_price, to: before.unit_cost });
-        }
-      }
-      restoreCost.set(productId, restore);
-    }
-    const lines: ReturnedLine[] = items.map((item) => ({
-      product_id: item.product_id,
-      qty: item.qty,
-      restore_cost: restoreCost.get(item.product_id) ?? null,
-    }));
+    const lines: ReturnedLine[] = items.map((item) => ({ product_id: item.product_id, qty: item.qty, unit_cost: item.unit_cost }));
 
     const at = new Date().toISOString();
     // The reason stays on the purchase and in the audit log (a movement's notes hold 300 characters).
-    await returnStockToSupplier(trx, lines, purchase.purchase_number, `إلغاء فاتورة مشتريات من ${purchase.supplier_name}`, at, actor.user.id);
+    const costs = await returnStockToSupplier(
+      trx,
+      lines,
+      purchase.purchase_number,
+      `إلغاء فاتورة مشتريات من ${purchase.supplier_name}`,
+      at,
+      actor.user.id
+    );
     await repo.purchases.void(trx, id, reason.value, at, actor.user.id);
     await recordAudit(
       trx,

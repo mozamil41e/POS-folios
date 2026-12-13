@@ -149,11 +149,11 @@ const productBody = (update: boolean) =>
       sku: `Barcode / SKU, unique; no spaces and no Arabic letters; ${len(INPUT_LIMITS.sku)} ${kept}`,
       name_ar: arabic(`${len(INPUT_LIMITS.name)} ${kept}`),
       name_en: english(`not sent or empty: the Arabic name. ${len(INPUT_LIMITS.name)} ${kept}`),
-      unit_ar: arabic(`not sent or empty: حبة. ${len(INPUT_LIMITS.unit)} ${kept}`),
+      unit_ar: arabic(`Older clients: the unit as text (a standard unit it names, the unit of that name, or a new package unit); base_unit_id wins. Not sent or empty: حبة. ${len(INPUT_LIMITS.unit)} ${kept}`),
       unit_en: english(`not sent or empty: Pcs. ${len(INPUT_LIMITS.unit)} ${kept}`),
       cost_price: `0 to ${INPUT_LIMITS.maxAmount}; hidden from users without cost permission.`,
       sell_price: `Above 0 (0 allowed for a raw material), at most ${INPUT_LIMITS.maxAmount}; VAT included: what the customer pays (VAT is taken out of it at checkout).`,
-      min_stock_alert: 'Whole number.',
+      min_stock_alert: 'Whole number, in the base unit.',
       expiry_date: 'YYYY-MM-DD or null.',
     },
     override: { tax_rate: enumOf([15, 0], 'VAT in percent: 15 or 0.') },
@@ -162,12 +162,48 @@ const productBody = (update: boolean) =>
         ['stocked', 'dish', 'raw'],
         'stocked (the default): sold, holds stock. dish: sold, holds no stock (never bought or moved). raw: bought and counted, never sold. Not sent on a change: kept.'
       ),
-      ...(update ? {} : { stock_qty: integer('Opening stock (recorded as a movement); later changes only through stock movements. None for a dish.') }),
+      ...(update
+        ? {}
+        : {
+            stock_qty: number(
+              'Opening stock in the base unit (recorded as a movement): whole for pieces and packages, up to 3 decimals for a weight or a volume; later changes only through stock movements. None for a dish.'
+            ),
+          }),
+      base_unit_id: integer(
+        'The unit its stock is kept in (GET /api/v1/units); unit_ar / unit_en become its names. Changes only while the product has no sale, purchase or movement (409 PRODUCT_UNIT_LOCKED). Not sent on a change: kept.'
+      ),
+      purchase_units: arrayOf(
+        object(
+          {
+            unit_id: integer('A unit other than the base unit.'),
+            factor: number('Base units in one (a carton of 36 pieces: 36). Ignored for a unit of the same fixed dimension (kg for g: 1000).'),
+            weighed: boolean('true: no fixed factor, the actual quantity (a carton of meat\'s weight) is entered on every receipt.'),
+            is_default: boolean('The purchase form starts on it; at most one.'),
+          },
+          ['unit_id']
+        ),
+        'The other units it is bought in; a unit with no fixed conversion needs a factor or weighed (FACTOR_REQUIRED). Replaces the stored ones; not sent: kept. None for a dish.'
+      ),
       category_id: integer('An existing category; or send category_ar to find or create one by name.'),
       category_ar: string(arabic(len(INPUT_LIMITS.category))),
       category_en: string(english(len(INPUT_LIMITS.category))),
     },
   });
+
+const unitBody = (update: boolean) =>
+  object(
+    {
+      name_ar: string(arabic(`unique; ${len(INPUT_LIMITS.unit)} ${kept}`)),
+      name_en: string(english(`${len(INPUT_LIMITS.unit)} ${kept}`)),
+      ...(update
+        ? {}
+        : {
+            dimension: enumOf(['count', 'mass', 'volume', 'package'], 'count, mass and volume units convert by their size; a package\'s content is set per product.'),
+            base_size: number('Not for a package: its size in the smallest unit of its kind (a dozen: 12 pieces; a tonne: 1000000 g), above 0.'),
+          }),
+    },
+    update ? [] : ['name_ar', 'dimension']
+  );
 
 const categoryBody = (update: boolean) =>
   object(
@@ -182,7 +218,7 @@ const movementBody = object(
   {
     product_id: integer('An active product.'),
     type: enumOf(['purchase', 'adjustment', 'return'], 'purchase and return add; adjustment adds or takes off by its sign.'),
-    qty: integer(`Not 0; at most ${INPUT_LIMITS.maxQty}. Stock never goes below 0.`),
+    qty: number(`Not 0, in the base unit: whole for pieces and packages, up to 3 decimals for a weight or a volume; at most ${INPUT_LIMITS.maxQty}. Stock never goes below 0.`),
     notes: string(len(INPUT_LIMITS.notes)),
     reference_no: string(`${len(INPUT_LIMITS.reference)} Generated when empty.`),
   },
@@ -204,9 +240,17 @@ const purchaseBody = fromZod(headerFields, {
     items: arrayOf(
       fromZod(lineFields, {
         required: ['product_id', 'qty'],
-        describe: { qty: `Whole number above 0; at most ${INPUT_LIMITS.maxQty}.`, unit_cost: 'Per unit, before VAT or with it (prices_include_vat); its net becomes the product cost price.' },
+        describe: {
+          qty: `Above 0 in unit_id: whole for pieces and packages, up to 3 decimals for a weight or a volume; at most ${INPUT_LIMITS.maxQty}.`,
+          unit_cost: 'Per unit_id, before VAT or with it (prices_include_vat); its net per base unit enters the product\'s weighted average cost.',
+        },
         override: { tax_rate: enumOf([15, 0], 'Default 15.') },
-        extra: { product_id: integer('An active product.') },
+        extra: {
+          product_id: integer('An active product.'),
+          unit_id: integer('The unit bought in: the base unit (not sent) or one of the product\'s purchase_units (UNIT_NOT_ALLOWED). 2 cartons of 36 add 72 pieces.'),
+          actual_qty: number('For a weighed purchase unit (ACTUAL_QTY_REQUIRED): the quantity actually received, e.g. a carton of meat weighing 7 kg.'),
+          actual_unit_id: integer('The unit of actual_qty: the base unit (not sent) or one of its fixed dimension (kg for meat kept in g); UNIT_INCOMPATIBLE otherwise.'),
+        },
       }),
       'At least one line; a product may appear on several lines.'
     ),
@@ -322,6 +366,9 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'patch', path: '/api/v1/suppliers/:id', tag: 'Suppliers', summary: 'Change a supplier', summaryAr: 'تعديل مورد', access: perm('purchases.manage'), body: supplierBody(true), success: { status: 200, data: 'Supplier' }, errors: [VALIDATION, 'SUPPLIER_NOT_FOUND'], example: { params: { id: 1 }, body: { phone: '0112345678' } } },
 
   // ---------------------------------------------- categories and products
+  { method: 'post', path: '/api/v1/units', tag: 'Units', summary: 'Add a unit of measure (owner 2026-12-13): count, mass or volume with its size in the smallest unit of its kind (g, ml, piece), or a package whose content is set per product', summaryAr: 'إضافة وحدة قياس', access: perm('inventory.manage'), body: unitBody(false), success: { status: 201, data: 'Unit' }, errors: [VALIDATION, 'UNIT_EXISTS'], example: { body: { name_ar: 'دزينة', name_en: 'Dozen', dimension: 'count', base_size: 12 } } },
+  { method: 'get', path: '/api/v1/units', tag: 'Units', summary: 'Every unit of measure, the 9 standard ones first', summaryAr: 'وحدات القياس', access: view('units'), success: { status: 200, data: 'Unit', list: true }, example: {} },
+  { method: 'patch', path: '/api/v1/units/:id', tag: 'Units', summary: 'Rename a unit (its kind and size never change); the products kept in it take the new names', summaryAr: 'إعادة تسمية وحدة قياس', access: perm('inventory.manage'), body: unitBody(true), success: { status: 200, data: 'Unit' }, errors: [VALIDATION, 'UNIT_NOT_FOUND', 'UNIT_EXISTS'], example: { params: { id: 10 }, body: { name_en: 'Dozen pieces' } } },
   { method: 'post', path: '/api/v1/categories', tag: 'Categories', summary: 'Add a category', summaryAr: 'إضافة تصنيف', access: perm('inventory.manage'), body: categoryBody(false), success: { status: 201, data: 'Category' }, errors: [VALIDATION, 'CATEGORY_EXISTS'], example: { body: { name_ar: 'مشروبات', name_en: 'Drinks' } } },
   { method: 'post', path: '/api/v1/products', tag: 'Products', summary: 'Add a product (opening stock as a movement)', summaryAr: 'إضافة صنف (الرصيد الافتتاحي حركة مخزون)', access: perm('inventory.manage'), body: productBody(false), success: { status: 201, data: 'Product' }, errors: [VALIDATION, 'SKU_EXISTS'], example: { body: { sku: 'TEA-1', name_ar: 'شاي', name_en: 'Tea', sell_price: 10, cost_price: 4, tax_rate: 15, stock_qty: 50, category_id: 1 } } },
   { method: 'get', path: '/api/v1/products', tag: 'Products', summary: 'Active products, oldest first; active=0: the disabled ones instead', summaryAr: 'الأصناف النشطة، الأقدم أولاً؛ active=0 للمعطّلة', access: view('products'), paged: true, success: { status: 200, data: 'Product', list: true }, example: { query: { page: 1, pageSize: 50 } } },

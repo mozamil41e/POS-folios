@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, X } from 'lucide-react';
-import type { Product, PurchasePaymentStatus, Supplier } from '../../../shared/types';
+import type { Product, PurchasePaymentStatus, Supplier, Unit } from '../../../shared/types';
 import { purchaseLineAmounts, roundMoney, sumMoney } from '../../../shared/money';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
@@ -9,13 +9,15 @@ import { usePurchasesWords } from './messages';
 import { PurchaseLines } from './PurchaseLines';
 import { isPaymentStatus, type DraftLine, type PurchasePayload } from './types';
 import { numberKeys } from '../../ui/formats';
+import { inUnit, itemOf, lineUnits, startingLine } from './line-units';
 
-/** A product is added 10 at a time, at its current cost. */
-const ADD_QTY = 10;
+const NO_UNITS: Unit[] = [];
 
 interface PurchaseFormModalProps {
   suppliers: Supplier[];
   products: Product[];
+  /** Units of measure (owner, 2026-12-13): a line is bought in one of its product's units. */
+  units?: Unit[];
   /** The supplier chosen, kept by the screen so one added meanwhile is chosen. */
   supplierId: number;
   onSupplierId: (supplierId: number) => void;
@@ -32,7 +34,7 @@ interface PurchaseFormModalProps {
  * default, or before VAT (owner, 2026-12-12, option 1b); the stored cost is
  * always before VAT. Stays open with what was typed when refused.
  */
-export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierId, onAddSupplier, onCreate, onNotify, onClose }: PurchaseFormModalProps) {
+export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, supplierId, onSupplierId, onAddSupplier, onCreate, onNotify, onClose }: PurchaseFormModalProps) {
   const t = usePurchasesWords();
   const lang = useLang();
   const isAr = lang === 'ar';
@@ -53,22 +55,12 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
   const addLine = () => {
     const product = products.find((p) => p.id === pickedProductId);
     if (!product) return;
+    // The product's cost is before VAT and per base unit: offered for the line's unit, with its VAT when the prices include it.
+    const fresh = startingLine(product, units, pricesIncludeVat);
     setLines((prev) =>
       prev.some((l) => l.product_id === product.id)
-        ? prev.map((l) => (l.product_id === product.id ? { ...l, qty: l.qty + ADD_QTY } : l))
-        : [
-            ...prev,
-            {
-              product_id: product.id,
-              sku: product.sku,
-              name_ar: product.name_ar,
-              name_en: product.name_en,
-              qty: ADD_QTY,
-              // The product's cost is before VAT: offered with its VAT when the prices include it.
-              unit_cost: pricesIncludeVat ? roundMoney((product.cost_price ?? 0) * (1 + product.tax_rate / 100)) : (product.cost_price ?? 0),
-              tax_rate: product.tax_rate,
-            },
-          ]
+        ? prev.map((l) => (l.product_id === product.id ? { ...l, qty: l.qty + (l.unit_id === null ? 10 : 1) } : l))
+        : [...prev, fresh]
     );
   };
 
@@ -88,12 +80,15 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
         paid_amount: Number(paidUpFront) || 0,
         notes,
         prices_include_vat: pricesIncludeVat,
-        items: lines.map((l) => ({
-          product_id: l.product_id,
-          qty: Math.max(1, Math.floor(l.qty)),
-          unit_cost: Math.max(0, l.unit_cost),
-          tax_rate: l.tax_rate,
-        })),
+        items: lines.map((l) =>
+          itemOf(
+            l,
+            lineUnits(
+              products.find((p) => p.id === l.product_id),
+              units
+            )
+          )
+        ),
       });
       if (ok) onClose();
     } finally {
@@ -200,8 +195,25 @@ export function PurchaseFormModal({ suppliers, products, supplierId, onSupplierI
 
         <PurchaseLines
           lines={lines}
+          products={products}
+          units={units}
           pricesIncludeVat={pricesIncludeVat}
-          onChange={(productId, key, value) => setLines((prev) => prev.map((l) => (l.product_id === productId ? { ...l, [key]: value } : l)))}
+          onChange={(productId, change) => setLines((prev) => prev.map((l) => (l.product_id === productId ? { ...l, ...change } : l)))}
+          onUnit={(productId, unitId) =>
+            setLines((prev) =>
+              prev.map((l) =>
+                l.product_id === productId
+                  ? inUnit(
+                      l,
+                      products.find((p) => p.id === productId),
+                      units,
+                      unitId,
+                      pricesIncludeVat
+                    )
+                  : l
+              )
+            )
+          }
           onRemove={(productId) => setLines((prev) => prev.filter((l) => l.product_id !== productId))}
         />
 

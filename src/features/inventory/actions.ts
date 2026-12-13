@@ -1,21 +1,23 @@
-import type { BootstrapPayload, Category, Product } from '../../../shared/types';
+import type { BootstrapPayload, Category, Product, Unit } from '../../../shared/types';
 import type { ImportReport } from '../../../shared/schemas/product-import';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
-import type { ProductImageChange, ProductPayload, StockMovementPayload } from './types';
+import type { ProductImageChange, ProductPayload, StockMovementPayload, UnitPayload } from './types';
 
 type CatalogAnswer = {
   products?: BootstrapPayload['products'];
   categories?: BootstrapPayload['categories'];
   movements?: BootstrapPayload['movements'];
+  units?: BootstrapPayload['units'];
 };
 
 /** The inventory screen's saves (R4.6e, moved from App.tsx unchanged): products, CSV import, categories, stock. */
 export function inventoryActions(api: WorkspaceApi) {
   const t = translations[api.lang];
   // Product and category answers may carry any of these lists; merge what came back.
-  const mergeCatalog = (body: CatalogAnswer) => api.merge({ products: body.products, categories: body.categories, movements: body.movements });
+  const mergeCatalog = (body: CatalogAnswer) =>
+    api.merge({ products: body.products, categories: body.categories, movements: body.movements, units: body.units });
 
   /**
    * The picture chosen in the form (owner, 2026-12-12), once the product is
@@ -105,6 +107,24 @@ export function inventoryActions(api: WorkspaceApi) {
       if (!body) return false;
       mergeCatalog(body);
       api.notify(t.categoryUpdated);
+      return true;
+    },
+
+    /** Units of measure (owner, 2026-12-13): resolves with the new unit's id, or 0. */
+    createUnit: async (payload: UnitPayload): Promise<number> => {
+      const body = await api.call<CatalogAnswer & { unit?: Unit }>('/api/units', jsonRequest('POST', payload), 'Failed to add unit');
+      if (!body) return 0;
+      mergeCatalog(body);
+      api.notify(t.unitAdded);
+      return body.unit?.id ?? 0;
+    },
+
+    /** A unit's names; the products kept in it come back with the new name. */
+    updateUnit: async (id: number, payload: { name_ar: string; name_en: string }): Promise<boolean> => {
+      const body = await api.call<CatalogAnswer>(`/api/units/${id}`, jsonRequest('PUT', payload), 'Failed to update unit');
+      if (!body) return false;
+      mergeCatalog(body);
+      api.notify(t.unitUpdated);
       return true;
     },
 

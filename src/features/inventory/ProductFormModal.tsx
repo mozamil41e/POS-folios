@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import type { Category, Product, ProductKind } from '../../../shared/types';
+import type { Category, Product, ProductKind, Unit } from '../../../shared/types';
 import { splitVatInclusive } from '../../../shared/money';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
@@ -8,8 +8,10 @@ import { formatReason } from '../../../shared/validation';
 import { reasonText } from '../../api-errors';
 import { englishName, FIELD_CLASS, fieldsOf, formatErrors, FormField, MODAL_PANEL, Modal, numberKeys, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
 import { productImageUrl } from '../../images';
+import { qtyStep, takesDecimals, unitName } from '../../units';
 import { useInventoryWords } from './messages';
 import { ProductImagePicker } from './ProductImagePicker';
+import { payloadOfRows, PurchaseUnitsEditor, rowsOf, type PurchaseUnitRow } from './PurchaseUnitsEditor';
 import type { ProductImageChange, ProductPayload } from './types';
 
 type Form = {
@@ -17,6 +19,8 @@ type Form = {
   name_ar: string;
   name_en: string;
   category_id: string;
+  /** The base unit's id (owner, 2026-12-13); the unit texts are sent only when no units are loaded. */
+  base_unit_id: string;
   unit_ar: string;
   unit_en: string;
   cost_price: string;
@@ -29,7 +33,7 @@ type Form = {
 };
 
 /** The form's starting values: the product's, or a new product's suggestions (as before R4.6b). */
-function initialForm(product: Product | null, categories: Category[]): Form {
+function initialForm(product: Product | null, categories: Category[], units: readonly Unit[]): Form {
   if (product) {
     return {
       sku: product.sku,
@@ -37,6 +41,7 @@ function initialForm(product: Product | null, categories: Category[]): Form {
       // Not the Arabic name the server copied when none was given.
       name_en: englishName(product.name_en, product.name_ar),
       category_id: String(product.category_id ?? ''),
+      base_unit_id: String(product.base_unit_id ?? ''),
       unit_ar: product.unit_ar,
       unit_en: product.unit_en,
       cost_price: String(product.cost_price ?? ''),
@@ -54,6 +59,8 @@ function initialForm(product: Product | null, categories: Category[]): Form {
     name_ar: '',
     name_en: '',
     category_id: String(categories[0]?.id ?? ''),
+    // A new product is counted in pieces unless another unit is chosen.
+    base_unit_id: String(units.find((u) => u.code === 'piece')?.id ?? ''),
     unit_ar: 'عبوة',
     unit_en: 'Pack',
     cost_price: '10.00',
@@ -71,10 +78,16 @@ function initialForm(product: Product | null, categories: Category[]): Form {
  * What the form sends. A dish holds no stock, so it has no opening stock and
  * nothing to warn about; a raw material is never sold, so it has no price.
  */
-function payloadOf(form: Form): ProductPayload {
+function payloadOf(form: Form, rows: readonly PurchaseUnitRow[], units: readonly Unit[]): ProductPayload {
   const dish = form.kind === 'dish';
+  const { base_unit_id: baseText, unit_ar, unit_en, ...rest } = form;
+  const baseId = Number(baseText);
+  const base = units.find((u) => u.id === baseId);
+  // With the units loaded: the unit chosen and the purchase units (a dish is never bought); else the unit's text, as before.
+  const unit = base ? { base_unit_id: baseId, purchase_units: dish ? [] : payloadOfRows(rows, units, base) } : { unit_ar, unit_en };
   return {
-    ...form,
+    ...rest,
+    ...unit,
     category_id: Number(form.category_id) || undefined,
     cost_price: Number(form.cost_price),
     sell_price: form.kind === 'raw' ? 0 : Number(form.sell_price),
@@ -88,6 +101,8 @@ function payloadOf(form: Form): ProductPayload {
 
 const KINDS: readonly ProductKind[] = ['stocked', 'dish', 'raw'];
 
+const NO_UNITS: Unit[] = [];
+
 const kindChoiceClass = (on: boolean) =>
   `min-h-11 px-2 text-sm font-semibold rounded-xl border transition-colors ${
     on
@@ -99,6 +114,8 @@ interface ProductFormModalProps {
   /** null: a new product. */
   product: Product | null;
   categories: Category[];
+  /** The units (owner, 2026-12-13): the base unit is chosen from them, and the purchase units. */
+  units?: Unit[];
   /** Adds a category from the form (Inventory > Categories rights); left out, the form only lists them. */
   onCreateCategory?: (payload: { name_ar: string; name_en: string }) => Promise<number>;
   /** `image`: the picture chosen here, sent once the product is saved (owner, 2026-12-12). */
@@ -108,11 +125,15 @@ interface ProductFormModalProps {
 }
 
 /** Adds or edits a product; stays open with what was typed when the save fails. */
-export function ProductFormModal({ product, categories, onCreateCategory, onCreate, onUpdate, onClose }: ProductFormModalProps) {
+export function ProductFormModal({ product, categories, units = NO_UNITS, onCreateCategory, onCreate, onUpdate, onClose }: ProductFormModalProps) {
   const t = useInventoryWords();
   const lang = useLang();
   const isAr = lang === 'ar';
-  const [form, setForm] = useState(() => initialForm(product, categories));
+  const [form, setForm] = useState(() => initialForm(product, categories, units));
+  const [purchaseRows, setPurchaseRows] = useState<PurchaseUnitRow[]>(() => rowsOf(product?.purchase_units));
+  const base = units.find((u) => String(u.id) === form.base_unit_id);
+  // Weights and volumes take 3 decimals, pieces and packages whole numbers (as the server checks).
+  const decimals = takesDecimals(base);
   const [saving, setSaving] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
@@ -133,7 +154,7 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
     if (!ok || saving) return;
     setSaving(true);
     try {
-      const payload = payloadOf(form);
+      const payload = payloadOf(form, purchaseRows, units);
       // The picture's argument only when it changed: the saves stay as they were otherwise.
       const ok = product
         ? imageChange === undefined
@@ -248,6 +269,20 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
             )}
           </FormField>
 
+          {units.length > 0 && (
+            <FormField label={t.baseUnit} hint={t.baseUnitHint}>
+              {(field) => (
+                <select {...field} required value={form.base_unit_id} onChange={(e) => set('base_unit_id', e.target.value)} className={FIELD_CLASS}>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {unitName(u, lang)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+          )}
+
           <FormField label={t.nameAr} error={errors.name_ar}>
             {(field) => <input {...field} required type="text" maxLength={120} value={form.name_ar} onChange={(e) => set('name_ar', e.target.value)} className={FIELD_CLASS} />}
           </FormField>
@@ -271,14 +306,14 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
           {!product && form.kind !== 'dish' && (
             <FormField label={t.initialStock}>
               {(field) => (
-                <input {...field} required type="number" inputMode="numeric" min="0" step="1" onKeyDown={numberKeys({ decimal: false })} value={form.stock_qty} onChange={(e) => set('stock_qty', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+                <input {...field} required type="number" inputMode={decimals ? 'decimal' : 'numeric'} min="0" step={qtyStep(base)} onKeyDown={numberKeys({ decimal: decimals })} value={form.stock_qty} onChange={(e) => set('stock_qty', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
             </FormField>
           )}
           {form.kind !== 'dish' && (
             <FormField label={t.minStock}>
               {(field) => (
-                <input {...field} required type="number" inputMode="numeric" min="0" step="1" onKeyDown={numberKeys({ decimal: false })} value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+                <input {...field} required type="number" inputMode={decimals ? 'decimal' : 'numeric'} min="0" step={qtyStep(base)} onKeyDown={numberKeys({ decimal: decimals })} value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
             </FormField>
           )}
@@ -295,6 +330,8 @@ export function ProductFormModal({ product, categories, onCreateCategory, onCrea
             {(field) => <input {...field} type="date" value={form.expiry_date} onChange={(e) => set('expiry_date', e.target.value)} className={`${FIELD_CLASS} font-mono`} />}
           </FormField>
         </div>
+
+        {base && form.kind !== 'dish' && <PurchaseUnitsEditor rows={purchaseRows} units={units} base={base} onChange={setPurchaseRows} />}
 
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
           <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>

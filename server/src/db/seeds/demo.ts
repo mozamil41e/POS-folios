@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
 import { categories } from '../../modules/inventory/repository.ts';
+import { unitForText } from '../../modules/inventory/units.ts';
 import { settings } from '../../modules/settings/repository.ts';
 import type { Executor } from '../kysely.ts';
 import { nextDocumentNumber } from '../sequences.ts';
@@ -111,6 +112,8 @@ async function seedDemoProducts(trx: Executor): Promise<SeededProduct[]> {
   const seeded: SeededProduct[] = [];
   for (const p of SEED_PRODUCTS) {
     const [sku, nameAr, nameEn, categoryAr, categoryEn, unitAr, unitEn, cost, sell, taxRate, taxCategory, stock, minStock, expiry] = p;
+    // Each product in the unit its text names (owner, 2026-12-13), as migration 011 gave the products of that day.
+    const { unit } = await unitForText(trx, unitAr, unitEn, now);
     const result = await trx
       .insertInto('products')
       .values({
@@ -121,6 +124,7 @@ async function seedDemoProducts(trx: Executor): Promise<SeededProduct[]> {
         category_en: categoryEn,
         unit_ar: unitAr,
         unit_en: unitEn,
+        base_unit_id: unit.id,
         cost_price: cost,
         sell_price: sell,
         tax_rate: taxRate,
@@ -144,6 +148,7 @@ async function seedDemoProducts(trx: Executor): Promise<SeededProduct[]> {
         reference_no: 'INIT-OPENING',
         notes: 'رصيد افتتاحي للمخزون',
         created_at: now,
+        unit_cost: cost,
       })
       .execute();
     seeded.push({

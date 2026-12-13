@@ -1,6 +1,10 @@
 import { AUDIT_ACTIONS, MOVEMENT_TYPES, PRODUCT_IMAGE_MAX_BYTES, holdsStock } from '../../../../shared/constants.ts';
-import type { Category, Product } from '../../../../shared/types.ts';
+import { averageCost, costWithout, roundQty } from '../../../../shared/money.ts';
+import type { Category, Product, ProductUnit, Unit } from '../../../../shared/types.ts';
+import { quantityFits, resolvePurchaseUnit } from '../../../../shared/units.ts';
+import { parsePurchaseUnits, parseUnit, parseUnitNames, toProductUnit, type PurchaseUnitInput } from '../../../../shared/schemas/units.ts';
 import {
+  parseBaseUnitId,
   parseCategory,
   parseCategoryOrder,
   parseCategoryRef,
@@ -19,6 +23,7 @@ import { parseImage } from '../../shared/images.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { changesBetween, recordAudit, type Actor } from '../audit/service.ts';
 import * as repo from './repository.ts';
+import { unitForText } from './units.ts';
 
 /**
  * Inventory rules (R2.4a): products, categories and stock movements. Same
@@ -71,6 +76,139 @@ async function resolveCategory(
   return repo.categories.findOrCreate(q, 'عام', 'General');
 }
 
+// ------------------------------------------------------------------- units
+
+const unitNotFound = () => new NotFoundError('UNIT_NOT_FOUND', 'Unit not found.');
+const unitExists = () => new ConflictError('UNIT_EXISTS', 'A unit with this name already exists.', { field: 'name_ar' });
+/**
+ * Decision 2 (owner, 2026-12-13): a product's stock, history and costs are in
+ * its base unit, so the unit changes only while it has no records. Otherwise:
+ * disable it and add the product again in the right unit.
+ */
+const productUnitLocked = () =>
+  new ConflictError('PRODUCT_UNIT_LOCKED', 'The product has records: its base unit cannot change. Disable it and add it again in the right unit.', {
+    field: 'base_unit_id',
+  });
+
+/**
+ * The unit a product is kept in: the one chosen by id, the one its unit text
+ * names (older clients and the CSV file send text), or, on an update that
+ * sends neither, its current one.
+ */
+async function resolveBaseUnit(
+  q: repo.Executor,
+  chosen: number | null,
+  text: { unit_ar: string; unit_en: string; sent: boolean },
+  existing?: Product
+): Promise<{ unit: Unit; created: boolean }> {
+  if (chosen !== null) {
+    const unit = await repo.units.findById(q, chosen);
+    if (!unit) throw new ValidationError('base_unit_id', 'NOT_FOUND', 'Unit not found.');
+    return { unit, created: false };
+  }
+  if (existing?.base_unit_id && !text.sent) {
+    const current = await repo.units.findById(q, existing.base_unit_id);
+    if (current) return { unit: current, created: false };
+  }
+  return unitForText(q, text.unit_ar, text.unit_en, timestamp());
+}
+
+/**
+ * A product's purchase units as they will be stored, each checked against its
+ * base unit (shared/units.ts): a unit that converts by itself takes its fixed
+ * factor; any other needs a factor or the actual quantity on receipt. A dish
+ * is never bought, so it has none.
+ */
+async function checkPurchaseUnits(
+  q: repo.Executor,
+  sent: readonly PurchaseUnitInput[],
+  base: Unit,
+  stocked: boolean
+): Promise<ProductUnit[]> {
+  if (sent.length > 0 && !stocked) throw new ValidationError('purchase_units', 'NOT_STOCKED', 'A dish is never bought.');
+  const units = await repo.units.byIds(
+    q,
+    sent.map((s) => s.unit_id)
+  );
+  const out: ProductUnit[] = [];
+  for (const [index, entry] of sent.entries()) {
+    const unit = units.get(entry.unit_id);
+    if (!unit) throw new ValidationError(`purchase_units.${index}.unit_id`, 'NOT_FOUND', 'Unit not found.');
+    const resolved = resolvePurchaseUnit(unit, base, { factor: entry.factor, weighed: entry.weighed });
+    if (!resolved.ok) {
+      const field = resolved.reason === 'IS_BASE_UNIT' ? 'unit_id' : 'factor';
+      throw new ValidationError(`purchase_units.${index}.${field}`, resolved.reason, `The purchase unit ${unit.name_en || unit.name_ar}: ${resolved.reason}.`);
+    }
+    out.push(toProductUnit({ unit_id: unit.id, factor: resolved.factor, weighed: resolved.weighed, is_default: entry.is_default }));
+  }
+  return out;
+}
+
+/** The stored purchase units as the parse gives them, to check them again against a new base unit. */
+const asInput = (rows: readonly ProductUnit[]): PurchaseUnitInput[] =>
+  rows.map((r) => ({ unit_id: r.unit_id, factor: r.factor, weighed: r.weighed === 1, is_default: r.is_default === 1 }));
+
+/** A product's copy of its unit's names, for the receipt (an English name falls back to the Arabic one). */
+const unitNames = (unit: Unit) => ({ unit_ar: unit.name_ar, unit_en: unit.name_en || unit.name_ar });
+
+/** Whole in pieces and packages, up to 3 decimals in a weight or a volume. */
+function checkQuantity(field: string, qty: number, unit: Unit): void {
+  if (!quantityFits(Math.abs(qty), unit)) {
+    throw new ValidationError(field, 'NOT_INTEGER', `${field} must be a whole number of ${unit.name_en || unit.name_ar}.`);
+  }
+}
+
+/** The product's base unit (every product has one since migration 011). */
+async function baseUnitOf(q: repo.Executor, product: Product): Promise<Unit> {
+  const unit = product.base_unit_id ? await repo.units.findById(q, product.base_unit_id) : undefined;
+  if (!unit) throw unitNotFound();
+  return unit;
+}
+
+export async function createUnit(raw: Raw, actor: Actor): Promise<Unit> {
+  const input = valueOrThrow(parseUnit(raw));
+  if (await repo.units.findByName(kysely, input.name_ar)) throw unitExists();
+  try {
+    return await withTransaction(async (trx) => {
+      const id = await repo.units.insert(trx, { ...input, code: null, created_at: timestamp() });
+      await recordAudit(trx, actor, {
+        action: AUDIT_ACTIONS.UNIT_CREATE,
+        entityId: id,
+        entityRef: input.name_ar,
+        details: { name_ar: input.name_ar, name_en: input.name_en, dimension: input.dimension, base_size: input.base_size },
+      });
+      return (await repo.units.findById(trx, id)) as Unit;
+    });
+  } catch (err) {
+    if (isDuplicateKey(err, 'uq_units_name_ar')) throw unitExists();
+    throw err;
+  }
+}
+
+/** A unit's names (its dimension and size never change); the products kept in it take the new names. */
+export async function updateUnit(id: number, raw: Raw, actor: Actor): Promise<Unit> {
+  const existing = await repo.units.findById(kysely, id);
+  if (!existing) throw unitNotFound();
+  const input = valueOrThrow(parseUnitNames(raw, existing));
+  const other = await repo.units.findByName(kysely, input.name_ar);
+  if (other && other.id !== id) throw unitExists();
+  try {
+    return await withTransaction(async (trx) => {
+      const changes = changesBetween(existing, input, ['name_ar', 'name_en']);
+      if (Object.keys(changes).length > 0) {
+        const at = timestamp();
+        await repo.units.rename(trx, id, input.name_ar, input.name_en);
+        await repo.units.renameOnProducts(trx, id, input.name_ar, input.name_en || input.name_ar, at);
+        await recordAudit(trx, actor, { action: AUDIT_ACTIONS.UNIT_UPDATE, entityId: id, entityRef: input.name_ar, details: { changes } }, at);
+      }
+      return (await repo.units.findById(trx, id)) as Unit;
+    });
+  } catch (err) {
+    if (isDuplicateKey(err, 'uq_units_name_ar')) throw unitExists();
+    throw err;
+  }
+}
+
 /** The product fields an update can change, for its audit row (R3.4). */
 const PRODUCT_FIELDS = [
   'sku',
@@ -78,6 +216,7 @@ const PRODUCT_FIELDS = [
   'name_en',
   'category_id',
   'category_ar',
+  'base_unit_id',
   'unit_ar',
   'unit_en',
   'cost_price',
@@ -95,15 +234,22 @@ export async function createProduct(raw: Raw, actor: Actor): Promise<number> {
   const input = valueOrThrow(parseProduct(raw));
   const stockQty = valueOrThrow(parseOpeningStock(raw, input.kind));
   const ref = valueOrThrow(parseCategoryRef(raw));
+  const baseUnitId = valueOrThrow(parseBaseUnitId(raw));
+  const purchaseUnits = valueOrThrow(parsePurchaseUnits(raw)) ?? [];
   if (await repo.products.skuTaken(kysely, input.sku)) throw skuExists();
 
   const stamp = timestamp();
   try {
     return await withTransaction(async (trx) => {
-      // A category created by name is rolled back together with a failed product.
+      // A category or a unit created by name is rolled back together with a failed product.
       const { category, created } = await resolveCategory(trx, ref);
+      const base = await resolveBaseUnit(trx, baseUnitId, { unit_ar: input.unit_ar, unit_en: input.unit_en, sent: true });
+      checkQuantity('stock_qty', stockQty, base.unit);
+      const units = await checkPurchaseUnits(trx, purchaseUnits, base.unit, holdsStock(input));
       const id = await repo.products.insert(trx, {
         ...input,
+        ...unitNames(base.unit),
+        base_unit_id: base.unit.id,
         category_id: category.id,
         category_ar: category.name_ar,
         category_en: category.name_en,
@@ -112,6 +258,7 @@ export async function createProduct(raw: Raw, actor: Actor): Promise<number> {
         created_at: stamp,
         updated_at: stamp,
       });
+      await repo.productUnits.replace(trx, id, units);
       if (stockQty > 0) {
         await repo.movements.insert(trx, {
           product_id: id,
@@ -122,6 +269,7 @@ export async function createProduct(raw: Raw, actor: Actor): Promise<number> {
           notes: 'إضافة صنف جديد للمخزون',
           created_at: stamp,
           created_by: actor.user.id,
+          unit_cost: input.cost_price,
         });
       }
       await recordAudit(
@@ -136,6 +284,9 @@ export async function createProduct(raw: Raw, actor: Actor): Promise<number> {
             name_ar: input.name_ar,
             category_ar: category.name_ar,
             ...(created ? { category_created: true } : {}),
+            unit_ar: base.unit.name_ar,
+            ...(base.created ? { unit_created: true } : {}),
+            ...(units.length > 0 ? { purchase_units: units } : {}),
             sell_price: input.sell_price,
             cost_price: input.cost_price,
             tax_rate: input.tax_rate,
@@ -160,26 +311,56 @@ export async function updateProduct(id: number, raw: Raw, actor: Actor): Promise
   if (!existing) throw productNotFound();
   const input = valueOrThrow(parseProduct(raw, existing));
   const ref = valueOrThrow(parseCategoryRef(raw));
+  const baseUnitId = valueOrThrow(parseBaseUnitId(raw));
+  const sentUnits = valueOrThrow(parsePurchaseUnits(raw));
   if (await repo.products.skuTaken(kysely, input.sku, id)) throw skuExists();
+  const textSent = !isMissingText(raw.unit_ar) || !isMissingText(raw.unit_en);
 
   try {
     await withTransaction(async (trx) => {
+      // Locked: a sale, a purchase or a movement of it waits, so none slips in while its unit changes.
+      const current = await repo.products.findById(trx, id, { forUpdate: true });
+      if (!current) throw productNotFound();
       const { category } = await resolveCategory(trx, ref, existing);
+      const base = await resolveBaseUnit(trx, baseUnitId, { unit_ar: input.unit_ar, unit_en: input.unit_en, sent: textSent }, current);
+      const unitChanged = base.unit.id !== current.base_unit_id;
+      if (unitChanged && (await repo.products.hasRecords(trx, id))) throw productUnitLocked();
+      const stored = (await repo.productUnits.byProduct(trx, [id])).get(id) ?? [];
+      // Not sent: the stored ones stay; a dish keeps none. When the base unit changed, a
+      // factor counted the old one (36 pieces, 1000 g), so none carries over: a unit that
+      // converts by itself is worked out again, one received by weight stays so, and any
+      // other must be sent again with its factor for the new unit (FACTOR_REQUIRED).
+      let units: ProductUnit[] | null = null;
+      if (!holdsStock(input)) units = sentUnits && sentUnits.length > 0 ? await checkPurchaseUnits(trx, sentUnits, base.unit, false) : [];
+      else if (sentUnits !== null) units = await checkPurchaseUnits(trx, sentUnits, base.unit, true);
+      else if (unitChanged) {
+        const again = asInput(stored)
+          .filter((u) => u.unit_id !== base.unit.id)
+          .map((u) => ({ ...u, factor: null }));
+        units = await checkPurchaseUnits(trx, again, base.unit, true);
+      }
       const values = {
         ...input,
+        ...unitNames(base.unit),
+        base_unit_id: base.unit.id,
         category_id: category.id,
         category_ar: category.name_ar,
         category_en: category.name_en,
         updated_at: timestamp(),
       };
       await repo.products.update(trx, id, values);
-      const changes = changesBetween(existing, values, PRODUCT_FIELDS);
+      const unitsChanged = units !== null && JSON.stringify(units) !== JSON.stringify(stored);
+      if (units !== null && unitsChanged) await repo.productUnits.replace(trx, id, units);
+      const changes = {
+        ...changesBetween(existing, values, PRODUCT_FIELDS),
+        ...(unitsChanged ? { purchase_units: { from: stored, to: units } } : {}),
+      };
       if (Object.keys(changes).length > 0) {
         await recordAudit(trx, actor, {
           action: AUDIT_ACTIONS.PRODUCT_UPDATE,
           entityId: id,
           entityRef: `${input.sku} · ${input.name_ar}`,
-          details: { changes },
+          details: { changes, ...(base.created ? { unit_created: true } : {}) },
         });
       }
     });
@@ -188,6 +369,9 @@ export async function updateProduct(id: number, raw: Raw, actor: Actor): Promise
     throw err;
   }
 }
+
+/** A unit field counts as sent when it is there at all (an empty text names the piece, as before). */
+const isMissingText = (value: unknown) => value === undefined || value === null;
 
 /**
  * Disables or enables a product (owner, 2026-12-12). Disabled, it leaves the
@@ -299,8 +483,9 @@ export async function recordMovement(raw: Raw, actor: Actor): Promise<number> {
     const product = await repo.products.findActiveById(trx, movement.product_id, { forUpdate: true });
     if (!product) throw productNotFound();
     if (!holdsStock(product)) throw productNotStocked();
+    checkQuantity('qty', movement.qty, await baseUnitOf(trx, product));
     const delta = movement.type === 'purchase' || movement.type === 'return' ? Math.abs(movement.qty) : movement.qty;
-    const balance = product.stock_qty + delta;
+    const balance = roundQty(product.stock_qty + delta);
     if (balance < 0) {
       throw new AppError(400, 'INSUFFICIENT_STOCK', `Not enough stock: only ${product.stock_qty} available.`, {
         field: 'qty',
@@ -318,6 +503,8 @@ export async function recordMovement(raw: Raw, actor: Actor): Promise<number> {
       notes: movement.notes,
       created_at: at,
       created_by: actor.user.id,
+      // A count or a manual receipt moves stock at the cost it has; the average does not change.
+      unit_cost: product.cost_price ?? 0,
     });
     await recordAudit(
       trx,
@@ -357,16 +544,19 @@ export const lockProducts = (trx: repo.Executor, ids: readonly number[]) => repo
 
 export interface ReceivedLine {
   product_id: number;
+  /** In the product's base unit. */
   qty: number;
+  /** Per base unit, before VAT. */
   unit_cost: number;
 }
 
 /**
  * Stock bought from a supplier (R2.4b, purchases): adds each line to the
- * balance, makes its cost the product's cost price (moving average comes in
- * R5) and writes one 'purchase' movement per line. The balance is read again
- * for every line, so a product listed twice adds up (the legacy route lost
- * the first line). Pass the purchase's transaction.
+ * balance and writes one 'purchase' movement per line, with the line's cost.
+ * The product's cost becomes the weighted moving average of what it held and
+ * what came in (owner, 2026-12-13, decision 1; it was the last price paid).
+ * The balance is read again for every line, so a product listed twice adds
+ * up (the legacy route lost the first line). Pass the purchase's transaction.
  */
 export async function receiveStock(
   trx: repo.Executor,
@@ -386,8 +576,9 @@ export async function receiveStock(
     if (!product) throw productNotFound();
     // The purchases module refuses a dish first, naming the line; this is the last guard.
     if (!holdsStock(product)) throw productNotStocked();
-    const balance = product.stock_qty + line.qty;
-    await repo.products.update(trx, product.id, { stock_qty: balance, cost_price: line.unit_cost, updated_at: at });
+    const balance = roundQty(product.stock_qty + line.qty);
+    const cost = averageCost(product.stock_qty, product.cost_price ?? 0, line.qty, line.unit_cost);
+    await repo.products.update(trx, product.id, { stock_qty: balance, cost_price: cost, updated_at: at });
     await repo.movements.insert(trx, {
       product_id: product.id,
       type: MOVEMENT_TYPES.PURCHASE,
@@ -397,25 +588,36 @@ export async function receiveStock(
       notes,
       created_at: at,
       created_by: createdBy,
+      unit_cost: line.unit_cost,
     });
   }
 }
 
 export interface ReturnedLine {
   product_id: number;
+  /** In the product's base unit, as the purchase line keeps it. */
   qty: number;
-  /** The cost price to put back, or null to keep the product's cost as it is. */
-  restore_cost: number | null;
+  /** The line's cost per base unit: its share leaves the average. */
+  unit_cost: number;
+}
+
+/** A product whose cost changed when a voided purchase's stock left. */
+export interface CostChange {
+  product_id: number;
+  from: number;
+  to: number;
 }
 
 /**
  * Stock a voided purchase takes back out (owner, 2026-12-12, option 2a): each
  * line comes off the balance with one 'purchase_void' movement (not a
- * write-off), and the product's cost goes back when the purchases module says
- * so. Stock never goes below zero: what was already sold or used cannot be
- * taken back, so the void is refused (INSUFFICIENT_STOCK, naming the product).
- * The balance is read again for every line, so a product listed twice adds
- * up. Pass the void's transaction, with the products already locked in id order.
+ * write-off), and its share leaves the product's average cost (owner,
+ * 2026-12-13, decision 1: the average as if it had not been bought, with what
+ * is left). Stock never goes below zero: what was already sold or used cannot
+ * be taken back, so the void is refused (INSUFFICIENT_STOCK, naming the
+ * product). The balance is read again for every line, so a product listed
+ * twice adds up. Pass the void's transaction, with the products already
+ * locked in id order. Returns the costs that changed.
  */
 export async function returnStockToSupplier(
   trx: repo.Executor,
@@ -424,12 +626,13 @@ export async function returnStockToSupplier(
   notes: string,
   at: string,
   createdBy: number
-): Promise<void> {
+): Promise<CostChange[]> {
+  const changes: CostChange[] = [];
   for (const line of lines) {
     const product = await repo.products.findById(trx, line.product_id, { forUpdate: true });
     if (!product) throw productNotFound();
     if (!holdsStock(product)) throw productNotStocked();
-    const balance = product.stock_qty - line.qty;
+    const balance = roundQty(product.stock_qty - line.qty);
     if (balance < 0) {
       throw new AppError(400, 'INSUFFICIENT_STOCK', `Not enough stock: only ${product.stock_qty} available.`, {
         field: 'qty',
@@ -439,11 +642,10 @@ export async function returnStockToSupplier(
         needed: line.qty,
       });
     }
-    await repo.products.update(trx, product.id, {
-      stock_qty: balance,
-      ...(line.restore_cost === null ? {} : { cost_price: line.restore_cost }),
-      updated_at: at,
-    });
+    const held = product.cost_price ?? 0;
+    const cost = costWithout(product.stock_qty, held, line.qty, line.unit_cost);
+    if (cost !== held) changes.push({ product_id: product.id, from: held, to: cost });
+    await repo.products.update(trx, product.id, { stock_qty: balance, cost_price: cost, updated_at: at });
     await repo.movements.insert(trx, {
       product_id: product.id,
       type: MOVEMENT_TYPES.PURCHASE_VOID,
@@ -453,8 +655,10 @@ export async function returnStockToSupplier(
       notes,
       created_at: at,
       created_by: createdBy,
+      unit_cost: line.unit_cost,
     });
   }
+  return changes;
 }
 
 /**
@@ -475,7 +679,7 @@ export async function issueStock(
   if (!product) throw productNotFound();
   // The sales module sells a dish without calling this; a dish has no balance to take from.
   if (!holdsStock(product)) throw productNotStocked();
-  const balance = product.stock_qty - line.qty;
+  const balance = roundQty(product.stock_qty - line.qty);
   if (balance < 0) {
     throw new AppError(400, 'INSUFFICIENT_STOCK', `Not enough stock: only ${product.stock_qty} available.`, {
       field: 'qty',
@@ -492,6 +696,8 @@ export async function issueStock(
     notes,
     created_at: at,
     created_by: createdBy,
+    // The cost it left at, as the invoice line keeps it.
+    unit_cost: product.cost_price ?? 0,
   });
   return balance;
 }
@@ -597,21 +803,50 @@ export async function deleteCategory(id: number, actor: Actor): Promise<void> {
 
 // ---------------------------------------------------------- response lists
 
+/**
+ * What a purchase needs to read its lines' units (owner, 2026-12-13): every
+ * unit, and the purchase units of these products. Pass the purchase's
+ * transaction (the products are locked: their units cannot change meanwhile).
+ */
+export async function purchaseUnitsFor(
+  trx: repo.Executor,
+  productIds: readonly number[]
+): Promise<{ units: Map<number, Unit>; byProduct: Map<number, ProductUnit[]> }> {
+  const units = new Map((await repo.units.list(trx)).map((u) => [u.id, u]));
+  return { units, byProduct: await repo.productUnits.byProduct(trx, productIds) };
+}
+
+/** Products as the screens and the API read them: each with the units it is bought in. */
+async function withPurchaseUnits(products: Product[], all = false): Promise<Product[]> {
+  const units = await repo.productUnits.byProduct(
+    kysely,
+    all ? undefined : products.map((p) => p.id)
+  );
+  return products.map((p) => ({ ...p, purchase_units: units.get(p.id) ?? [] }));
+}
+
+async function oneWithPurchaseUnits(product: Product | undefined): Promise<Product | undefined> {
+  return product ? (await withPurchaseUnits([product]))[0] : undefined;
+}
+
 export const lists = {
-  products: () => repo.products.listActive(kysely),
+  products: async () => withPurchaseUnits(await repo.products.listActive(kysely), true),
   categories: () => repo.categories.list(kysely),
   movements: () => repo.movements.recent(kysely, 80),
-  product: (id: number) => repo.products.findById(kysely, id),
+  product: async (id: number) => oneWithPurchaseUnits(await repo.products.findById(kysely, id)),
+  /** Every unit (owner, 2026-12-13), for whoever sees products. */
+  units: () => repo.units.list(kysely),
 };
 
 /** API v1 reads (R2.5b): one page of a list, its total, one item. */
 export const reads = {
-  products: (page: PageRequest) => repo.products.listActive(kysely, page.pageSize, page.offset),
+  products: async (page: PageRequest) => withPurchaseUnits(await repo.products.listActive(kysely, page.pageSize, page.offset)),
   productCount: () => repo.products.countActive(kysely),
   /** Active products only, like the list. */
-  product: (id: number) => repo.products.findActiveById(kysely, id),
+  product: async (id: number) => oneWithPurchaseUnits(await repo.products.findActiveById(kysely, id)),
   /** The disabled ones (owner, 2026-12-12): GET /api/v1/products?active=0. */
-  inactiveProducts: (page: PageRequest) => repo.products.listInactive(kysely, page.pageSize, page.offset),
+  inactiveProducts: async (page: PageRequest) => withPurchaseUnits(await repo.products.listInactive(kysely, page.pageSize, page.offset)),
+  unit: (id: number) => repo.units.findById(kysely, id),
   inactiveCount: () => repo.products.countInactive(kysely),
   movements: (page: PageRequest) => repo.movements.recent(kysely, page.pageSize, page.offset),
   movementCount: () => repo.movements.count(kysely),

@@ -1,3 +1,6 @@
+import type { ProductUnit, Unit } from './units';
+
+export type { ProductUnit, Unit, UnitDimension } from './units';
 export type Language = 'ar' | 'en';
 // Internal document codes kept until the R3 schema renames them to domain values
 // (document_type: invoice | credit_note, invoice_kind: simplified | tax).
@@ -89,6 +92,13 @@ export interface Product {
    * set in the till's arrange mode (owner, 2026-12-12). A new product goes last.
    */
   sort_order?: number;
+  /**
+   * The one unit its stock is kept in (owner, 2026-12-13); unit_ar / unit_en
+   * are its names, copied for the receipt. Absent only in old test fixtures.
+   */
+  base_unit_id?: number;
+  /** The other units it is bought in, with their factors (the server's product lists carry them). */
+  purchase_units?: ProductUnit[];
 }
 
 export interface StockMovement {
@@ -291,6 +301,18 @@ export interface PurchaseItem {
   line_subtotal: number;
   line_vat: number;
   line_total: number;
+  /**
+   * The unit it was bought in (owner, 2026-12-13): `qty` is what entered
+   * stock in the base unit, `unit_qty` the quantity in this unit and
+   * `unit_price` its price as on the supplier's invoice. Null on lines from
+   * before units, bought in the base unit.
+   */
+  unit_id?: number | null;
+  unit_ar?: string;
+  unit_en?: string;
+  unit_qty?: number | null;
+  unit_factor?: number | null;
+  unit_price?: number | null;
 }
 
 export interface Purchase {
@@ -411,6 +433,8 @@ export interface BootstrapPayload {
   settings: OrganizationSettings;
   products?: Product[];
   categories?: Category[];
+  /** Units of measure (owner, 2026-12-13): whoever sees the products. */
+  units?: Unit[];
   customers?: Customer[];
   suppliers?: Supplier[];
   purchases?: Purchase[];

@@ -24,6 +24,46 @@ export function roundMoney(value: number): number {
   return value < 0 && rounded !== 0 ? -rounded : rounded;
 }
 
+/** Rounds half away from zero to `places` decimals, float noise dropped first (as roundMoney). */
+function roundTo(value: number, places: number): number {
+  if (!Number.isFinite(value)) throw new RangeError(`roundTo: ${value} is not a finite number`);
+  const clean = Number(Math.abs(value).toPrecision(15));
+  const rounded = shiftDecimal(Math.round(shiftDecimal(clean, places)), -places);
+  return value < 0 && rounded !== 0 ? -rounded : rounded;
+}
+
+/** A stock quantity to 3 decimals (DECIMAL(14,3): a gram of a kilogram, a millilitre of a litre). */
+export const roundQty = (value: number): number => roundTo(value, 3);
+
+/** A unit cost to 6 decimals (DECIMAL(14,6)). */
+export const roundCost = (value: number): number => roundTo(value, 6);
+
+/**
+ * Weighted moving average cost (owner, 2026-12-13, decision 1): what is held
+ * and what comes in, each at its own cost per base unit. Nothing held: the
+ * new quantity's cost; nothing coming in: the cost held.
+ */
+export function averageCost(heldQty: number, heldCost: number, addedQty: number, addedCost: number): number {
+  const held = Math.max(0, heldQty);
+  if (!(addedQty > 0)) return roundCost(heldCost);
+  if (held === 0) return roundCost(addedCost);
+  return roundCost((held * heldCost + addedQty * addedCost) / (held + addedQty));
+}
+
+/**
+ * The average once a quantity bought at `removedCost` leaves again (a voided
+ * purchase): its share taken out of the value held. When nothing would be
+ * left, or no value would be (the cost was changed by hand since, or what was
+ * used up in between took the value with it), the current cost stays: a cost
+ * of 0 or below would only mislead.
+ */
+export function costWithout(heldQty: number, heldCost: number, removedQty: number, removedCost: number): number {
+  const left = roundQty(heldQty - removedQty);
+  const value = roundCost(heldQty * heldCost - removedQty * removedCost);
+  if (!(left > 0) || !(value > 0)) return roundCost(heldCost);
+  return roundCost(value / left);
+}
+
 /** Adds amounts and rounds once at the end. */
 export function sumMoney(values: Iterable<number>): number {
   let total = 0;

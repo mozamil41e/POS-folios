@@ -40,7 +40,9 @@ describe('purchases (characterization)', () => {
 
     const milk = res.body.products.find((p: { id: number }) => p.id === SEED.milk.id);
     expect(milk.stock_qty).toBe(SEED.milk.stock + 10);
-    expect(milk.cost_price).toBe(9);
+    // Moving average (owner, 2026-12-13): 64 held at 9.5 and 10 bought at 9,
+    // (64 × 9.5 + 10 × 9) / 74 = 9.432432.
+    expect(milk.cost_price).toBe(9.432432);
     expect(res.body.movements[0]).toMatchObject({
       product_id: SEED.milk.id,
       type: 'purchase',

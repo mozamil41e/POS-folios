@@ -31,6 +31,7 @@ export function createWorkspaceRouter(): Router {
         settings: await getSettings(),
         products: can('products') ? await inventory.products() : undefined,
         categories: can('categories') ? await inventory.categories() : undefined,
+        units: can('units') ? await inventory.units() : undefined,
         customers: can('customers') ? await customers.customers() : undefined,
         suppliers: can('suppliers') ? await suppliers.suppliers() : undefined,
         purchases: can('purchases') ? await purchases.purchases() : undefined,

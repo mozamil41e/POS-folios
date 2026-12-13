@@ -206,6 +206,18 @@ export const DATA_VISIBILITY = {
     'purchases.manage',
     'reports.view',
   ],
+  // Units of measure (owner, 2026-12-13): shown wherever products are.
+  units: [
+    'pos.access',
+    'sales.view',
+    'sales.return',
+    'inventory.view',
+    'inventory.manage',
+    'inventory.adjust',
+    'purchases.view',
+    'purchases.manage',
+    'reports.view',
+  ],
   // Category names are shown wherever products are (POS tabs, inventory).
   categories: [
     'pos.access',

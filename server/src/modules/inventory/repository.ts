@@ -1,5 +1,5 @@
 import { sql, type Insertable, type Kysely, type Updateable } from 'kysely';
-import type { Category, Product, StockMovement } from '../../../../shared/types.ts';
+import type { Category, Product, ProductUnit, StockMovement, Unit } from '../../../../shared/types.ts';
 import { isDuplicateKey } from '../../db/errors.ts';
 import type { Database, ProductsTable } from '../../db/schema.ts';
 
@@ -215,7 +215,22 @@ export interface NewMovement {
   created_at: string;
   /** Who recorded it (R3.4): the cashier of a sale, the buyer of a purchase, the one who adjusted. */
   created_by: number;
+  /** Cost per base unit when it was made (owner, 2026-12-13); kept, never sent to the screens in stage A. */
+  unit_cost: number;
 }
+
+/** A movement's columns for the screens: its cost stays in the database (not every reader may see costs). */
+const MOVEMENT_COLUMNS = [
+  'sm.id',
+  'sm.product_id',
+  'sm.type',
+  'sm.qty_delta',
+  'sm.balance_after',
+  'sm.reference_no',
+  'sm.notes',
+  'sm.created_at',
+  'sm.created_by',
+] as const;
 
 export const movements = {
   async insert(q: Executor, movement: NewMovement): Promise<number> {
@@ -228,7 +243,7 @@ export const movements = {
     return (await q
       .selectFrom('stock_movements as sm')
       .innerJoin('products as p', 'p.id', 'sm.product_id')
-      .selectAll('sm')
+      .select(MOVEMENT_COLUMNS)
       .select(['p.name_ar as product_name_ar', 'p.name_en as product_name_en', 'p.sku as sku'])
       .where('sm.id', '=', id)
       .executeTakeFirst()) as StockMovement | undefined;
@@ -238,7 +253,7 @@ export const movements = {
     return (await q
       .selectFrom('stock_movements as sm')
       .innerJoin('products as p', 'p.id', 'sm.product_id')
-      .selectAll('sm')
+      .select(MOVEMENT_COLUMNS)
       .select(['p.name_ar as product_name_ar', 'p.name_en as product_name_en', 'p.sku as sku'])
       .orderBy('sm.id', 'desc')
       .limit(limit)
@@ -254,6 +269,86 @@ export const movements = {
       .select((eb) => eb.fn.countAll<number>().as('n'))
       .executeTakeFirst();
     return Number(row?.n ?? 0);
+  },
+};
+
+// -------------------------------------------------------------------- units
+
+const unitKey = (name: string) => name.trim().replace(/\s+/g, ' ');
+
+export const units = {
+  /** Every unit, oldest first (the standard ones lead). */
+  async list(q: Executor): Promise<Unit[]> {
+    return (await q.selectFrom('units').selectAll().orderBy('id', 'asc').execute()) as Unit[];
+  },
+
+  async findById(q: Executor, id: number): Promise<Unit | undefined> {
+    return (await q.selectFrom('units').selectAll().where('id', '=', id).executeTakeFirst()) as Unit | undefined;
+  },
+
+  /** These units by id (a product's base unit and the units it is bought in). */
+  async byIds(q: Executor, ids: readonly number[]): Promise<Map<number, Unit>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const rows = (await q.selectFrom('units').selectAll().where('id', 'in', unique).execute()) as Unit[];
+    return new Map(rows.map((u) => [u.id, u]));
+  },
+
+  /** A standard unit by its fixed code (piece, kg, ...). */
+  async findByCode(q: Executor, code: string): Promise<Unit | undefined> {
+    return (await q.selectFrom('units').selectAll().where('code', '=', code).executeTakeFirst()) as Unit | undefined;
+  },
+
+  /** The unit with this Arabic name (the column's collation decides, as its unique key does). */
+  async findByName(q: Executor, nameAr: string): Promise<Unit | undefined> {
+    return (await q.selectFrom('units').selectAll().where('name_ar', '=', unitKey(nameAr)).executeTakeFirst()) as Unit | undefined;
+  },
+
+  async insert(q: Executor, values: Omit<Unit, 'id'>): Promise<number> {
+    const result = await q.insertInto('units').values({ ...values, name_ar: unitKey(values.name_ar) }).executeTakeFirstOrThrow();
+    return Number(result.insertId);
+  },
+
+  async rename(q: Executor, id: number, nameAr: string, nameEn: string): Promise<void> {
+    await q.updateTable('units').set({ name_ar: unitKey(nameAr), name_en: nameEn }).where('id', '=', id).execute();
+  },
+
+  /** A unit's new names on the products kept in it (their copy for the receipt). */
+  async renameOnProducts(q: Executor, id: number, nameAr: string, nameEn: string, at: string): Promise<void> {
+    await q.updateTable('products').set({ unit_ar: unitKey(nameAr), unit_en: nameEn, updated_at: at }).where('base_unit_id', '=', id).execute();
+  },
+};
+
+// ------------------------------------------------------------ product units
+
+export const productUnits = {
+  /** The purchase units of these products (every product when no ids are given), grouped by product. */
+  async byProduct(q: Executor, productIds?: readonly number[]): Promise<Map<number, ProductUnit[]>> {
+    if (productIds !== undefined && productIds.length === 0) return new Map();
+    const rows = await q
+      .selectFrom('product_units')
+      .select(['product_id', 'unit_id', 'factor', 'weighed', 'is_default'])
+      .$if(productIds !== undefined, (qb) => qb.where('product_id', 'in', [...(productIds ?? [])]))
+      .orderBy('product_id', 'asc')
+      .orderBy('id', 'asc')
+      .execute();
+    const grouped = new Map<number, ProductUnit[]>();
+    for (const row of rows) {
+      const list = grouped.get(row.product_id) ?? [];
+      list.push({ unit_id: row.unit_id, factor: row.factor, weighed: row.weighed, is_default: row.is_default });
+      grouped.set(row.product_id, list);
+    }
+    return grouped;
+  },
+
+  /** Replaces a product's purchase units with these (inside the product's save). */
+  async replace(q: Executor, productId: number, rows: readonly ProductUnit[]): Promise<void> {
+    await q.deleteFrom('product_units').where('product_id', '=', productId).execute();
+    if (rows.length === 0) return;
+    await q
+      .insertInto('product_units')
+      .values(rows.map((r) => ({ product_id: productId, unit_id: r.unit_id, factor: r.factor, weighed: r.weighed, is_default: r.is_default })))
+      .execute();
   },
 };
 

@@ -1,4 +1,12 @@
-import type { ProductKind } from '../../../shared/types';
+import type { ProductKind, UnitDimension } from '../../../shared/types';
+
+/** A purchase unit as the product form sends it (owner, 2026-12-13): a factor, or weighed on receipt. */
+export interface PurchaseUnitPayload {
+  unit_id: number;
+  factor: number | null;
+  weighed: boolean;
+  is_default: boolean;
+}
 
 /** What the product form sends (App's onCreateProduct / onUpdateProduct; the same fields as before R4.6b). */
 export type ProductPayload = {
@@ -7,8 +15,15 @@ export type ProductPayload = {
   name_en: string;
   /** Chosen from the list (R1.11c); undefined keeps the current category. */
   category_id: number | undefined;
-  unit_ar: string;
-  unit_en: string;
+  /**
+   * The unit the stock is kept in, and the units it is bought in (owner,
+   * 2026-12-13). Without the units list (none loaded) the form sends the
+   * unit's text instead, as before.
+   */
+  base_unit_id?: number;
+  purchase_units?: PurchaseUnitPayload[];
+  unit_ar?: string;
+  unit_en?: string;
   cost_price: number;
   /** VAT included (D5): what the customer pays. */
   sell_price: number;
@@ -26,6 +41,15 @@ export type ProductPayload = {
  * sent after the product is saved: a data URL to store, null to remove it.
  */
 export type ProductImageChange = string | null;
+
+/** A new unit of measure (POST /api/units). */
+export interface UnitPayload {
+  name_ar: string;
+  name_en: string;
+  dimension: UnitDimension;
+  /** Its size in the dimension's smallest unit (a dozen: 12); null for a package. */
+  base_size: number | null;
+}
 
 export type MovementType = 'purchase' | 'adjustment' | 'return';
 

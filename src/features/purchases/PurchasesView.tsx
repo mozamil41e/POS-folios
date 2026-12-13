@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Building2, FilePlus2, ReceiptText, Users } from 'lucide-react';
-import type { AuthUser, Language, Product, Purchase, Supplier } from '../../../shared/types';
+import type { AuthUser, Language, Product, Purchase, Supplier, Unit } from '../../../shared/types';
 import { holdsStock } from '../../../shared/constants';
 import { hasPermission } from '../../../shared/permissions';
 import { formatMoney } from '../../i18n';
@@ -13,12 +13,15 @@ import { PurchaseFormModal } from './PurchaseFormModal';
 import { SupplierFormModal } from './SupplierFormModal';
 import { SuppliersTab } from './SuppliersTab';
 import type { PurchasePayload, SupplierPayload } from './types';
+import { productUnitName } from '../../units';
 
 export interface PurchasesViewProps {
   lang: Language;
   /** New purchase, new supplier and payment follow this user's permissions. */
   currentUser: AuthUser;
   products: Product[];
+  /** Units of measure (owner, 2026-12-13). */
+  units?: Unit[];
   suppliers: Supplier[];
   purchases: Purchase[];
   pageSize?: number;
@@ -40,6 +43,7 @@ export function PurchasesView({
   lang,
   currentUser,
   products,
+  units,
   suppliers,
   purchases,
   pageSize = 10,
@@ -122,6 +126,7 @@ export function PurchasesView({
             suppliers={suppliers}
             // A dish holds no stock, so it is never bought (owner, 2026-12-01): its ingredients are.
             products={products.filter(holdsStock)}
+            units={units}
             supplierId={purchaseSupplierId}
             onSupplierId={setPurchaseSupplierId}
             onAddSupplier={() => setSupplierFormOpen(true)}
@@ -135,6 +140,10 @@ export function PurchasesView({
             key={details.id}
             purchase={details}
             canManage={canManage}
+            baseUnitName={(productId) => {
+              const product = products.find((p) => p.id === productId);
+              return product ? productUnitName(product, units ?? [], lang) : '';
+            }}
             onPay={onPayPurchase}
             onVoid={onVoidPurchase}
             onClose={() => setDetails(null)}

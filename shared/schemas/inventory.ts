@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PRODUCT_KINDS, PRODUCT_KIND_VALUES } from '../constants';
+import { hasAtMost3Decimals } from '../units';
 import type { ProductKind } from '../types';
 import {
   INPUT_LIMITS,
@@ -8,6 +9,7 @@ import {
   isBlankNumber,
   isMissing,
   problemsOf,
+  quantityField,
   requiredTextField,
   rule,
   textField,
@@ -170,10 +172,27 @@ export function parseProduct(raw: Raw, existing?: ProductDefaults): Parsed<Produ
   };
 }
 
-/** Opening stock of a new product: whole number, 0 when not sent; none for a dish, which holds no stock. */
+/**
+ * The base unit chosen for a product (owner, 2026-12-13): a unit id, or null
+ * when not sent (the unit text names it, or an update keeps its unit).
+ */
+export function parseBaseUnitId(raw: Raw): Parsed<number | null> {
+  if (isMissing(raw.base_unit_id) || raw.base_unit_id === '') return { ok: true, value: null };
+  const id = Number(toNumberInput(raw.base_unit_id));
+  if (!Number.isInteger(id) || id <= 0) {
+    return fail([{ field: 'base_unit_id', reason: 'INVALID_NUMBER', message: 'base_unit_id must be a unit id.' }]);
+  }
+  return { ok: true, value: id };
+}
+
+/**
+ * Opening stock of a new product, in its base unit: 0 when not sent, at most 3
+ * decimals (whole for pieces and packages: the module checks once it knows the
+ * unit); none for a dish, which holds no stock.
+ */
 export function parseOpeningStock(raw: Raw, kind: ProductKind = PRODUCT_KINDS.STOCKED): Parsed<number> {
   const parsed = z
-    .object({ stock_qty: wholeNumberField('stock_qty') })
+    .object({ stock_qty: quantityField('stock_qty') })
     .safeParse({ stock_qty: isBlankNumber(raw.stock_qty) ? 0 : raw.stock_qty });
   if (!parsed.success) return fail(problemsOf(parsed.error));
   const qty = parsed.data.stock_qty as number;
@@ -281,7 +300,8 @@ export function parseMovement(raw: Raw): Parsed<MovementInput> {
         (v) => toNumberInput(isBlankNumber(v) ? 0 : v),
         z
           .number({ error: 'qty must be a number.' })
-          .refine(Number.isInteger, rule('NOT_INTEGER', 'Quantity must be a whole number.'))
+          // Whole for pieces and packages, 3 decimals for a weight or a volume: the module knows the unit.
+          .refine((v) => Number.isFinite(v) && hasAtMost3Decimals(v), rule('TOO_MANY_DECIMALS', 'Quantity has more than 3 decimals.'))
           .refine((v) => v !== 0, rule('REQUIRED', 'Quantity must not be zero.'))
           .refine((v) => Math.abs(v) <= INPUT_LIMITS.maxQty, rule('TOO_LARGE', 'Quantity is too large.'))
       ),

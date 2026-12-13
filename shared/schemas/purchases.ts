@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { PurchasePaymentStatus } from '../types';
+import { hasAtMost3Decimals } from '../units';
 import {
   INPUT_LIMITS,
   amountField,
@@ -15,7 +16,8 @@ import {
 /**
  * Purchase (supplier invoice) input rules (R2.4b). Same checks and messages as
  * the legacy route, with the owner's decisions:
- *   - a line quantity must be a whole number (2.7 is refused, not cut to 2);
+ *   - a line quantity must be whole in pieces and packages (2.7 is refused, not
+ *     cut to 2); a weight or a volume takes up to 3 decimals (owner, 2026-12-13);
  *   - a "partial" payment gets its status from the amount: nothing paid is
  *     credit, the full amount is paid (the rule the payment route already uses);
  *   - VAT 15% or 0% only (as for products), and an unknown payment status is
@@ -123,28 +125,48 @@ export function paymentStatusFor(paid: number, grandTotal: number): PurchasePaym
 
 // --------------------------------------------------------------------- lines
 
+/**
+ * One purchase line (owner, 2026-12-13, stage A): bought in `unit_id` (none:
+ * the product's base unit, as every line before units), `qty` of that unit
+ * at `unit_cost` each, as the supplier's invoice shows it. A unit received by
+ * its actual quantity (a carton of meat) also needs `actual_qty`, in
+ * `actual_unit_id` (none: the base unit). The quantities take up to 3
+ * decimals here; whether they must be whole depends on the unit, which the
+ * purchases module checks.
+ */
 export interface PurchaseLineInput {
   product_id: number;
+  unit_id: number | null;
   qty: number;
   unit_cost: number;
   tax_rate: (typeof PURCHASE_VAT_RATES)[number];
+  actual_qty: number | null;
+  actual_unit_id: number | null;
 }
 
-export const lineFields = z.object({
-  qty: z.preprocess(
+const positiveQuantity = (field: string) =>
+  z.preprocess(
     toNumberInput,
     z
-      .number({ error: 'qty must be a number.' })
-      .refine(Number.isInteger, rule('NOT_INTEGER', 'qty must be a whole number.'))
-      .refine((v) => v > 0, rule('MUST_BE_POSITIVE', 'qty must be greater than 0.'))
-      .refine((v) => v <= INPUT_LIMITS.maxQty, rule('TOO_LARGE', 'qty is too large.'))
-  ),
+      .number({ error: `${field} must be a number.` })
+      .refine((v) => Number.isFinite(v) && hasAtMost3Decimals(v), rule('TOO_MANY_DECIMALS', `${field} has more than 3 decimals.`))
+      .refine((v) => v > 0, rule('MUST_BE_POSITIVE', `${field} must be greater than 0.`))
+      .refine((v) => v <= INPUT_LIMITS.maxQty, rule('TOO_LARGE', `${field} is too large.`))
+  );
+
+export const lineFields = z.object({
+  qty: positiveQuantity('qty'),
   unit_cost: amountField('unit_cost', false),
   tax_rate: z.preprocess(
     toNumberInput,
     z.number().refine((v) => v === 15 || v === 0, rule('INVALID_TAX', 'tax_rate must be 15 or 0.'))
   ),
 });
+
+const actualField = z.object({ actual_qty: positiveQuantity('actual_qty') });
+
+/** An optional id: null when not sent, 0 when not a positive whole number (refused by the module). */
+const optionalId = (value: unknown): number | null => (isBlankNumber(value) ? null : toId(value));
 
 /** One line as sent by the purchases screen; an unknown product id becomes 0. */
 export function parsePurchaseLine(entry: unknown): Parsed<PurchaseLineInput> {
@@ -155,8 +177,24 @@ export function parsePurchaseLine(entry: unknown): Parsed<PurchaseLineInput> {
     tax_rate: isBlankNumber(line.tax_rate) ? 15 : line.tax_rate,
   });
   if (!parsed.ok) return parsed;
+  let actual: number | null = null;
+  if (!isBlankNumber(line.actual_qty)) {
+    const parsedActual = parse(actualField, { actual_qty: line.actual_qty });
+    if (!parsedActual.ok) return parsedActual;
+    actual = parsedActual.value.actual_qty;
+  }
   const taxRate = parsed.value.tax_rate === 0 ? 0 : 15;
-  return { ok: true, value: { ...parsed.value, tax_rate: taxRate, product_id: toId(line.product_id) } };
+  return {
+    ok: true,
+    value: {
+      ...parsed.value,
+      tax_rate: taxRate,
+      product_id: toId(line.product_id),
+      unit_id: optionalId(line.unit_id),
+      actual_qty: actual,
+      actual_unit_id: optionalId(line.actual_unit_id),
+    },
+  };
 }
 
 // ------------------------------------------------------------------ payments

@@ -97,9 +97,13 @@ describe('the till order of the products', () => {
 
   it('saves a long list in several statements (500 each)', async () => {
     const stamp = new Date().toISOString().slice(0, 23).replace('T', ' ');
-    const values = Array.from({ length: 620 }, (_, i) => `('BULK-${i}', 'صنف ${i}', 'Item ${i}', 'عام', 'General', 'حبة', 'Pcs', 1, 2, '${stamp}', '${stamp}')`);
+    const piece = (await t.one<{ id: number }>("SELECT id FROM units WHERE code = 'piece'"))?.id;
+    const values = Array.from(
+      { length: 620 },
+      (_, i) => `('BULK-${i}', 'صنف ${i}', 'Item ${i}', 'عام', 'General', 'حبة', 'Pcs', ${piece}, 1, 2, '${stamp}', '${stamp}')`
+    );
     await t.run(
-      `INSERT INTO products (sku, name_ar, name_en, category_ar, category_en, unit_ar, unit_en, cost_price, sell_price, created_at, updated_at) VALUES ${values.join(', ')}`
+      `INSERT INTO products (sku, name_ar, name_en, category_ar, category_en, unit_ar, unit_en, base_unit_id, cost_price, sell_price, created_at, updated_at) VALUES ${values.join(', ')}`
     );
     const ids = (await activeIds()).reverse();
     expect(ids.length).toBeGreaterThan(620);
@@ -117,13 +121,13 @@ describe.skipIf(!server)('migration 010 on a database that already has products'
     if (!server) throw new Error('no database server');
     const db = await createTestDatabase(server);
     try {
-      const before = Object.fromEntries(Object.entries(MIGRATIONS).filter(([name]) => name !== '010-product-order'));
+      const before = Object.fromEntries(Object.entries(MIGRATIONS).filter(([name]) => name < '010-product-order'));
       await migrateToLatest(db.kysely, { migrations: before });
       for (const id of [3, 8, 21]) {
         await sql`INSERT INTO products (id, sku, name_ar, name_en, category_ar, category_en, unit_ar, unit_en, cost_price, sell_price, created_at, updated_at)
                   VALUES (${id}, ${`OLD-${id}`}, 'صنف', 'Item', 'عام', 'General', 'حبة', 'Pcs', 1, 2, NOW(3), NOW(3))`.execute(db.kysely);
       }
-      expect(await migrateToLatest(db.kysely)).toEqual(['010-product-order']);
+      expect(await migrateToLatest(db.kysely)).toEqual(['010-product-order', '011-units', '012-purchase-units']);
       const rows = (await sql<{ id: number; sort_order: number }>`SELECT id, sort_order FROM products ORDER BY id`.execute(db.kysely)).rows;
       expect(rows.map((r) => [Number(r.id), Number(r.sort_order)])).toEqual([
         [3, 3],

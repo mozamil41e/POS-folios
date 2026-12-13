@@ -16,16 +16,22 @@ afterAll(() => t.cleanup());
 describe('bootstrap reads through the modules, with the same data as the old queries', () => {
   it('products, categories and movements equal the legacy SQL, row for row', async () => {
     const body = await getBootstrap(t.app, adminToken);
-    // The exact statements of the removed db.ts readers.
-    expect(body.products).toEqual((await t.all('SELECT * FROM products WHERE active = 1 ORDER BY id ASC')));
+    // The exact statements of the removed db.ts readers; since 2026-12-13 each product
+    // also carries its purchase units (none in the demo data), and a movement's cost
+    // never leaves the server.
+    expect(body.products).toEqual(
+      (await t.all<Record<string, unknown>>('SELECT * FROM products WHERE active = 1 ORDER BY id ASC')).map((p) => ({ ...p, purchase_units: [] }))
+    );
     expect(body.categories).toEqual(
       (await t.all(`SELECT c.id, c.name_ar, c.name_en, c.sort_order, c.created_at, c.updated_at,
                   (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id AND p.active = 1) AS product_count
            FROM categories c ORDER BY c.sort_order ASC, c.id ASC`))
     );
     expect(body.movements).toEqual(
-      (await t.all(`SELECT sm.*, p.name_ar as product_name_ar, p.name_en as product_name_en, p.sku as sku
-           FROM stock_movements sm JOIN products p ON p.id = sm.product_id ORDER BY sm.id DESC LIMIT 80`))
+      (
+        await t.all<Record<string, unknown>>(`SELECT sm.*, p.name_ar as product_name_ar, p.name_en as product_name_en, p.sku as sku
+           FROM stock_movements sm JOIN products p ON p.id = sm.product_id ORDER BY sm.id DESC LIMIT 80`)
+      ).map(({ unit_cost: _cost, ...m }) => m)
     );
   });
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ArrowDownUp, FileSpreadsheet, LayoutList, PackagePlus, Tags, Upload } from 'lucide-react';
-import type { AuthUser, Category, Language, Product, StockMovement } from '../../../shared/types';
+import { ArrowDownUp, FileSpreadsheet, LayoutList, PackagePlus, Ruler, Tags, Upload } from 'lucide-react';
+import type { AuthUser, Category, Language, Product, StockMovement, Unit } from '../../../shared/types';
 import type { ImportReport } from '../../../shared/schemas/product-import';
 import { holdsStock } from '../../../shared/constants';
 import { hasPermission } from '../../../shared/permissions';
@@ -15,16 +15,20 @@ import { ProductImport, downloadImportTemplate } from './ProductImport';
 import { ProductsTab } from './ProductsTab';
 import { StockMovementModal } from './StockMovementModal';
 import type { ProductImageChange, ProductPayload, StockMovementPayload } from './types';
+import { UnitsPanel, type UnitHandlers } from './UnitsPanel';
 
 const NO_CATEGORIES: Category[] = [];
+const NO_UNITS: Unit[] = [];
 
-export interface InventoryViewProps extends CategoryHandlers {
+export interface InventoryViewProps extends CategoryHandlers, UnitHandlers {
   lang: Language;
   /** Add/edit and restock buttons follow this user's permissions. */
   currentUser: AuthUser;
   products: Product[];
   /** Product categories, in POS tab order (R1.11c). */
   categories?: Category[];
+  /** Units of measure (owner, 2026-12-13); none loaded, the product form keeps the unit's text. */
+  units?: Unit[];
   movements: StockMovement[];
   pageSize?: number;
   /** False for users without cost permission: cost column and stock value are hidden (D11). */
@@ -43,7 +47,7 @@ export interface InventoryViewProps extends CategoryHandlers {
   onImportProducts?: (csv: string) => Promise<ImportReport | null>;
 }
 
-type Section = 'catalog' | 'movements' | 'categories';
+type Section = 'catalog' | 'movements' | 'categories' | 'units';
 
 /**
  * Inventory (R4.6b, split from src/components): the products, the stock
@@ -55,6 +59,7 @@ export function InventoryView({
   currentUser,
   products,
   categories = NO_CATEGORIES,
+  units = NO_UNITS,
   movements,
   pageSize = 10,
   canViewCost,
@@ -66,6 +71,8 @@ export function InventoryView({
   onLoadInactiveProducts,
   onPreviewImport,
   onImportProducts,
+  onCreateUnit,
+  onUpdateUnit,
   ...categoryHandlers
 }: InventoryViewProps) {
   const t = inventoryMessages[lang];
@@ -131,6 +138,7 @@ export function InventoryView({
             { value: 'catalog', label: t.catalogTab, icon: <LayoutList className="w-3.5 h-3.5" aria-hidden="true" /> },
             { value: 'movements', label: t.movementsTab, icon: <ArrowDownUp className="w-3.5 h-3.5" aria-hidden="true" /> },
             { value: 'categories', label: t.categoriesTab, icon: <Tags className="w-3.5 h-3.5" aria-hidden="true" /> },
+            ...(units.length > 0 ? [{ value: 'units' as const, label: t.unitsTab, icon: <Ruler className="w-3.5 h-3.5" aria-hidden="true" /> }] : []),
           ]}
         />
 
@@ -149,6 +157,8 @@ export function InventoryView({
           />
         ) : section === 'movements' ? (
           <MovementsTab movements={movements} pageSize={pageSize} />
+        ) : section === 'units' ? (
+          <UnitsPanel lang={lang} units={units} canManage={canManage} onCreateUnit={onCreateUnit} onUpdateUnit={onUpdateUnit} />
         ) : (
           <CategoriesPanel lang={lang} categories={categories} canManage={canManage} {...categoryHandlers} />
         )}
@@ -161,6 +171,7 @@ export function InventoryView({
             key={productForm.product?.id ?? 'new'}
             product={productForm.product}
             categories={categories}
+            units={units}
             onCreateCategory={categoryHandlers.onCreateCategory}
             onCreate={onCreateProduct}
             onUpdate={onUpdateProduct}
@@ -168,7 +179,13 @@ export function InventoryView({
           />
         )}
         {movementTarget && (
-          <StockMovementModal key={movementTarget.id} product={movementTarget} onSubmit={onStockMovement} onClose={() => setMovementTarget(null)} />
+          <StockMovementModal
+            key={movementTarget.id}
+            product={movementTarget}
+            unit={units.find((u) => u.id === movementTarget.base_unit_id)}
+            onSubmit={onStockMovement}
+            onClose={() => setMovementTarget(null)}
+          />
         )}
       </div>
     </LanguageContext.Provider>

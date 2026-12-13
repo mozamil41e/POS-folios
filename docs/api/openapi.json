@@ -50,6 +50,9 @@
       "name": "Suppliers"
     },
     {
+      "name": "Units"
+    },
+    {
       "name": "Categories"
     },
     {
@@ -3882,6 +3885,282 @@
         }
       }
     },
+    "/api/v1/units": {
+      "post": {
+        "tags": [
+          "Units"
+        ],
+        "summary": "Add a unit of measure (owner 2026-12-13): count, mass or volume with its size in the smallest unit of its kind (g, ml, piece), or a package whose content is set per product",
+        "description": "Permission inventory.manage.",
+        "operationId": "postApiV1Units",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Unit (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, UNIT_EXISTS.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Must contain Arabic letters (English words may be added); unique; At most 30 characters. A stored value sent unchanged is kept."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "No Arabic letters; At most 30 characters. A stored value sent unchanged is kept."
+                  },
+                  "dimension": {
+                    "enum": [
+                      "count",
+                      "mass",
+                      "volume",
+                      "package"
+                    ],
+                    "description": "count, mass and volume units convert by their size; a package's content is set per product."
+                  },
+                  "base_size": {
+                    "type": "number",
+                    "description": "Not for a package: its size in the smallest unit of its kind (a dozen: 12 pieces; a tonne: 1000000 g), above 0."
+                  }
+                },
+                "required": [
+                  "name_ar",
+                  "dimension"
+                ]
+              },
+              "example": {
+                "name_ar": "دزينة",
+                "name_en": "Dozen",
+                "dimension": "count",
+                "base_size": 12
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Units"
+        ],
+        "summary": "Every unit of measure, the 9 standard ones first",
+        "description": "Read rule \"units\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1Units",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Unit (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/units/{id}": {
+      "patch": {
+        "tags": [
+          "Units"
+        ],
+        "summary": "Rename a unit (its kind and size never change); the products kept in it take the new names",
+        "description": "Permission inventory.manage.",
+        "operationId": "patchApiV1UnitsId",
+        "x-permission": "inventory.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Unit (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, UNIT_NOT_FOUND, UNIT_EXISTS.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name_ar": {
+                    "type": "string",
+                    "description": "Must contain Arabic letters (English words may be added); unique; At most 30 characters. A stored value sent unchanged is kept."
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "description": "No Arabic letters; At most 30 characters. A stored value sent unchanged is kept."
+                  }
+                }
+              },
+              "example": {
+                "name_en": "Dozen pieces"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/categories": {
       "post": {
         "tags": [
@@ -4130,7 +4409,7 @@
                   },
                   "unit_ar": {
                     "type": "string",
-                    "description": "Must contain Arabic letters (English words may be added); not sent or empty: حبة. At most 30 characters. A stored value sent unchanged is kept."
+                    "description": "Must contain Arabic letters (English words may be added); Older clients: the unit as text (a standard unit it names, the unit of that name, or a new package unit); base_unit_id wins. Not sent or empty: حبة. At most 30 characters. A stored value sent unchanged is kept."
                   },
                   "unit_en": {
                     "type": "string",
@@ -4153,7 +4432,7 @@
                   },
                   "min_stock_alert": {
                     "type": "number",
-                    "description": "Whole number."
+                    "description": "Whole number, in the base unit."
                   },
                   "expiry_date": {
                     "type": [
@@ -4171,8 +4450,40 @@
                     "description": "stocked (the default): sold, holds stock. dish: sold, holds no stock (never bought or moved). raw: bought and counted, never sold. Not sent on a change: kept."
                   },
                   "stock_qty": {
+                    "type": "number",
+                    "description": "Opening stock in the base unit (recorded as a movement): whole for pieces and packages, up to 3 decimals for a weight or a volume; later changes only through stock movements. None for a dish."
+                  },
+                  "base_unit_id": {
                     "type": "integer",
-                    "description": "Opening stock (recorded as a movement); later changes only through stock movements. None for a dish."
+                    "description": "The unit its stock is kept in (GET /api/v1/units); unit_ar / unit_en become its names. Changes only while the product has no sale, purchase or movement (409 PRODUCT_UNIT_LOCKED). Not sent on a change: kept."
+                  },
+                  "purchase_units": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "unit_id": {
+                          "type": "integer",
+                          "description": "A unit other than the base unit."
+                        },
+                        "factor": {
+                          "type": "number",
+                          "description": "Base units in one (a carton of 36 pieces: 36). Ignored for a unit of the same fixed dimension (kg for g: 1000)."
+                        },
+                        "weighed": {
+                          "type": "boolean",
+                          "description": "true: no fixed factor, the actual quantity (a carton of meat's weight) is entered on every receipt."
+                        },
+                        "is_default": {
+                          "type": "boolean",
+                          "description": "The purchase form starts on it; at most one."
+                        }
+                      },
+                      "required": [
+                        "unit_id"
+                      ]
+                    },
+                    "description": "The other units it is bought in; a unit with no fixed conversion needs a factor or weighed (FACTOR_REQUIRED). Replaces the stored ones; not sent: kept. None for a dish."
                   },
                   "category_id": {
                     "type": "integer",
@@ -4457,7 +4768,7 @@
                   },
                   "unit_ar": {
                     "type": "string",
-                    "description": "Must contain Arabic letters (English words may be added); not sent or empty: حبة. At most 30 characters. A stored value sent unchanged is kept."
+                    "description": "Must contain Arabic letters (English words may be added); Older clients: the unit as text (a standard unit it names, the unit of that name, or a new package unit); base_unit_id wins. Not sent or empty: حبة. At most 30 characters. A stored value sent unchanged is kept."
                   },
                   "unit_en": {
                     "type": "string",
@@ -4480,7 +4791,7 @@
                   },
                   "min_stock_alert": {
                     "type": "number",
-                    "description": "Whole number."
+                    "description": "Whole number, in the base unit."
                   },
                   "expiry_date": {
                     "type": [
@@ -4496,6 +4807,38 @@
                       "raw"
                     ],
                     "description": "stocked (the default): sold, holds stock. dish: sold, holds no stock (never bought or moved). raw: bought and counted, never sold. Not sent on a change: kept."
+                  },
+                  "base_unit_id": {
+                    "type": "integer",
+                    "description": "The unit its stock is kept in (GET /api/v1/units); unit_ar / unit_en become its names. Changes only while the product has no sale, purchase or movement (409 PRODUCT_UNIT_LOCKED). Not sent on a change: kept."
+                  },
+                  "purchase_units": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "unit_id": {
+                          "type": "integer",
+                          "description": "A unit other than the base unit."
+                        },
+                        "factor": {
+                          "type": "number",
+                          "description": "Base units in one (a carton of 36 pieces: 36). Ignored for a unit of the same fixed dimension (kg for g: 1000)."
+                        },
+                        "weighed": {
+                          "type": "boolean",
+                          "description": "true: no fixed factor, the actual quantity (a carton of meat's weight) is entered on every receipt."
+                        },
+                        "is_default": {
+                          "type": "boolean",
+                          "description": "The purchase form starts on it; at most one."
+                        }
+                      },
+                      "required": [
+                        "unit_id"
+                      ]
+                    },
+                    "description": "The other units it is bought in; a unit with no fixed conversion needs a factor or weighed (FACTOR_REQUIRED). Replaces the stored ones; not sent: kept. None for a dish."
                   },
                   "category_id": {
                     "type": "integer",
@@ -5397,8 +5740,8 @@
                     "description": "purchase and return add; adjustment adds or takes off by its sign."
                   },
                   "qty": {
-                    "type": "integer",
-                    "description": "Not 0; at most 1000000. Stock never goes below 0."
+                    "type": "number",
+                    "description": "Not 0, in the base unit: whole for pieces and packages, up to 3 decimals for a weight or a volume; at most 1000000. Stock never goes below 0."
                   },
                   "notes": {
                     "type": "string",
@@ -5616,11 +5959,11 @@
                       "properties": {
                         "qty": {
                           "type": "number",
-                          "description": "Whole number above 0; at most 1000000."
+                          "description": "Above 0 in unit_id: whole for pieces and packages, up to 3 decimals for a weight or a volume; at most 1000000."
                         },
                         "unit_cost": {
                           "type": "number",
-                          "description": "Per unit, before VAT or with it (prices_include_vat); its net becomes the product cost price."
+                          "description": "Per unit_id, before VAT or with it (prices_include_vat); its net per base unit enters the product's weighted average cost."
                         },
                         "tax_rate": {
                           "enum": [
@@ -5632,6 +5975,18 @@
                         "product_id": {
                           "type": "integer",
                           "description": "An active product."
+                        },
+                        "unit_id": {
+                          "type": "integer",
+                          "description": "The unit bought in: the base unit (not sent) or one of the product's purchase_units (UNIT_NOT_ALLOWED). 2 cartons of 36 add 72 pieces."
+                        },
+                        "actual_qty": {
+                          "type": "number",
+                          "description": "For a weighed purchase unit (ACTUAL_QTY_REQUIRED): the quantity actually received, e.g. a carton of meat weighing 7 kg."
+                        },
+                        "actual_unit_id": {
+                          "type": "integer",
+                          "description": "The unit of actual_qty: the base unit (not sent) or one of its fixed dimension (kg for meat kept in g); UNIT_INCOMPATIBLE otherwise."
                         }
                       },
                       "required": [

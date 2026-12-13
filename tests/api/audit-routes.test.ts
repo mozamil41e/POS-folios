@@ -35,6 +35,9 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'PATCH /api/v1/customers/:id': A.CUSTOMER_UPDATE,
   'POST /api/v1/suppliers': A.SUPPLIER_CREATE,
   'PATCH /api/v1/suppliers/:id': A.SUPPLIER_UPDATE,
+  // Units of measure (owner, 2026-12-13, stage A).
+  'POST /api/v1/units': A.UNIT_CREATE,
+  'PATCH /api/v1/units/:id': A.UNIT_UPDATE,
   'POST /api/v1/categories': A.CATEGORY_CREATE,
   'POST /api/v1/products': A.PRODUCT_CREATE,
   'PATCH /api/v1/products/:id': A.PRODUCT_UPDATE,

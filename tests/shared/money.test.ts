@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { DOCUMENT_TYPES, INVOICE_KINDS } from '../../shared/constants.ts';
-import { lineAmounts, netUnitCost, purchaseLineAmounts, roundMoney, saleLineAmounts, splitVatInclusive, sumMoney, vatOf } from '../../shared/money.ts';
+import {
+  averageCost,
+  costWithout,
+  lineAmounts,
+  netUnitCost,
+  purchaseLineAmounts,
+  roundCost,
+  roundMoney,
+  roundQty,
+  saleLineAmounts,
+  splitVatInclusive,
+  sumMoney,
+  vatOf,
+} from '../../shared/money.ts';
 
 // R2.2: one rounding rule for every amount, shared by the server and the UI.
 describe('roundMoney (R2.2)', () => {
@@ -91,5 +104,45 @@ describe('domain constants (R2.2)', () => {
   it('keep the stored codes until R3 (D14)', () => {
     expect(DOCUMENT_TYPES).toEqual({ SALES_INVOICE: '388', CREDIT_NOTE: '381' });
     expect(INVOICE_KINDS).toEqual({ SIMPLIFIED: '0200000', TAX: '0100000' });
+  });
+});
+
+// Owner, 2026-12-13 (decision 1): the weighted moving average cost.
+describe('quantities and unit costs', () => {
+  it('round a quantity to 3 decimals and a unit cost to 6, half away from zero', () => {
+    expect(roundQty(7.2505)).toBe(7.251);
+    expect(roundQty(0.1 + 0.2)).toBe(0.3);
+    expect(roundCost(51 / 36)).toBe(1.416667);
+    expect(roundCost(-0.0000005)).toBe(-0.000001);
+  });
+});
+
+describe('averageCost', () => {
+  it('weighs what is held and what comes in, each at its own cost', () => {
+    // 64 held at 9.5, 10 bought at 9: (608 + 90) / 74 = 9.432432
+    expect(averageCost(64, 9.5, 10, 9)).toBe(9.432432);
+    expect(averageCost(3, 10, 5, 12)).toBe(11.25);
+  });
+
+  it('takes the new cost when nothing (or less than nothing) is held, and keeps the cost when nothing comes in', () => {
+    expect(averageCost(0, 3, 5, 4)).toBe(4);
+    expect(averageCost(-2, 3, 5, 4)).toBe(4);
+    expect(averageCost(10, 5, 0, 99)).toBe(5);
+  });
+});
+
+describe('costWithout', () => {
+  it("takes a voided purchase's share out of the average", () => {
+    // 5 at 4 and 5 at 6 average 5; without the second: (50 − 30) / 5 = 4, without the first 6.
+    expect(costWithout(10, 5, 5, 6)).toBe(4);
+    expect(costWithout(10, 5, 5, 4)).toBe(6);
+  });
+
+  it('keeps the current cost when nothing, or no value, would be left', () => {
+    expect(costWithout(5, 4, 5, 4)).toBe(4);
+    // A cost lowered by hand since: 10 × 1 − 5 × 6 < 0.
+    expect(costWithout(10, 1, 5, 6)).toBe(1);
+    // What was used up took the value with it: 6 × 5 − 5 × 6 = 0.
+    expect(costWithout(6, 5, 5, 6)).toBe(5);
   });
 });

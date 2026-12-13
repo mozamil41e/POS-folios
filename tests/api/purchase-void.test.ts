@@ -82,38 +82,52 @@ describe('voiding a purchase invoice', () => {
     expect(audit.details).toEqual({ reason: 'فاتورة مكررة', supplier_name: 'مورد الإلغاء', grand_total: 46, paid_amount: 46, lines: 1 });
   });
 
-  it('puts the cost back to the latest remaining purchase only when the voided one set it', async () => {
-    // The latest purchase voided: the cost goes back to the one before.
+  it('takes the voided purchase out of the moving average cost (owner, 2026-12-13, decision 1a)', async () => {
+    // The latest purchase voided: 5 @ 4 then 5 @ 6 average 5; without the
+    // second, (10 × 5 − 5 × 6) / 5 = 4.
     const latest = await product();
     await buy([{ product_id: latest, qty: 5, unit_cost: 4 }]);
     const second = await buy([{ product_id: latest, qty: 5, unit_cost: 6 }]);
+    expect(await stockOf(latest)).toEqual({ stock_qty: 10, cost_price: 5 });
     expect((await voidIt(second.id)).status).toBe(200);
     expect(await stockOf(latest)).toEqual({ stock_qty: 5, cost_price: 4 });
-    expect((await lastAudit()).details.costs_restored).toEqual([{ product_id: latest, from: 6, to: 4 }]);
+    expect((await lastAudit()).details.costs_restored).toEqual([{ product_id: latest, from: 5, to: 4 }]);
 
-    // An older purchase voided: the cost is the latest one's and stays.
+    // An older purchase voided: its share leaves as well, (10 × 5 − 5 × 4) / 5 = 6.
     const older = await product();
     const first = await buy([{ product_id: older, qty: 5, unit_cost: 4 }]);
     await buy([{ product_id: older, qty: 5, unit_cost: 6 }]);
     expect((await voidIt(first.id)).status).toBe(200);
     expect(await stockOf(older)).toEqual({ stock_qty: 5, cost_price: 6 });
-    expect((await lastAudit()).details).not.toHaveProperty('costs_restored');
+    expect((await lastAudit()).details.costs_restored).toEqual([{ product_id: older, from: 5, to: 6 }]);
 
-    // The cost changed by hand since: it stays.
+    // The cost changed by hand since: the value held is the hand cost's,
+    // (10 × 7 − 5 × 6) / 5 = 8.
     const edited = await product();
     await buy([{ product_id: edited, qty: 5, unit_cost: 4 }]);
     const last = await buy([{ product_id: edited, qty: 5, unit_cost: 6 }]);
     expect((await request(t.app).patch(`/api/v1/products/${edited}`).set(bearer(admin)).send({ cost_price: 7 })).status).toBe(200);
     expect((await voidIt(last.id)).status).toBe(200);
-    expect(await stockOf(edited)).toEqual({ stock_qty: 5, cost_price: 7 });
+    expect(await stockOf(edited)).toEqual({ stock_qty: 5, cost_price: 8 });
 
-    // A purchase voided before is skipped when looking for the one before.
+    // Nothing of value would be left (10 × 1 − 5 × 6 < 0): the cost stays.
+    const lowered = await product();
+    await buy([{ product_id: lowered, qty: 5, unit_cost: 4 }]);
+    const dear = await buy([{ product_id: lowered, qty: 5, unit_cost: 6 }]);
+    expect((await request(t.app).patch(`/api/v1/products/${lowered}`).set(bearer(admin)).send({ cost_price: 1 })).status).toBe(200);
+    expect((await voidIt(dear.id)).status).toBe(200);
+    expect(await stockOf(lowered)).toEqual({ stock_qty: 5, cost_price: 1 });
+    expect((await lastAudit()).details).not.toHaveProperty('costs_restored');
+
+    // Three purchases, 5 @ 4, 5 @ 5, 5 @ 6: average 5. The middle one voided,
+    // (15 × 5 − 5 × 5) / 10 = 5; then the newest, (10 × 5 − 5 × 6) / 5 = 4.
     const skipped = await product();
     await buy([{ product_id: skipped, qty: 5, unit_cost: 4 }]);
     const middle = await buy([{ product_id: skipped, qty: 5, unit_cost: 5 }]);
     const newest = await buy([{ product_id: skipped, qty: 5, unit_cost: 6 }]);
+    expect(await stockOf(skipped)).toEqual({ stock_qty: 15, cost_price: 5 });
     expect((await voidIt(middle.id)).status).toBe(200);
-    expect(await stockOf(skipped)).toEqual({ stock_qty: 10, cost_price: 6 });
+    expect(await stockOf(skipped)).toEqual({ stock_qty: 10, cost_price: 5 });
     expect((await voidIt(newest.id)).status).toBe(200);
     expect(await stockOf(skipped)).toEqual({ stock_qty: 5, cost_price: 4 });
   });

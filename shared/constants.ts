@@ -94,6 +94,9 @@ export const AUDIT_ACTIONS = {
   CATEGORY_REORDER: 'category.reorder',
   // The till's order of the products (owner, 2026-12-12).
   PRODUCT_REORDER: 'product.reorder',
+  // Units of measure (owner, 2026-12-13).
+  UNIT_CREATE: 'unit.create',
+  UNIT_UPDATE: 'unit.update',
   CUSTOMER_CREATE: 'customer.create',
   CUSTOMER_UPDATE: 'customer.update',
   SUPPLIER_CREATE: 'supplier.create',

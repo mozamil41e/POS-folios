@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { WalletCards, X } from 'lucide-react';
-import type { Purchase } from '../../../shared/types';
+import type { Purchase, PurchaseItem } from '../../../shared/types';
 import { formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
 import { MODAL_PANEL, Modal, PRIMARY_BUTTON } from '../../ui';
@@ -9,17 +9,22 @@ import { usePurchasesWords } from './messages';
 import { VoidBanner, VoidPurchaseForm } from './PurchaseVoid';
 import { numberKeys } from '../../ui/formats';
 
+/** A line bought in a unit other than the base unit: a factor other than 1. */
+const boughtInUnit = (item: PurchaseItem): boolean => item.unit_qty != null && item.unit_factor != null && item.unit_factor !== 1 && Boolean(item.unit_ar);
+
 interface PurchaseDetailsModalProps {
   purchase: Purchase;
   /** purchases.manage: may record a payment or void the invoice. */
   canManage: boolean;
+  /** The name of a product's base unit, to say what a line in another unit added to stock. */
+  baseUnitName?: (productId: number) => string;
   onPay: (purchaseId: number, amount: number) => Promise<boolean>;
   onVoid: (purchaseId: number, reason: string) => Promise<boolean>;
   onClose: () => void;
 }
 
 /** An invoice's lines and totals; a payment toward what is still due; the void (owner, 2026-12-12). */
-export function PurchaseDetailsModal({ purchase, canManage, onPay, onVoid, onClose }: PurchaseDetailsModalProps) {
+export function PurchaseDetailsModal({ purchase, canManage, baseUnitName, onPay, onVoid, onClose }: PurchaseDetailsModalProps) {
   const t = usePurchasesWords();
   const common = useT();
   const lang = useLang();
@@ -71,8 +76,18 @@ export function PurchaseDetailsModal({ purchase, canManage, onPay, onVoid, onClo
               {(purchase.items ?? []).map((item, i) => (
                 <tr key={i}>
                   <td className="py-2.5 px-3 font-medium">{isAr ? item.name_ar : item.name_en}</td>
-                  <td className="py-2.5 px-3 text-center font-mono tabular-nums">{item.qty}</td>
-                  <td className="py-2.5 px-3 text-end font-mono tabular-nums">{item.unit_cost.toFixed(2)}</td>
+                  <td className="py-2.5 px-3 text-center font-mono tabular-nums">
+                    {/* Bought in another unit (owner, 2026-12-13): as on the supplier's invoice, then what entered stock. */}
+                    {boughtInUnit(item) ? (
+                      <>
+                        {item.unit_qty} <span className="font-sans">{isAr ? item.unit_ar : item.unit_en || item.unit_ar}</span>
+                        <span className="block text-[11px] text-slate-500">{t.inBaseUnit(String(item.qty), baseUnitName?.(item.product_id) ?? '').trim()}</span>
+                      </>
+                    ) : (
+                      item.qty
+                    )}
+                  </td>
+                  <td className="py-2.5 px-3 text-end font-mono tabular-nums">{boughtInUnit(item) ? String(item.unit_cost) : item.unit_cost.toFixed(2)}</td>
                   <td className="py-2.5 px-3 text-end font-mono font-semibold tabular-nums">{item.line_total.toFixed(2)}</td>
                 </tr>
               ))}

@@ -110,6 +110,14 @@
 | `GET` | `/api/v1/suppliers/:id` | قراءة `suppliers` | مورد واحد |
 | `PATCH` | `/api/v1/suppliers/:id` | `purchases.manage` | تعديل مورد |
 
+## Units
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `POST` | `/api/v1/units` | `inventory.manage` | إضافة وحدة قياس |
+| `GET` | `/api/v1/units` | قراءة `units` | وحدات القياس |
+| `PATCH` | `/api/v1/units/:id` | `inventory.manage` | إعادة تسمية وحدة قياس |
+
 ## Categories
 
 | الطريقة | المسار | الصلاحية | الوصف |

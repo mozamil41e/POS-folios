@@ -11,6 +11,7 @@
  */
 import type { ColumnType, Generated } from 'kysely';
 import type { ProductKind } from '../../../shared/types.ts';
+import type { UnitDimension } from '../../../shared/units.ts';
 
 /**
  * Who created the row (R3.4): NULL on rows from before the audit trail
@@ -194,6 +195,29 @@ export interface ProductsTable {
   image_updated_at: Generated<string | null>;
   /** Its place on the till, 1 first, ties by id (migration 010, owner 2026-12-12). */
   sort_order: Generated<number>;
+  /** The one unit its stock is kept in (migration 011, owner 2026-12-13). */
+  base_unit_id: number;
+}
+
+/** Units of measure (migration 011): count, mass and volume units have a fixed size; a package has none. */
+export interface UnitsTable {
+  id: Generated<number>;
+  code: Generated<string | null>;
+  name_ar: string;
+  name_en: Generated<string>;
+  dimension: UnitDimension;
+  base_size: number | null;
+  created_at: string;
+}
+
+/** The other units a product is bought in (migration 011): a factor, or the actual quantity on receipt. */
+export interface ProductUnitsTable {
+  id: Generated<number>;
+  product_id: number;
+  unit_id: number;
+  factor: number | null;
+  weighed: Generated<number>;
+  is_default: Generated<number>;
 }
 
 /** A product's picture (migration 007): never in a product list, served by GET /api/v1/products/:id/image. */
@@ -217,6 +241,13 @@ export interface PurchaseItemsTable {
   line_subtotal: number;
   line_vat: number;
   line_total: number;
+  /** The unit it was bought in, as on the invoice; null on lines from before (migration 012): the base unit. */
+  unit_id: Generated<number | null>;
+  unit_ar: Generated<string>;
+  unit_en: Generated<string>;
+  unit_qty: Generated<number | null>;
+  unit_factor: Generated<number | null>;
+  unit_price: Generated<number | null>;
 }
 
 export interface PurchasesTable {
@@ -266,6 +297,8 @@ export interface StockMovementsTable {
   notes: Generated<string>;
   created_at: string;
   created_by: CreatedBy;
+  /** Cost per base unit when it was made (migration 012); null on movements from before. */
+  unit_cost: Generated<number | null>;
 }
 
 export interface SuppliersTable {
@@ -332,11 +365,13 @@ export interface Database {
   organization_settings: OrganizationSettingsTable;
   product_images: ProductImagesTable;
   products: ProductsTable;
+  product_units: ProductUnitsTable;
   purchase_items: PurchaseItemsTable;
   purchases: PurchasesTable;
   roles: RolesTable;
   stock_movements: StockMovementsTable;
   suppliers: SuppliersTable;
+  units: UnitsTable;
   user_sessions: UserSessionsTable;
   users: UsersTable;
   vouchers: VouchersTable;
@@ -355,12 +390,14 @@ export const TABLE_COLUMNS = {
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
   organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size', 'logo', 'logo_type', 'logo_updated_at', 'print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled'],
   product_images: ['product_id', 'image_type', 'data', 'updated_at'],
-  products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id', 'kind', 'image_updated_at', 'sort_order'],
-  purchase_items: ['id', 'purchase_id', 'product_id', 'sku', 'name_ar', 'name_en', 'qty', 'unit_cost', 'tax_rate', 'line_subtotal', 'line_vat', 'line_total'],
+  products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id', 'kind', 'image_updated_at', 'sort_order', 'base_unit_id'],
+  product_units: ['id', 'product_id', 'unit_id', 'factor', 'weighed', 'is_default'],
+  purchase_items: ['id', 'purchase_id', 'product_id', 'sku', 'name_ar', 'name_en', 'qty', 'unit_cost', 'tax_rate', 'line_subtotal', 'line_vat', 'line_total', 'unit_id', 'unit_ar', 'unit_en', 'unit_qty', 'unit_factor', 'unit_price'],
   purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at', 'business_date', 'created_by', 'status', 'void_reason', 'voided_at', 'voided_by'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],
-  stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at', 'created_by'],
+  stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at', 'created_by', 'unit_cost'],
   suppliers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'phone', 'email', 'address_ar', 'created_at'],
+  units: ['id', 'code', 'name_ar', 'name_en', 'dimension', 'base_size', 'created_at'],
   user_sessions: ['id', 'user_id', 'token_hash', 'expires_at', 'created_at'],
   users: ['id', 'full_name', 'email', 'phone', 'password_hash', 'role', 'role_id', 'is_active', 'last_login_at', 'created_at'],
   vouchers: ['id', 'voucher_number', 'voucher_type', 'payment_channel', 'party_name', 'category', 'amount', 'notes', 'voucher_date', 'created_at', 'status', 'void_reason', 'voided_at', 'voided_by', 'created_by'],
