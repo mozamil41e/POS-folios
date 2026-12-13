@@ -292,7 +292,9 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
 
           <FormField label={t.costPrice}>
             {(field) => (
-              <input {...field} required type="number" inputMode="decimal" step="0.01" min="0" onKeyDown={numberKeys()} value={form.cost_price} onChange={(e) => set('cost_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
+              // 6 decimals as stored (DECIMAL(14,6)): an average cost per piece
+              // (0.833333) must save as it is, not be refused by the browser.
+              <input {...field} required type="number" inputMode="decimal" step="0.000001" min="0" onKeyDown={numberKeys()} value={form.cost_price} onChange={(e) => set('cost_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             )}
           </FormField>
           {form.kind !== 'raw' && (

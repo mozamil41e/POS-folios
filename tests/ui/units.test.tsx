@@ -112,6 +112,19 @@ describe('the product form with units', () => {
     await waitFor(() => expect(onUpdateProduct).toHaveBeenCalled());
     expect(onUpdateProduct.mock.calls[0][1]).toMatchObject({ kind: 'dish', base_unit_id: PIECE.id, purchase_units: [] });
   });
+
+  it('saves a product whose average cost has 6 decimals, as a carton bought gives it', async () => {
+    // 30 for a carton of 36 is 0.833333 a piece: a cost field held to 2 decimals
+    // made the browser refuse the whole form (owner's local trial, 2026-12-13).
+    const { onUpdateProduct } = renderForm([{ ...WATER, cost_price: 0.833333 }]);
+    fireEvent.click(within(screen.getByText(WATER.sku).closest('tr')!).getByRole('button', { name: 'تعديل' }));
+    const cost = screen.getByLabelText('سعر التكلفة') as HTMLInputElement;
+    expect(cost.value).toBe('0.833333');
+    expect(cost.checkValidity()).toBe(true);
+    save();
+    await waitFor(() => expect(onUpdateProduct).toHaveBeenCalled());
+    expect(onUpdateProduct.mock.calls[0][1]).toMatchObject({ cost_price: 0.833333 });
+  });
 });
 
 describe('the units tab', () => {
