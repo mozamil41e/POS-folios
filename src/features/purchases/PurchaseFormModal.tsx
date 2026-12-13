@@ -13,6 +13,10 @@ import { inUnit, itemOf, lineUnits, startingLine } from './line-units';
 
 const NO_UNITS: Unit[] = [];
 
+/** The kinds a purchase lists (a dish and a prepared product are never bought), or all of them. */
+type KindFilter = 'all' | 'stocked' | 'raw';
+const isKindFilter = (value: string): value is KindFilter => value === 'all' || value === 'stocked' || value === 'raw';
+
 interface PurchaseFormModalProps {
   suppliers: Supplier[];
   products: Product[];
@@ -45,7 +49,17 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [pricesIncludeVat, setPricesIncludeVat] = useState(true);
   const [pickedProductId, setPickedProductId] = useState(products[0]?.id ?? 0);
+  // A quicker way to the product among many (owner, 2026-12-13): only stocked products, or only raw materials.
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [saving, setSaving] = useState(false);
+  const shown = kindFilter === 'all' ? products : products.filter((p) => p.kind === kindFilter);
+  const countOf = (kind: Exclude<KindFilter, 'all'>) => products.filter((p) => p.kind === kind).length;
+  const chooseKind = (value: string) => {
+    if (!isKindFilter(value)) return;
+    setKindFilter(value);
+    // The first product of that kind is offered; the lines already added stay.
+    setPickedProductId((value === 'all' ? products : products.filter((p) => p.kind === value))[0]?.id ?? 0);
+  };
 
   // The estimate shown while typing, with the server's own helper; the server computes the stored amounts.
   const amounts = lines.map((l) => purchaseLineAmounts(l.unit_cost, l.qty, l.tax_rate, pricesIncludeVat));
@@ -53,7 +67,7 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
   const vat = sumMoney(amounts.map((a) => a.vat));
 
   const addLine = () => {
-    const product = products.find((p) => p.id === pickedProductId);
+    const product = shown.find((p) => p.id === pickedProductId);
     if (!product) return;
     // The product's cost is before VAT and per base unit: offered for the line's unit, with its VAT when the prices include it.
     const fresh = startingLine(product, units, pricesIncludeVat);
@@ -170,14 +184,26 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
           </span>
         </label>
 
-        <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+          <select
+            aria-label={t.kindFilter}
+            value={kindFilter}
+            onChange={(e) => chooseKind(e.target.value)}
+            className={`${FIELD_CLASS} w-full sm:w-44 shrink-0 bg-white dark:bg-slate-900`}
+          >
+            <option value="all">{t.kindAll(products.length)}</option>
+            <option value="stocked">{t.kindStocked(countOf('stocked'))}</option>
+            <option value="raw">{t.kindRaw(countOf('raw'))}</option>
+          </select>
           <select
             aria-label={t.receivedProduct}
-            value={pickedProductId}
+            value={shown.length > 0 ? pickedProductId : 0}
+            disabled={shown.length === 0}
             onChange={(e) => setPickedProductId(Number(e.target.value))}
-            className={`${FIELD_CLASS} flex-1 bg-white dark:bg-slate-900`}
+            className={`${FIELD_CLASS} flex-1 min-w-0 bg-white dark:bg-slate-900`}
           >
-            {products.map((p) => (
+            {shown.length === 0 && <option value={0}>{t.noProductsOfKind}</option>}
+            {shown.map((p) => (
               <option key={p.id} value={p.id}>
                 {t.productOption(isAr ? p.name_ar : p.name_en, p.sku, p.stock_qty)}
               </option>
@@ -186,7 +212,8 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
           <button
             type="button"
             onClick={addLine}
-            className="inline-flex items-center gap-1 min-h-11 px-3.5 text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-lg whitespace-nowrap shrink-0"
+            disabled={shown.length === 0}
+            className="inline-flex items-center gap-1 min-h-11 px-3.5 text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-lg whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             {t.addItem}

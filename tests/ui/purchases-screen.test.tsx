@@ -69,7 +69,7 @@ const VOIDED = purchase(4, {
   voided_by_name: 'مدير المطعم',
 });
 
-function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boolean; suppliers?: Supplier[]; purchases?: Purchase[] } = {}) {
+function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boolean; suppliers?: Supplier[]; purchases?: Purchase[]; products?: Product[] } = {}) {
   const ok = options.ok ?? true;
   const handlers = {
     onCreatePurchase: resolves(ok),
@@ -82,7 +82,7 @@ function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boole
     <PurchasesView
       lang={options.lang ?? 'ar'}
       currentUser={options.user ?? admin()}
-      products={PRODUCTS}
+      products={options.products ?? PRODUCTS}
       suppliers={options.suppliers ?? SUPPLIERS}
       purchases={options.purchases ?? PURCHASES}
       {...handlers}
@@ -198,7 +198,7 @@ describe('a new purchase invoice', () => {
     fireEvent.change(field('المورد'), { target: { value: String(VEG.id) } });
     fireEvent.change(field('رقم فاتورة المورد'), { target: { value: 'VEG-77' } });
     addItem(); // rice
-    fireEvent.change(within(dialog()).getAllByRole('combobox')[2], { target: { value: String(WATER.id) } }); // the product picker
+    fireEvent.change(within(dialog()).getByLabelText('الصنف المستلم'), { target: { value: String(WATER.id) } }); // the product picker
     addItem(); // water
     const rice = within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
     fireEvent.change(rice[0], { target: { value: '3' } });
@@ -266,6 +266,50 @@ describe('a new purchase invoice', () => {
     addItem();
     fireEvent.click(within(lineRow(RICE.name_ar)).getByRole('button'));
     expect(within(dialog()).getByText('أضف الأصناف المستلمة لتسجيل فاتورة الشراء')).toBeTruthy();
+  });
+
+  // The kind filter beside the product list (owner, 2026-12-13): a quicker way to the product among many.
+  describe('the kind filter', () => {
+    const kindSelect = () => within(dialog()).getByLabelText('النوع') as HTMLSelectElement;
+    const productSelect = () => within(dialog()).getByLabelText('الصنف المستلم') as HTMLSelectElement;
+    const listed = () => [...productSelect().querySelectorAll('option')].map((o) => o.textContent);
+    // Rice is a stocked product, water a raw material here.
+    const products = [RICE, { ...WATER, kind: 'raw' as const }];
+
+    it('lists every product at first, with how many of each kind', () => {
+      renderPurchases({ products });
+      open();
+      expect([...kindSelect().querySelectorAll('option')].map((o) => o.textContent)).toEqual(['الكل (2)', 'صنف مخزني (1)', 'مادة خام (1)']);
+      expect(kindSelect().value).toBe('all');
+      expect(listed()).toHaveLength(2);
+    });
+
+    it('lists only the kind chosen, offers its first product, and keeps the lines already added', () => {
+      renderPurchases({ products });
+      open();
+      addItem();
+      expect(lineRow(RICE.name_ar)).toBeTruthy();
+      fireEvent.change(kindSelect(), { target: { value: 'raw' } });
+      expect(listed()).toEqual([`ماء (WATER-1) — المخزون: 100`]);
+      expect(productSelect().value).toBe(String(WATER.id));
+      addItem();
+      // Rice stays; water is added beside it.
+      expect(lineRow(RICE.name_ar)).toBeTruthy();
+      expect(lineRow(WATER.name_ar)).toBeTruthy();
+      fireEvent.change(kindSelect(), { target: { value: 'all' } });
+      expect(listed()).toHaveLength(2);
+    });
+
+    it('says when there is no product of that kind, and adds nothing', () => {
+      renderPurchases({ products: [RICE] });
+      open();
+      fireEvent.change(kindSelect(), { target: { value: 'raw' } });
+      expect(listed()).toEqual(['لا توجد أصناف من هذا النوع']);
+      const add = within(dialog()).getByRole('button', { name: /إضافة صنف/ }) as HTMLButtonElement;
+      expect(add.disabled).toBe(true);
+      fireEvent.click(add);
+      expect(within(dialog()).getByText('أضف الأصناف المستلمة لتسجيل فاتورة الشراء')).toBeTruthy();
+    });
   });
 });
 
