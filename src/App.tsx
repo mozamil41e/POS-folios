@@ -25,6 +25,7 @@ import { inventoryActions } from './features/inventory/actions';
 import { purchasesActions } from './features/purchases/actions';
 import { usersActions } from './features/users/actions';
 import { settingsActions } from './features/settings/actions';
+import { productionActions } from './features/production/actions';
 
 /**
  * Screens loaded when first opened (R4.2, owner's option): the till starts
@@ -36,6 +37,7 @@ const DashboardView = lazyScreen(() => import('./features/dashboard/DashboardVie
 const SalesView = lazyScreen(() => import('./features/sales/SalesView').then((m) => m.SalesView));
 const InventoryView = lazyScreen(() => import('./features/inventory/InventoryView').then((m) => m.InventoryView));
 const PurchasesView = lazyScreen(() => import('./features/purchases/PurchasesView').then((m) => m.PurchasesView));
+const ProductionView = lazyScreen(() => import('./features/production/ProductionView').then((m) => m.ProductionView));
 const InvoicesSettingsView = lazyScreen(() => import('./features/settings/InvoicesSettingsView').then((m) => m.InvoicesSettingsView));
 
 /**
@@ -225,6 +227,7 @@ function PosWorkspace({
       sales: t.navSales,
       inventory: t.navInventory,
       purchases: t.navPurchases,
+      production: t.navProduction,
       invoices: t.navInvoices,
     };
     return allowedSections(authUser).map((key) => [key, labels[key]] as const);
@@ -250,6 +253,7 @@ function PosWorkspace({
   const sales = salesActions(api, openReceipt);
   const inventory = inventoryActions(api);
   const purchases = purchasesActions(api);
+  const production = productionActions(api);
   const accounts = usersActions(api, onAuthUserUpdated);
   const settingsSaves = settingsActions(api);
 
@@ -446,6 +450,17 @@ function PosWorkspace({
                 onVoidPurchase={purchases.voidPurchase}
                 onCreateSupplier={purchases.createSupplier}
                 onNotify={notify}
+              />
+            )}
+
+            {section === 'production' && (
+              <ProductionView
+                lang={lang}
+                products={data.products ?? []}
+                units={data.units ?? []}
+                pageSize={data.settings.table_page_size || 10}
+                canViewCost={canViewCost(authUser)}
+                {...production}
               />
             )}
 

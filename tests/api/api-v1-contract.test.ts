@@ -104,6 +104,12 @@ describe('the v1 write contract', () => {
     await write('post', '/api/v1/purchases/:id/payments', `/api/v1/purchases/${purchase.body.data.id}/payments`, { amount: 5 });
     await write('post', '/api/v1/purchases/:id/void', `/api/v1/purchases/${purchase.body.data.id}/void`, { reason: 'مكررة' });
 
+    // Recipes and production (owner, 2026-12-13, stage B): a prepared pot of tea made of 2 teas, then voided.
+    const pot = await write('post', '/api/v1/products', '/api/v1/products', { sku: 'POT-1', name_ar: 'ترمس شاي', sell_price: 25, tax_rate: 15, kind: 'prepared' });
+    await write('put', '/api/v1/products/:id/recipe', `/api/v1/products/${pot.body.data.id}/recipe`, { yield_qty: 1, lines: [{ component_id: productId, qty: 2 }] });
+    const batch = await write('post', '/api/v1/production-batches', '/api/v1/production-batches', { product_id: pot.body.data.id, qty: 1 });
+    await write('post', '/api/v1/production-batches/:id/void', `/api/v1/production-batches/${batch.body.data.id}/void`, { reason: 'تجربة' });
+
     const voucher = await write('post', '/api/v1/vouchers', '/api/v1/vouchers', { party_name: 'كهرباء', amount: 50, voucher_type: 'payment' });
     await write('post', '/api/v1/vouchers/:id/void', `/api/v1/vouchers/${voucher.body.data.id}/void`, { reason: 'مكرر' });
     await write('delete', '/api/v1/vouchers/:id', `/api/v1/vouchers/${voucher.body.data.id}`); // 405, never deleted

@@ -47,12 +47,16 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'PATCH /api/v1/categories/:id': A.CATEGORY_UPDATE,
   'PUT /api/v1/categories/order': A.CATEGORY_REORDER,
   'PUT /api/v1/products/order': A.PRODUCT_REORDER,
-  // The documented example is a preview (dryRun): nothing is saved.
-  'POST /api/v1/products/import': null,
+  // The documented example imports a prepared product (stage B, 2026-12-13): the production examples make it.
+  'POST /api/v1/products/import': A.PRODUCT_IMPORT,
   'POST /api/v1/stock-movements': A.STOCK_MOVEMENT,
   'POST /api/v1/purchases': A.PURCHASE,
   'POST /api/v1/purchases/:id/payments': A.PURCHASE_PAYMENT,
   'POST /api/v1/purchases/:id/void': A.PURCHASE_VOID,
+  // Recipes and production (owner, 2026-12-13, stage B).
+  'PUT /api/v1/products/:id/recipe': A.RECIPE_UPDATE,
+  'POST /api/v1/production-batches': A.PRODUCTION_CREATE,
+  'POST /api/v1/production-batches/:id/void': A.PRODUCTION_VOID,
   'POST /api/v1/vouchers': A.VOUCHER,
   'POST /api/v1/vouchers/:id/void': A.VOUCHER_VOID,
   // 405: vouchers are never deleted, only voided.

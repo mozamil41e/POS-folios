@@ -213,7 +213,7 @@ export function Toast({ toast }: { toast: ToastMessage | null }) {
         <div
           key={toast.id}
           role={toast.tone === 'error' ? 'alert' : undefined}
-          className={`px-4 py-3 rounded-xl border text-xs font-medium shadow-md ${
+          className={`px-4 py-3 rounded-xl border text-xs font-medium shadow-md whitespace-pre-line ${
             toast.tone === 'error'
               ? 'bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
               : 'bg-slate-900 dark:bg-white border-slate-800 dark:border-slate-200 text-white dark:text-slate-900'

@@ -166,6 +166,12 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       // 011: a product's purchase units belong to it; a unit in use is never deleted.
       { name: 'fk_product_units_product', table: 'product_units', references: 'products', onDelete: 'CASCADE' },
       { name: 'fk_product_units_unit', table: 'product_units', references: 'units', onDelete: 'RESTRICT' },
+      // 014: a production batch is a document (never deleted), as a purchase.
+      { name: 'fk_production_batches_created_by', table: 'production_batches', references: 'users', onDelete: 'RESTRICT' },
+      { name: 'fk_production_batches_product', table: 'production_batches', references: 'products', onDelete: 'RESTRICT' },
+      { name: 'fk_production_batches_voided_by', table: 'production_batches', references: 'users', onDelete: 'RESTRICT' },
+      { name: 'fk_production_lines_batch', table: 'production_lines', references: 'production_batches', onDelete: 'RESTRICT' },
+      { name: 'fk_production_lines_component', table: 'production_lines', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_products_base_unit', table: 'products', references: 'units', onDelete: 'RESTRICT' },
       { name: 'fk_products_category', table: 'products', references: 'categories', onDelete: 'SET NULL' },
       { name: 'fk_purchase_items_product', table: 'purchase_items', references: 'products', onDelete: 'RESTRICT' },
@@ -176,6 +182,11 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       { name: 'fk_purchases_supplier', table: 'purchases', references: 'suppliers', onDelete: 'RESTRICT' },
       // 009: who voided a purchase can no longer be deleted, as on vouchers.
       { name: 'fk_purchases_voided_by', table: 'purchases', references: 'users', onDelete: 'RESTRICT' },
+      // 013: a recipe belongs to its prepared product; an ingredient or a unit in a recipe is never deleted.
+      { name: 'fk_recipe_lines_component', table: 'recipe_lines', references: 'products', onDelete: 'RESTRICT' },
+      { name: 'fk_recipe_lines_recipe', table: 'recipe_lines', references: 'recipes', onDelete: 'CASCADE' },
+      { name: 'fk_recipe_lines_unit', table: 'recipe_lines', references: 'units', onDelete: 'RESTRICT' },
+      { name: 'fk_recipes_product', table: 'recipes', references: 'products', onDelete: 'CASCADE' },
       { name: 'fk_stock_movements_created_by', table: 'stock_movements', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_stock_movements_product', table: 'stock_movements', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_user_sessions_user', table: 'user_sessions', references: 'users', onDelete: 'CASCADE' },
@@ -221,7 +232,7 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     );
     // The administrator's list in 002 plus the keys added since is today's full
     // list; start-up gives the role the new ones (startup.ts).
-    const addedSince002 = ['audit.view'];
+    const addedSince002 = ['audit.view', 'production.manage'];
     expect([...DEFAULT_ROLES[0].permissions, ...addedSince002].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
     // The logo columns came later (005) and start empty; the receipt's switches (008) start on.
     const receiptSwitches = { print_vat_number: 1, print_cr_number: 1, print_address: 1, print_name_en: 1, print_cashier: 1, public_link_enabled: 1 };

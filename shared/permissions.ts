@@ -122,6 +122,21 @@ export const PERMISSION_GROUPS: PermissionGroupDefinition[] = [
     ],
   },
   {
+    // Owner, 2026-12-13 (stage B, decision 3a): given to whoever prepares, such as the kitchen.
+    id: 'production',
+    title_ar: 'الإنتاج والوصفات',
+    title_en: 'Production & Recipes',
+    permissions: [
+      {
+        key: 'production.manage',
+        label_ar: 'الإنتاج ووصفات الأصناف المحضّرة',
+        label_en: 'Production & Recipes',
+        desc_ar: 'كتابة وصفات الأصناف المحضّرة، وتسجيل دفعات الإنتاج التي تخصم المواد وتضيف الناتج، وإلغاؤها',
+        desc_en: 'Write the recipes of prepared products, record production batches (ingredients out, product in) and void them',
+      },
+    ],
+  },
+  {
     id: 'reports',
     title_ar: 'التقارير المالية والسندات',
     title_en: 'Reports & Vouchers',
@@ -204,6 +219,8 @@ export const DATA_VISIBILITY = {
     'inventory.adjust',
     'purchases.view',
     'purchases.manage',
+    // The production screen shows the prepared products and their ingredients' stock (owner, 2026-12-13).
+    'production.manage',
     'reports.view',
   ],
   // Units of measure (owner, 2026-12-13): shown wherever products are.
@@ -216,6 +233,7 @@ export const DATA_VISIBILITY = {
     'inventory.adjust',
     'purchases.view',
     'purchases.manage',
+    'production.manage',
     'reports.view',
   ],
   // Category names are shown wherever products are (POS tabs, inventory).
@@ -228,6 +246,7 @@ export const DATA_VISIBILITY = {
     'inventory.adjust',
     'purchases.view',
     'purchases.manage',
+    'production.manage',
     'reports.view',
   ],
   customers: ['pos.access', 'sales.view', 'sales.return', 'customers.manage', 'reports.view'],

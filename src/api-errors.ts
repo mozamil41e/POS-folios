@@ -1,5 +1,17 @@
 import type { Language } from '../shared/types';
 
+/** An ingredient a production batch is short of, or would take part of a piece of (stage B). */
+export interface IngredientNeed {
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_ar: string;
+  unit_en: string;
+  needed: number;
+  available?: number;
+}
+
 /**
  * Turns the server's stable error codes into messages for the user (R1.10).
  * The server answers in English with a `code` (and `field`/`reason` for
@@ -24,6 +36,10 @@ export interface ApiErrorBody {
   max?: number;
   /** When a refused request may be sent again (RATE_LIMITED, LOGIN_LOCKED). */
   retryAfterSeconds?: number;
+  /** Every ingredient short for a production batch (PRODUCTION_SHORTAGE). */
+  shortages?: IngredientNeed[];
+  /** Ingredients a batch would take part of a piece of (PRODUCTION_PART_OF_PIECE). */
+  parts?: IngredientNeed[];
 }
 
 type Bilingual = { ar: string; en: string };
@@ -98,6 +114,9 @@ const FIELD_LABELS: Record<string, Bilingual> = {
   actual_unit_id: { ar: 'وحدة الوزن أو الحجم الفعلي', en: 'Unit of the actual weight or volume' },
   dimension: { ar: 'نوع الوحدة', en: 'Unit type' },
   base_size: { ar: 'حجم الوحدة', en: 'Unit size' },
+  // Recipes and production (owner, 2026-12-13, stage B).
+  yield_qty: { ar: 'عدد الوحدات الناتجة من الوصفة', en: 'Recipe yield' },
+  lines: { ar: 'مكونات الوصفة', en: 'Recipe ingredients' },
 };
 
 /** One entry of a product's purchase units, as the server names it: purchase_units.2.factor. */
@@ -106,8 +125,22 @@ const PURCHASE_UNIT_PARTS: Record<string, Bilingual> = {
   factor: { ar: 'المعامل', en: 'factor' },
 };
 
+/** One line of a recipe, as the server names it: lines.0.qty (stage B). */
+const RECIPE_LINE_PARTS: Record<string, Bilingual> = {
+  component_id: { ar: 'المكوّن', en: 'ingredient' },
+  qty: { ar: 'الكمية', en: 'quantity' },
+  unit_id: { ar: 'الوحدة', en: 'unit' },
+};
+
 function fieldLabel(field: string | undefined): Bilingual | undefined {
   if (!field) return undefined;
+  const line = /^lines\.(\d+)\.(\w+)$/.exec(field);
+  if (line) {
+    const part = RECIPE_LINE_PARTS[line[2]];
+    const n = Number(line[1]) + 1;
+    if (!part) return FIELD_LABELS.lines;
+    return { ar: `سطر المكوّن ${n} - ${part.ar}`, en: `Ingredient line ${n} ${part.en}` };
+  }
   const entry = /^purchase_units\.(\d+)\.(\w+)$/.exec(field);
   if (!entry) return FIELD_LABELS[field];
   const part = PURCHASE_UNIT_PARTS[entry[2]];
@@ -158,7 +191,30 @@ const REASONS: Record<string, Bilingual> = {
   UNIT_NOT_ALLOWED: { ar: 'ليست من وحدات شراء هذا الصنف', en: "is not one of this product's purchase units" },
   UNIT_INCOMPATIBLE: { ar: 'لا تتحول إلى وحدة الصنف الأساسية', en: "does not convert to the product's base unit" },
   ACTUAL_QTY_REQUIRED: { ar: 'مطلوب: هذه الوحدة تُستلم بالوزن الفعلي', en: 'is required: this unit is weighed on receipt' },
+  // Recipes and production (owner, 2026-12-13, stage B).
+  NOT_PURCHASABLE: { ar: 'صنف محضّر: يزيد رصيده بالإنتاج ولا يُشترى', en: 'is a prepared product: production adds it, it is never bought' },
+  SELF_REFERENCE: { ar: 'لا يكون الصنف مكوّناً في وصفته هو', en: 'cannot be an ingredient of its own recipe' },
 };
+
+/** "⁨TEA-1⁩ لحم: المطلوب 2400 جم، المتوفر 1500 جم": one ingredient of a refused batch. */
+function needText(need: IngredientNeed, lang: Language): string {
+  const isAr = lang === 'ar';
+  const unit = isAr ? need.unit_ar : need.unit_en || need.unit_ar;
+  const name = isAr ? need.name_ar : need.name_en || need.name_ar;
+  // Latin digits, as the screens write quantities and amounts.
+  const number = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
+  const needed = `${number(need.needed)} ${unit}`.trim();
+  if (typeof need.available !== 'number') return isAr ? `⁨${need.sku}⁩ ${name}: ${needed}` : `${name} (${need.sku}): ${needed}`;
+  const available = `${number(need.available)} ${unit}`.trim();
+  return isAr
+    ? `⁨${need.sku}⁩ ${name}: المطلوب ${needed}، المتوفر ${available}`
+    : `${name} (${need.sku}): needs ${needed}, ${available} in stock`;
+}
+
+/** The ingredients an error lists, each on its own line, or none. */
+function needsOf(list: unknown): IngredientNeed[] {
+  return Array.isArray(list) ? (list as IngredientNeed[]).filter((n) => n && typeof n.sku === 'string') : [];
+}
 
 /** The Arabic or English text of a validation reason (also used by the import preview). */
 export function reasonText(reason: string, lang: Language): string {
@@ -286,6 +342,36 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
     }
     case 'PURCHASE_NOT_FOUND':
       return isAr ? 'فاتورة الشراء غير موجودة' : 'Purchase invoice not found';
+    // Recipes and production (owner, 2026-12-13, stage B).
+    case 'PRODUCT_NOT_PURCHASABLE': {
+      const text = isAr ? 'هذا صنف محضّر: يزيد رصيده بالإنتاج ولا يُشترى' : 'This is a prepared product: production adds it, it is never bought';
+      if (typeof body.line !== 'number') return text;
+      return isAr ? `البند ${body.line}: ${text}` : `Line ${body.line}: ${text}`;
+    }
+    case 'PRODUCT_IN_RECIPE':
+      return isAr
+        ? 'هذا الصنف مكوّن في وصفة صنف محضّر، فلا يُحذف. احذفه من الوصفة أولاً أو عطّله'
+        : 'This product is an ingredient of a recipe and cannot be deleted. Take it out of the recipe first, or disable it';
+    case 'PRODUCT_NOT_PREPARED':
+      return isAr ? 'الوصفات والإنتاج للأصناف المحضّرة فقط' : 'Recipes and production are for prepared products only';
+    case 'RECIPE_REQUIRED':
+      return isAr ? 'هذا الصنف ليست له وصفة بعد. اكتب وصفته أولاً من تبويب الوصفات' : 'This product has no recipe yet. Write it first in the recipes tab';
+    case 'PRODUCTION_SHORTAGE': {
+      const list = needsOf(body.shortages).map((n) => needText(n, lang));
+      const head = isAr ? 'لا تكفي المواد لهذه الدفعة، ولم يُخصم شيء' : 'Not enough ingredients for this batch; nothing was taken';
+      return list.length > 0 ? `${head}:\n${list.join('\n')}` : head;
+    }
+    case 'PRODUCTION_PART_OF_PIECE': {
+      const list = needsOf(body.parts).map((n) => needText(n, lang));
+      const head = isAr
+        ? 'هذه الكمية تحتاج جزءاً من مكوّن يُعدّ بالحبة. اختر كمية تأخذ حبات كاملة'
+        : 'This quantity needs part of an ingredient counted in pieces. Choose a quantity that takes whole ones';
+      return list.length > 0 ? `${head}:\n${list.join('\n')}` : head;
+    }
+    case 'PRODUCTION_BATCH_NOT_FOUND':
+      return isAr ? 'دفعة الإنتاج غير موجودة' : 'Production batch not found';
+    case 'PRODUCTION_VOID':
+      return isAr ? 'دفعة الإنتاج هذه ملغاة مسبقاً' : 'This production batch is already void';
     case 'CUSTOMER_NOT_FOUND':
       return isAr ? 'العميل غير موجود' : 'Customer not found';
     case 'SUPPLIER_NOT_FOUND':

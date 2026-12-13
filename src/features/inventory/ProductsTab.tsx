@@ -89,10 +89,14 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
               {p.kind !== 'stocked' && (
                 <span
                   className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                    p.kind === 'dish' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400'
+                    p.kind === 'dish'
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'
+                      : p.kind === 'prepared'
+                        ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-400'
+                        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400'
                   }`}
                 >
-                  {p.kind === 'dish' ? t.kindBadgeDish : t.kindBadgeRaw}
+                  {p.kind === 'dish' ? t.kindBadgeDish : p.kind === 'prepared' ? t.kindBadgePrepared : t.kindBadgeRaw}
                 </span>
               )}
               {p.expiry_date && (

@@ -60,6 +60,10 @@ const KIND_WORDS: Record<string, ProductKind> = {
   raw: PRODUCT_KINDS.RAW,
   'خام': PRODUCT_KINDS.RAW,
   'مادة خام': PRODUCT_KINDS.RAW,
+  // A prepared product (owner, 2026-12-13): made from its recipe, kept and sold.
+  prepared: PRODUCT_KINDS.PREPARED,
+  'محضّر': PRODUCT_KINDS.PREPARED,
+  'محضر': PRODUCT_KINDS.PREPARED,
 };
 
 /** A kind cell as the product rules take it: the code for a known word, else the text (refused there). */

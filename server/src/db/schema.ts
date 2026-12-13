@@ -275,6 +275,66 @@ export interface PurchasesTable {
   voided_by: number | null;
 }
 
+/** A prepared product's recipe (owner, 2026-12-13, migration 013): one per product. */
+export interface RecipesTable {
+  id: Generated<number>;
+  product_id: number;
+  yield_qty: Generated<number>;
+  notes: Generated<string>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** An ingredient of a recipe: qty in its base unit, unit_id / unit_qty as written. */
+export interface RecipeLinesTable {
+  id: Generated<number>;
+  recipe_id: number;
+  component_id: number;
+  qty: number;
+  unit_id: number;
+  unit_qty: number;
+  sort_order: Generated<number>;
+}
+
+/** A production batch (owner, 2026-12-13, migration 014): voided whole, never deleted. */
+export interface ProductionBatchesTable {
+  id: Generated<number>;
+  batch_number: string;
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: Generated<string>;
+  unit_ar: Generated<string>;
+  unit_en: Generated<string>;
+  qty: number;
+  yield_qty: number;
+  unit_cost: Generated<number>;
+  total_cost: Generated<number>;
+  notes: Generated<string>;
+  business_date: string;
+  created_at: string;
+  created_by: number;
+  status: Generated<string>;
+  void_reason: Generated<string>;
+  voided_at: string | null;
+  voided_by: number | null;
+}
+
+/** What a batch used of one ingredient, as it was then. */
+export interface ProductionLinesTable {
+  id: Generated<number>;
+  batch_id: number;
+  component_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: Generated<string>;
+  unit_ar: Generated<string>;
+  unit_en: Generated<string>;
+  qty: number;
+  unit_cost: Generated<number>;
+  line_cost: Generated<number>;
+}
+
 export interface RolesTable {
   id: Generated<number>;
   slug: string;
@@ -368,6 +428,10 @@ export interface Database {
   product_units: ProductUnitsTable;
   purchase_items: PurchaseItemsTable;
   purchases: PurchasesTable;
+  production_batches: ProductionBatchesTable;
+  production_lines: ProductionLinesTable;
+  recipe_lines: RecipeLinesTable;
+  recipes: RecipesTable;
   roles: RolesTable;
   stock_movements: StockMovementsTable;
   suppliers: SuppliersTable;
@@ -394,6 +458,10 @@ export const TABLE_COLUMNS = {
   product_units: ['id', 'product_id', 'unit_id', 'factor', 'weighed', 'is_default'],
   purchase_items: ['id', 'purchase_id', 'product_id', 'sku', 'name_ar', 'name_en', 'qty', 'unit_cost', 'tax_rate', 'line_subtotal', 'line_vat', 'line_total', 'unit_id', 'unit_ar', 'unit_en', 'unit_qty', 'unit_factor', 'unit_price'],
   purchases: ['id', 'purchase_number', 'supplier_id', 'supplier_name', 'supplier_vat', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'subtotal', 'vat_total', 'grand_total', 'notes', 'received_at', 'created_at', 'business_date', 'created_by', 'status', 'void_reason', 'voided_at', 'voided_by'],
+  production_batches: ['id', 'batch_number', 'product_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'unit_en', 'qty', 'yield_qty', 'unit_cost', 'total_cost', 'notes', 'business_date', 'created_at', 'created_by', 'status', 'void_reason', 'voided_at', 'voided_by'],
+  production_lines: ['id', 'batch_id', 'component_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'unit_en', 'qty', 'unit_cost', 'line_cost'],
+  recipe_lines: ['id', 'recipe_id', 'component_id', 'qty', 'unit_id', 'unit_qty', 'sort_order'],
+  recipes: ['id', 'product_id', 'yield_qty', 'notes', 'created_at', 'updated_at'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],
   stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at', 'created_by', 'unit_cost'],
   suppliers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'phone', 'email', 'address_ar', 'created_at'],

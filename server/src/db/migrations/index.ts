@@ -11,6 +11,8 @@ import * as m009 from './009-purchase-void.ts';
 import * as m010 from './010-product-order.ts';
 import * as m011 from './011-units.ts';
 import * as m012 from './012-purchase-units.ts';
+import * as m013 from './013-recipes.ts';
+import * as m014 from './014-production.ts';
 
 /**
  * A migration of this project (R3.5): Kysely's up/down, plus `destructive`
@@ -42,4 +44,6 @@ export const MIGRATIONS: Record<string, MizanMigration> = {
   '010-product-order': m010,
   '011-units': m011,
   '012-purchase-units': m012,
+  '013-recipes': m013,
+  '014-production': m014,
 };

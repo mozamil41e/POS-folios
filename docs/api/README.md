@@ -162,6 +162,17 @@
 | `POST` | `/api/v1/purchases/:id/payments` | `purchases.manage` | دفعة لمورد |
 | `POST` | `/api/v1/purchases/:id/void` | `purchases.manage` | إلغاء فاتورة شراء كاملة مع السبب (تخرج كمياتها من المخزون ولا تدخل في أي تقرير) |
 
+## Production
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `PUT` | `/api/v1/products/:id/recipe` | `production.manage` | كتابة وصفة صنف محضّر |
+| `GET` | `/api/v1/recipes` | `production.manage` | وصفات الأصناف المحضّرة |
+| `POST` | `/api/v1/production-batches` | `production.manage` | دفعة إنتاج: تُخصم مواد الوصفة ويُضاف الناتج بتكلفتها، وتُرفض كاملة عند نقص أي مادة |
+| `GET` | `/api/v1/production-batches` | `production.manage` | دفعات الإنتاج، الأحدث أولاً |
+| `GET` | `/api/v1/production-batches/:id` | `production.manage` | دفعة إنتاج واحدة |
+| `POST` | `/api/v1/production-batches/:id/void` | `production.manage` | إلغاء دفعة إنتاج كاملة مع السبب (يُسحب الناتج وتعود المواد) |
+
 ## Vouchers
 
 | الطريقة | المسار | الصلاحية | الوصف |

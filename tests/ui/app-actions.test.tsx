@@ -44,6 +44,12 @@ vi.mock('../../src/features/purchases/PurchasesView.tsx', () => ({
     return null;
   },
 }));
+vi.mock('../../src/features/production/ProductionView.tsx', () => ({
+  ProductionView: (props: Props) => {
+    seen.production = props;
+    return null;
+  },
+}));
 vi.mock('../../src/features/settings/InvoicesSettingsView.tsx', () => ({
   InvoicesSettingsView: (props: Props) => {
     seen.settings = props;
@@ -121,8 +127,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Screen = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'settings';
-const PATHS: Record<Screen, string> = { dashboard: '/dashboard', pos: '/pos', sales: '/sales', inventory: '/inventory', purchases: '/purchases', settings: '/settings' };
+type Screen = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'production' | 'settings';
+const PATHS: Record<Screen, string> = { dashboard: '/dashboard', pos: '/pos', sales: '/sales', inventory: '/inventory', purchases: '/purchases', production: '/production', settings: '/settings' };
 
 async function open(screenKey: Screen) {
   window.history.replaceState(null, '', PATHS[screenKey]);
@@ -192,6 +198,10 @@ const cases: Case[] = [
   // Voided with a reason (owner, 2026-12-12): the purchase, the stock and the movements come back.
   { name: 'voids a purchase', screen: 'purchases', handler: 'onVoidPurchase', args: [9, 'فاتورة مكررة'], route: 'POST /api/purchases/9/void', reply: { status: 200, body: { purchases: [{ id: 9, purchase_number: 'PO-2026-00009', status: 'void' }], products: RESTOCKED, movements: [{ id: 3 }] } }, sends: { reason: 'فاتورة مكررة' }, returns: true, message: 'تم إلغاء فاتورة المشتريات PO-2026-00009 وإخراج كمياتها من المخزون', after: { prop: 'purchases', equals: [{ id: 9, purchase_number: 'PO-2026-00009', status: 'void' }] } },
   { name: 'pays a supplier', screen: 'purchases', handler: 'onPayPurchase', args: [9, 50], route: 'POST /api/purchases/9/pay', reply: { status: 200, body: { purchases: [{ id: 9, paid_amount: 50 }] } }, sends: { amount: 50 }, returns: true, message: 'تم تسجيل دفعة السداد للمورد', after: { prop: 'purchases', equals: [{ id: 9, paid_amount: 50 }] } },
+  // Production (owner, 2026-12-13, stage B): a batch and its void bring back the stock they changed.
+  { name: 'records a production batch', screen: 'production', handler: 'createBatch', args: [{ product_id: 12, qty: 20, notes: '' }], route: 'POST /api/production-batches', reply: { status: 201, body: { batch: { id: 1, batch_number: 'PRD-2026-00001' }, products: RESTOCKED, movements: [{ id: 4 }] } }, sends: { product_id: 12, qty: 20, notes: '' }, returns: { id: 1, batch_number: 'PRD-2026-00001' }, message: 'تم تسجيل دفعة الإنتاج PRD-2026-00001: خُصمت المواد وأُضيف الناتج للمخزون', after: { prop: 'products', equals: RESTOCKED } },
+  { name: 'voids a production batch', screen: 'production', handler: 'voidBatch', args: [1, 'سُجّلت بالخطأ'], route: 'POST /api/production-batches/1/void', reply: { status: 200, body: { batch: { id: 1, batch_number: 'PRD-2026-00001', status: 'void' }, products: RESTOCKED, movements: [] } }, sends: { reason: 'سُجّلت بالخطأ' }, returns: { id: 1, batch_number: 'PRD-2026-00001', status: 'void' }, message: 'تم إلغاء دفعة الإنتاج PRD-2026-00001: أُعيدت المواد وسُحب الناتج من المخزون', after: { prop: 'products', equals: RESTOCKED } },
+  { name: 'saves a recipe', screen: 'production', handler: 'saveRecipe', args: [12, { yield_qty: 1, notes: '', lines: [{ component_id: 11, qty: 0.12, unit_id: 6 }] }, 'سيخ أقاشي'], route: 'PUT /api/v1/products/12/recipe', reply: { status: 200, body: { data: { id: 3, product_id: 12 } } }, sends: { yield_qty: 1, notes: '', lines: [{ component_id: 11, qty: 0.12, unit_id: 6 }] }, returns: { id: 3, product_id: 12 }, message: 'تم حفظ وصفة سيخ أقاشي' },
   // Reports & settings
   { name: 'saves a voucher', screen: 'settings', handler: 'onCreateVoucher', args: [{ voucher_type: 'payment', payment_channel: 'cash', party_name: 'كهرباء', category: 'utilities', amount: 300, notes: '', voucher_date: '2026-11-30' }], route: 'POST /api/vouchers', reply: { status: 201, body: { vouchers: [{ id: 1 }] } }, sends: { voucher_type: 'payment', payment_channel: 'cash', party_name: 'كهرباء', category: 'utilities', amount: 300, notes: '', voucher_date: '2026-11-30' }, returns: true, message: 'تم حفظ السند بنجاح', after: { prop: 'vouchers', equals: [{ id: 1 }] } },
   { name: 'voids a voucher', screen: 'settings', handler: 'onVoidVoucher', args: [1, 'خطأ في المبلغ'], route: 'POST /api/vouchers/1/void', reply: { status: 200, body: { vouchers: [] } }, sends: { reason: 'خطأ في المبلغ' }, returns: true, message: 'تم إلغاء السند', after: { prop: 'vouchers', equals: [] } },

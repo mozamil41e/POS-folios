@@ -14,6 +14,7 @@ import { createPublicInvoiceRouter } from './modules/public-invoice/routes.ts';
 import { createWorkspaceRouter } from './modules/workspace/routes.ts';
 import { createCustomersRouter } from './modules/customers/routes.ts';
 import { createPurchasesRouter } from './modules/purchases/routes.ts';
+import { createProductionRouter } from './modules/production/routes.ts';
 import { createSalesRouter } from './modules/sales/routes.ts';
 import { createSettingsRouter } from './modules/settings/routes.ts';
 import { createSuppliersRouter } from './modules/suppliers/routes.ts';
@@ -125,6 +126,7 @@ export function createApp(options: CreateAppOptions = {}): MizanApp {
   app.use(createCustomersRouter());
   app.use(createSuppliersRouter());
   app.use(createPurchasesRouter());
+  app.use(createProductionRouter());
   app.use(createVouchersRouter());
   app.use(createSalesRouter({ logger }));
   app.use(createInventoryRouter());

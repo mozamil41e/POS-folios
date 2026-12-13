@@ -29,6 +29,8 @@ export const SCREEN_ROUTES: readonly ScreenRoute[] = [
     allowed: (u) => hasAnyPermission(u, ['inventory.view', 'inventory.manage', 'inventory.adjust']),
   },
   { path: '/purchases', section: 'purchases', allowed: (u) => hasAnyPermission(u, ['purchases.view', 'purchases.manage']) },
+  // Batches and recipes of prepared products (owner, 2026-12-13, stage B, decision 3a).
+  { path: '/production', section: 'production', allowed: (u) => hasPermission(u, 'production.manage') },
   { path: '/reports', section: 'invoices', tab: 'reports', allowed: (u) => hasPermission(u, 'reports.view') },
   { path: '/settings', section: 'invoices', tab: 'settings', allowed: (u) => hasPermission(u, 'settings.manage') },
   { path: '/users', section: 'invoices', tab: 'users', allowed: (u) => hasPermission(u, 'users.manage') },

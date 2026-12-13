@@ -65,6 +65,9 @@
       "name": "Purchases"
     },
     {
+      "name": "Production"
+    },
+    {
       "name": "Vouchers"
     },
     {
@@ -1000,6 +1003,7 @@
                         "inventory.adjust",
                         "purchases.view",
                         "purchases.manage",
+                        "production.manage",
                         "reports.view",
                         "vouchers.manage",
                         "settings.manage",
@@ -1142,6 +1146,7 @@
                         "inventory.adjust",
                         "purchases.view",
                         "purchases.manage",
+                        "production.manage",
                         "reports.view",
                         "vouchers.manage",
                         "settings.manage",
@@ -4865,7 +4870,7 @@
         "tags": [
           "Products"
         ],
-        "summary": "Delete a product for good, only with no sale, purchase or stock movement (an opening stock is one); otherwise 409: disable it",
+        "summary": "Delete a product for good, only with no sale, purchase or stock movement (an opening stock is one) and in no recipe; otherwise 409: disable it",
         "description": "Permission inventory.manage.",
         "operationId": "deleteApiV1ProductsId",
         "x-permission": "inventory.manage",
@@ -4913,7 +4918,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: PRODUCT_HAS_RECORDS.",
+            "description": "Error codes: PRODUCT_HAS_RECORDS, PRODUCT_IN_RECIPE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5554,7 +5559,7 @@
         "tags": [
           "Products"
         ],
-        "summary": "Import products from CSV (preview by default)",
+        "summary": "Import products from CSV (preview by default, 200; imported, 201)",
         "description": "Permission inventory.manage.",
         "operationId": "postApiV1ProductsImport",
         "x-permission": "inventory.manage",
@@ -5641,8 +5646,8 @@
                 ]
               },
               "example": {
-                "csv": "الباركود,الاسم بالعربية,سعر البيع\nCOF-1,قهوة,9\n",
-                "dryRun": true
+                "csv": "الباركود,الاسم بالعربية,سعر البيع,النوع\nPOT-1,ترمس شاي,25,محضّر\n",
+                "dryRun": false
               }
             }
           }
@@ -5909,7 +5914,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: VALIDATION_FAILED, SUPPLIER_NOT_FOUND, PRODUCT_NOT_FOUND, PRODUCT_NOT_STOCKED, INVALID_PURCHASE_LINE, AMOUNT_TOO_LARGE.",
+            "description": "Error codes: VALIDATION_FAILED, SUPPLIER_NOT_FOUND, PRODUCT_NOT_FOUND, PRODUCT_NOT_STOCKED, PRODUCT_NOT_PURCHASABLE, INVALID_PURCHASE_LINE, AMOUNT_TOO_LARGE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6370,6 +6375,565 @@
               },
               "example": {
                 "reason": "أُدخلت مرتين"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}/recipe": {
+      "put": {
+        "tags": [
+          "Production"
+        ],
+        "summary": "Write a prepared product's recipe whole (owner 2026-12-13): how many one round makes and each ingredient; batches made before keep their own copy",
+        "description": "Permission production.manage.",
+        "operationId": "putApiV1ProductsIdRecipe",
+        "x-permission": "production.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Recipe (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, VALIDATION_FAILED, PRODUCT_NOT_FOUND, PRODUCT_NOT_PREPARED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "yield_qty": {
+                    "type": "number",
+                    "description": "How many of the product one round of the recipe makes, in its base unit (default 1); whole for pieces and packages. Above 0, at most 3 decimals, at most 1000000."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  },
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "component_id": {
+                          "type": "integer",
+                          "description": "An active product that holds stock (raw, stocked or another prepared product; never a dish, never the product itself), each once."
+                        },
+                        "qty": {
+                          "type": "number",
+                          "description": "In unit_id, or in the ingredient's base unit when no unit is sent. Above 0, at most 3 decimals, at most 1000000."
+                        },
+                        "unit_id": {
+                          "type": "integer",
+                          "description": "Optional: the ingredient's base unit or one of its dimension (kg for an ingredient kept in g). Stored converted to the base unit."
+                        }
+                      },
+                      "required": [
+                        "component_id",
+                        "qty"
+                      ]
+                    },
+                    "description": "1 to 50 ingredients. Replaces the whole recipe; batches made before keep their own copy."
+                  }
+                },
+                "required": [
+                  "lines"
+                ]
+              },
+              "example": {
+                "yield_qty": 1,
+                "notes": "ترمس واحد",
+                "lines": [
+                  {
+                    "component_id": 1,
+                    "qty": 2
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes": {
+      "get": {
+        "tags": [
+          "Production"
+        ],
+        "summary": "Every recipe with its ingredients, each in its base unit and as written",
+        "description": "Permission production.manage.",
+        "operationId": "getApiV1Recipes",
+        "x-permission": "production.manage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Recipe (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/production-batches": {
+      "post": {
+        "tags": [
+          "Production"
+        ],
+        "summary": "Make a batch of a prepared product: its recipe's ingredients leave stock and what it made comes in at their cost, numbered PRD-; refused whole when any ingredient is short (every one listed) or would be taken in part of a piece",
+        "description": "Permission production.manage.",
+        "operationId": "postApiV1ProductionBatches",
+        "x-permission": "production.manage",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ProductionBatch (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, PRODUCT_NOT_FOUND, PRODUCT_NOT_PREPARED, RECIPE_REQUIRED, PRODUCTION_PART_OF_PIECE, PRODUCTION_SHORTAGE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "product_id": {
+                    "type": "integer",
+                    "description": "An active prepared product with a recipe."
+                  },
+                  "qty": {
+                    "type": "number",
+                    "description": "How many to make, in its base unit: whole for pieces and packages. Above 0, at most 3 decimals, at most 1000000."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "description": "At most 300 characters."
+                  }
+                },
+                "required": [
+                  "product_id",
+                  "qty"
+                ]
+              },
+              "example": {
+                "product_id": 2,
+                "qty": 2,
+                "notes": "دفعة الصباح"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Production"
+        ],
+        "summary": "Production batches with what they used, newest first (costs only for who may see them)",
+        "description": "Permission production.manage.",
+        "operationId": "getApiV1ProductionBatches",
+        "x-permission": "production.manage",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "ProductionBatch (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/production-batches/{id}": {
+      "get": {
+        "tags": [
+          "Production"
+        ],
+        "summary": "One production batch with what it used",
+        "description": "Permission production.manage.",
+        "operationId": "getApiV1ProductionBatchesId",
+        "x-permission": "production.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ProductionBatch (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: PRODUCTION_BATCH_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/production-batches/{id}/void": {
+      "post": {
+        "tags": [
+          "Production"
+        ],
+        "summary": "Void a whole batch with its reason: what it made leaves stock and its ingredients come back at the costs it kept; refused when part of what it made was sold or used since",
+        "description": "Permission production.manage.",
+        "operationId": "postApiV1ProductionBatchesIdVoid",
+        "x-permission": "production.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ProductionBatch (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, VOID_REASON_REQUIRED, PRODUCTION_BATCH_NOT_FOUND, PRODUCTION_VOID, INSUFFICIENT_STOCK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "3 to 300 characters."
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              },
+              "example": {
+                "reason": "سُجّلت بالخطأ"
               }
             }
           }

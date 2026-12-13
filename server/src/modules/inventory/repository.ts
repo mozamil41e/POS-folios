@@ -131,6 +131,12 @@ export const products = {
    * Whether a sale, a purchase or a stock movement (an opening stock is one)
    * points at the product: then it is never deleted, only disabled (owner, 2026-12-12).
    */
+  /** Whether a recipe lists it as an ingredient (owner, 2026-12-13, stage B). */
+  async inRecipe(q: Executor, id: number): Promise<boolean> {
+    const line = await q.selectFrom('recipe_lines').select('id').where('component_id', '=', id).limit(1).executeTakeFirst();
+    return Boolean(line);
+  },
+
   async hasRecords(q: Executor, id: number): Promise<boolean> {
     const movement = await q.selectFrom('stock_movements').select('id').where('product_id', '=', id).limit(1).executeTakeFirst();
     if (movement) return true;

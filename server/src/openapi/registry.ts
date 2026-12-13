@@ -2,6 +2,7 @@ import { ALL_PERMISSION_KEYS, type VisibleDataKey } from '../../../shared/permis
 import { EMAIL_PATTERN, FULL_NAME_MAX_LENGTH, FULL_NAME_MIN_LENGTH, loginFields, newPasswordField, setupFields } from '../../../shared/schemas/auth.ts';
 import { INPUT_LIMITS } from '../../../shared/schemas/common.ts';
 import { productFields } from '../../../shared/schemas/inventory.ts';
+import { RECIPE_MAX_LINES } from '../../../shared/schemas/production.ts';
 import { PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX } from '../../../shared/schemas/pagination.ts';
 import { customerFields, supplierFields } from '../../../shared/schemas/parties.ts';
 import { PAYMENT_STATUSES, amountFields, headerFields, lineFields } from '../../../shared/schemas/purchases.ts';
@@ -277,6 +278,35 @@ const voucherBody = fromZod(voucherFields('2026-01-01'), {
 
 const voidBody = object({ reason: string(len(VOID_REASON_MAX, VOID_REASON_MIN)) }, ['reason']);
 
+// Recipes and production (owner, 2026-12-13, stage B).
+const positiveQty = (what: string) => number(`${what} Above 0, at most 3 decimals, at most ${INPUT_LIMITS.maxQty}.`);
+const recipeBody = object(
+  {
+    yield_qty: positiveQty("How many of the product one round of the recipe makes, in its base unit (default 1); whole for pieces and packages."),
+    notes: string(len(INPUT_LIMITS.notes)),
+    lines: arrayOf(
+      object(
+        {
+          component_id: integer('An active product that holds stock (raw, stocked or another prepared product; never a dish, never the product itself), each once.'),
+          qty: positiveQty('In unit_id, or in the ingredient\'s base unit when no unit is sent.'),
+          unit_id: integer("Optional: the ingredient's base unit or one of its dimension (kg for an ingredient kept in g). Stored converted to the base unit."),
+        },
+        ['component_id', 'qty']
+      ),
+      `1 to ${RECIPE_MAX_LINES} ingredients. Replaces the whole recipe; batches made before keep their own copy.`
+    ),
+  },
+  ['lines']
+);
+const productionBody = object(
+  {
+    product_id: integer('An active prepared product with a recipe.'),
+    qty: positiveQty('How many to make, in its base unit: whole for pieces and packages.'),
+    notes: string(len(INPUT_LIMITS.notes)),
+  },
+  ['product_id', 'qty']
+);
+
 const saleLine = object({ product_id: integer('An active product.'), qty: integer(`Whole number above 0; at most ${INPUT_LIMITS.maxQty}.`) }, ['product_id', 'qty']);
 const checkoutBody = fromZod(checkoutFields, {
   pick: ['items', 'invoice_subtype', 'payment_method', 'discount_total', 'cash_amount', 'customer_id'],
@@ -381,18 +411,27 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'patch', path: '/api/v1/categories/:id', tag: 'Categories', summary: 'Rename a category (reaches its products)', summaryAr: 'إعادة تسمية تصنيف', access: perm('inventory.manage'), body: categoryBody(true), success: { status: 200, data: 'Category' }, errors: [VALIDATION, 'CATEGORY_NOT_FOUND', 'CATEGORY_EXISTS'], example: { params: { id: 1 }, body: { name_ar: 'مشروبات ساخنة' } } },
   { method: 'put', path: '/api/v1/categories/order', tag: 'Categories', summary: 'Set the order of all categories', summaryAr: 'ترتيب التصنيفات', access: perm('inventory.manage'), body: object({ ids: arrayOf(integer(), 'Every category id exactly once, in the new order.') }, ['ids']), success: { status: 200, data: 'Category', list: true }, errors: [VALIDATION], example: { body: { ids: [1] } } },
   { method: 'put', path: '/api/v1/products/order', tag: 'Products', summary: 'Set the till\'s order of the products (one order for every device; a new product goes last); answers with the active products', summaryAr: 'ترتيب الأصناف في شاشة البيع', access: perm('inventory.manage'), body: object({ ids: arrayOf(integer(), 'Every active product id exactly once, in the new order.') }, ['ids']), success: { status: 200, data: 'Product', list: true }, errors: [VALIDATION, 'PRODUCT_ORDER_STALE'], example: { body: { ids: [1] } } },
-  { method: 'post', path: '/api/v1/products/import', tag: 'Products', summary: 'Import products from CSV (preview by default)', summaryAr: 'استيراد الأصناف من CSV (معاينة افتراضياً)', access: perm('inventory.manage'), body: object({ csv: string(`The file's text; at most 1000 rows; Arabic or English headings.`), dryRun: boolean('Default true (a preview). false imports, all rows or none.') }, ['csv']), success: { status: 200, data: 'ImportReport' }, errors: ['IMPORT_INVALID'], example: { body: { csv: 'الباركود,الاسم بالعربية,سعر البيع\nCOF-1,قهوة,9\n', dryRun: true } } },
+  { method: 'post', path: '/api/v1/products/import', tag: 'Products', summary: 'Import products from CSV (preview by default, 200; imported, 201)', summaryAr: 'استيراد الأصناف من CSV (معاينة افتراضياً)', access: perm('inventory.manage'), body: object({ csv: string(`The file's text; at most 1000 rows; Arabic or English headings.`), dryRun: boolean('Default true (a preview). false imports, all rows or none.') }, ['csv']), success: { status: 200, data: 'ImportReport' }, errors: ['IMPORT_INVALID'], example: { body: { csv: 'الباركود,الاسم بالعربية,سعر البيع,النوع\nPOT-1,ترمس شاي,25,محضّر\n', dryRun: false }, status: 201 } },
 
   // ------------------------------------------------------------------ stock
   { method: 'post', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Record a stock movement', summaryAr: 'تسجيل حركة مخزون', access: perm('inventory.adjust'), body: movementBody, success: { status: 201, data: 'StockMovement' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_STOCKED', 'INSUFFICIENT_STOCK'], example: { body: { product_id: 1, type: 'adjustment', qty: -2, notes: 'تالف' } } },
   { method: 'get', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Stock movements, newest first', summaryAr: 'حركات المخزون، الأحدث أولاً', access: view('movements'), paged: true, success: { status: 200, data: 'StockMovement', list: true }, example: {} },
 
   // -------------------------------------------------------------- purchases
-  { method: 'post', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Record a purchase (adds stock)', summaryAr: 'تسجيل فاتورة شراء (تضيف للمخزون)', access: perm('purchases.manage'), body: purchaseBody, success: { status: 201, data: 'Purchase' }, errors: [VALIDATION, 'SUPPLIER_NOT_FOUND', 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_STOCKED', 'INVALID_PURCHASE_LINE', 'AMOUNT_TOO_LARGE'], example: { body: { supplier_id: 1, supplier_invoice_no: 'S-1001', payment_status: 'credit', items: [{ product_id: 1, qty: 10, unit_cost: 4, tax_rate: 15 }] } } },
+  { method: 'post', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Record a purchase (adds stock)', summaryAr: 'تسجيل فاتورة شراء (تضيف للمخزون)', access: perm('purchases.manage'), body: purchaseBody, success: { status: 201, data: 'Purchase' }, errors: [VALIDATION, 'SUPPLIER_NOT_FOUND', 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_STOCKED', 'PRODUCT_NOT_PURCHASABLE', 'INVALID_PURCHASE_LINE', 'AMOUNT_TOO_LARGE'], example: { body: { supplier_id: 1, supplier_invoice_no: 'S-1001', payment_status: 'credit', items: [{ product_id: 1, qty: 10, unit_cost: 4, tax_rate: 15 }] } } },
   { method: 'get', path: '/api/v1/purchases', tag: 'Purchases', summary: 'Purchases with lines, newest first', summaryAr: 'المشتريات وبنودها، الأحدث أولاً', access: view('purchases'), paged: true, success: { status: 200, data: 'Purchase', list: true }, example: {} },
   { method: 'get', path: '/api/v1/purchases/:id', tag: 'Purchases', summary: 'One purchase with its lines', summaryAr: 'فاتورة شراء واحدة', access: view('purchases'), success: { status: 200, data: 'Purchase' }, errors: ['PURCHASE_NOT_FOUND'], example: { params: { id: 1 } } },
   { method: 'post', path: '/api/v1/purchases/:id/payments', tag: 'Purchases', summary: 'Pay a supplier', summaryAr: 'دفعة لمورد', access: perm('purchases.manage'), body: paymentBody, success: { status: 200, data: 'Purchase' }, errors: [VALIDATION, 'PURCHASE_NOT_FOUND', 'PURCHASE_VOID'], example: { params: { id: 1 }, body: { amount: 20 } } },
   { method: 'post', path: '/api/v1/purchases/:id/void', tag: 'Purchases', summary: 'Void a whole purchase (owner 2026-12-12): kept with why, who and when; its quantities leave stock; counted in no report; refused when stock is short', summaryAr: 'إلغاء فاتورة شراء كاملة مع السبب (تخرج كمياتها من المخزون ولا تدخل في أي تقرير)', access: perm('purchases.manage'), body: voidBody, success: { status: 200, data: 'Purchase' }, errors: ['INVALID_ID', 'VOID_REASON_REQUIRED', 'PURCHASE_NOT_FOUND', 'PURCHASE_VOID', 'INSUFFICIENT_STOCK'], example: { params: { id: 1 }, body: { reason: 'أُدخلت مرتين' } } },
+
+  // ------------------------------------------------- recipes and production
+  // Product 2 is the prepared tea pot the import added; one pot takes 2 teas (product 1).
+  { method: 'put', path: '/api/v1/products/:id/recipe', tag: 'Production', summary: "Write a prepared product's recipe whole (owner 2026-12-13): how many one round makes and each ingredient; batches made before keep their own copy", summaryAr: 'كتابة وصفة صنف محضّر', access: perm('production.manage'), body: recipeBody, success: { status: 200, data: 'Recipe' }, errors: ['INVALID_ID', VALIDATION, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_PREPARED'], example: { params: { id: 2 }, body: { yield_qty: 1, notes: 'ترمس واحد', lines: [{ component_id: 1, qty: 2 }] } } },
+  { method: 'get', path: '/api/v1/recipes', tag: 'Production', summary: 'Every recipe with its ingredients, each in its base unit and as written', summaryAr: 'وصفات الأصناف المحضّرة', access: perm('production.manage'), success: { status: 200, data: 'Recipe', list: true }, example: {} },
+  { method: 'post', path: '/api/v1/production-batches', tag: 'Production', summary: "Make a batch of a prepared product: its recipe's ingredients leave stock and what it made comes in at their cost, numbered PRD-; refused whole when any ingredient is short (every one listed) or would be taken in part of a piece", summaryAr: 'دفعة إنتاج: تُخصم مواد الوصفة ويُضاف الناتج بتكلفتها، وتُرفض كاملة عند نقص أي مادة', access: perm('production.manage'), body: productionBody, success: { status: 201, data: 'ProductionBatch' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_PREPARED', 'RECIPE_REQUIRED', 'PRODUCTION_PART_OF_PIECE', 'PRODUCTION_SHORTAGE'], example: { body: { product_id: 2, qty: 2, notes: 'دفعة الصباح' } } },
+  { method: 'get', path: '/api/v1/production-batches', tag: 'Production', summary: 'Production batches with what they used, newest first (costs only for who may see them)', summaryAr: 'دفعات الإنتاج، الأحدث أولاً', access: perm('production.manage'), paged: true, success: { status: 200, data: 'ProductionBatch', list: true }, example: {} },
+  { method: 'get', path: '/api/v1/production-batches/:id', tag: 'Production', summary: 'One production batch with what it used', summaryAr: 'دفعة إنتاج واحدة', access: perm('production.manage'), success: { status: 200, data: 'ProductionBatch' }, errors: ['PRODUCTION_BATCH_NOT_FOUND'], example: { params: { id: 1 } } },
+  { method: 'post', path: '/api/v1/production-batches/:id/void', tag: 'Production', summary: 'Void a whole batch with its reason: what it made leaves stock and its ingredients come back at the costs it kept; refused when part of what it made was sold or used since', summaryAr: 'إلغاء دفعة إنتاج كاملة مع السبب (يُسحب الناتج وتعود المواد)', access: perm('production.manage'), body: voidBody, success: { status: 200, data: 'ProductionBatch' }, errors: ['INVALID_ID', 'VOID_REASON_REQUIRED', 'PRODUCTION_BATCH_NOT_FOUND', 'PRODUCTION_VOID', 'INSUFFICIENT_STOCK'], example: { params: { id: 1 }, body: { reason: 'سُجّلت بالخطأ' } } },
 
   // --------------------------------------------------------------- vouchers
   { method: 'post', path: '/api/v1/vouchers', tag: 'Vouchers', summary: 'Record a cash receipt or payment', summaryAr: 'تسجيل سند قبض أو صرف', access: perm('vouchers.manage'), body: voucherBody, success: { status: 201, data: 'Voucher' }, errors: [VALIDATION], example: { body: { voucher_type: 'payment', payment_channel: 'cash', party_name: 'شركة الكهرباء', category: 'كهرباء', amount: 350 } } },
@@ -417,7 +456,7 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'delete', path: '/api/v1/settings/logo', tag: 'Settings', summary: 'Remove the restaurant logo; answers with the settings', summaryAr: 'حذف شعار المطعم', access: perm('settings.manage'), success: { status: 200, data: 'OrganizationSettings' }, example: {} },
   // Owner, 2026-12-12: product 1 has sales and movements, so it is disabled (and its category can go), not deleted; enabled again after.
   { method: 'post', path: '/api/v1/products/:id/deactivate', tag: 'Products', summary: 'Disable a product: off the till, the forms and the stock reports; its documents keep it', summaryAr: 'تعطيل صنف: يختفي من البيع والنماذج وتقارير المخزون وتبقى مستنداته', access: perm('inventory.manage'), success: { status: 200, data: 'Product' }, errors: ['PRODUCT_NOT_FOUND'], example: { params: { id: 1 } } },
-  { method: 'delete', path: '/api/v1/products/:id', tag: 'Products', summary: 'Delete a product for good, only with no sale, purchase or stock movement (an opening stock is one); otherwise 409: disable it', summaryAr: 'حذف صنف نهائياً إن لم تكن عليه أي حركة، وإلا يُعطَّل', access: perm('inventory.manage'), success: { status: 204 }, errors: ['PRODUCT_HAS_RECORDS'], example: { params: { id: 1 }, status: 409 } },
+  { method: 'delete', path: '/api/v1/products/:id', tag: 'Products', summary: 'Delete a product for good, only with no sale, purchase or stock movement (an opening stock is one) and in no recipe; otherwise 409: disable it', summaryAr: 'حذف صنف نهائياً إن لم تكن عليه أي حركة، وإلا يُعطَّل', access: perm('inventory.manage'), success: { status: 204 }, errors: ['PRODUCT_HAS_RECORDS', 'PRODUCT_IN_RECIPE'], example: { params: { id: 1 }, status: 409 } },
   { method: 'delete', path: '/api/v1/categories/:id', tag: 'Categories', summary: 'Delete a category without active products', summaryAr: 'حذف تصنيف بلا أصناف نشطة', access: perm('inventory.manage'), success: { status: 204 }, errors: ['CATEGORY_NOT_FOUND', 'CATEGORY_IN_USE'], example: { params: { id: 1 } } },
   // Its category was deleted meanwhile: enabling finds or makes it again by name.
   { method: 'post', path: '/api/v1/products/:id/activate', tag: 'Products', summary: 'Enable a disabled product again (its category made again by name if it was deleted)', summaryAr: 'تفعيل صنف معطّل', access: perm('inventory.manage'), success: { status: 200, data: 'Product' }, errors: ['PRODUCT_NOT_FOUND'], example: { params: { id: 1 } } },

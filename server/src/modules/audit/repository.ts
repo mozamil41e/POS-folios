@@ -75,6 +75,8 @@ export async function userHasRecords(q: Executor, userId: number): Promise<boole
     q.selectFrom('purchases').select('id').where((eb) => eb.or([eb('created_by', '=', userId), eb('voided_by', '=', userId)])).limit(1),
     q.selectFrom('vouchers').select('id').where((eb) => eb.or([eb('created_by', '=', userId), eb('voided_by', '=', userId)])).limit(1),
     q.selectFrom('stock_movements').select('id').where('created_by', '=', userId).limit(1),
+    // Production batches (owner, 2026-12-13): who made or voided one.
+    q.selectFrom('production_batches').select('id').where((eb) => eb.or([eb('created_by', '=', userId), eb('voided_by', '=', userId)])).limit(1),
   ];
   for (const check of checks) {
     if (await check.executeTakeFirst()) return true;

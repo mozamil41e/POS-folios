@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ChartColumn,
+  ChefHat,
   CircleUser,
   Globe,
   LayoutDashboard,
@@ -15,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-export type NavSection = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'invoices';
+export type NavSection = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'production' | 'invoices';
 
 const SECTION_ICONS: Record<NavSection, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -23,6 +24,7 @@ const SECTION_ICONS: Record<NavSection, LucideIcon> = {
   sales: Receipt,
   inventory: Package,
   purchases: Truck,
+  production: ChefHat,
   invoices: ChartColumn,
 };
 

@@ -45,6 +45,10 @@ export const INPUT_REASONS = [
   'UNIT_NOT_ALLOWED',
   'UNIT_INCOMPATIBLE',
   'ACTUAL_QTY_REQUIRED',
+  // Recipes and production (owner, 2026-12-13, stage B): a prepared product is
+  // never bought; a recipe never lists its own product.
+  'NOT_PURCHASABLE',
+  'SELF_REFERENCE',
 ] as const;
 
 export type InputReason = (typeof INPUT_REASONS)[number];

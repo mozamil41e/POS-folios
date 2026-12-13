@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { Category, Product, ProductKind, Unit } from '../../../shared/types';
+import { isPurchasable } from '../../../shared/constants';
 import { splitVatInclusive } from '../../../shared/money';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
@@ -76,15 +77,16 @@ function initialForm(product: Product | null, categories: Category[], units: rea
 
 /**
  * What the form sends. A dish holds no stock, so it has no opening stock and
- * nothing to warn about; a raw material is never sold, so it has no price.
+ * nothing to warn about; a raw material is never sold, so it has no price; a
+ * dish and a prepared product are never bought, so they have no purchase units.
  */
 function payloadOf(form: Form, rows: readonly PurchaseUnitRow[], units: readonly Unit[]): ProductPayload {
   const dish = form.kind === 'dish';
   const { base_unit_id: baseText, unit_ar, unit_en, ...rest } = form;
   const baseId = Number(baseText);
   const base = units.find((u) => u.id === baseId);
-  // With the units loaded: the unit chosen and the purchase units (a dish is never bought); else the unit's text, as before.
-  const unit = base ? { base_unit_id: baseId, purchase_units: dish ? [] : payloadOfRows(rows, units, base) } : { unit_ar, unit_en };
+  // With the units loaded: the unit chosen and the purchase units (a dish or a prepared product is never bought); else the unit's text, as before.
+  const unit = base ? { base_unit_id: baseId, purchase_units: isPurchasable(form) ? payloadOfRows(rows, units, base) : [] } : { unit_ar, unit_en };
   return {
     ...rest,
     ...unit,
@@ -99,7 +101,7 @@ function payloadOf(form: Form, rows: readonly PurchaseUnitRow[], units: readonly
   };
 }
 
-const KINDS: readonly ProductKind[] = ['stocked', 'dish', 'raw'];
+const KINDS: readonly ProductKind[] = ['stocked', 'prepared', 'dish', 'raw'];
 
 const NO_UNITS: Unit[] = [];
 
@@ -145,8 +147,8 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
   // The picture: undefined until one is chosen or removed here.
   const [imageChange, setImageChange] = useState<ProductImageChange | undefined>(undefined);
   const set = (key: Exclude<keyof Form, 'kind'>, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
-  const kindLabel: Record<ProductKind, string> = { stocked: t.kindStocked, dish: t.kindDish, raw: t.kindRaw };
-  const kindHint: Record<ProductKind, string> = { stocked: t.kindStockedHint, dish: t.kindDishHint, raw: t.kindRawHint };
+  const kindLabel: Record<ProductKind, string> = { stocked: t.kindStocked, prepared: t.kindPrepared, dish: t.kindDish, raw: t.kindRaw };
+  const kindHint: Record<ProductKind, string> = { stocked: t.kindStockedHint, prepared: t.kindPreparedHint, dish: t.kindDishHint, raw: t.kindRawHint };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -204,7 +206,7 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
 
         <fieldset className="space-y-1.5">
           <legend className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">{t.kind}</legend>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {KINDS.map((kind) => (
               <button key={kind} type="button" aria-pressed={form.kind === kind} onClick={() => setForm((prev) => ({ ...prev, kind }))} className={kindChoiceClass(form.kind === kind)}>
                 {kindLabel[kind]}
@@ -333,7 +335,7 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
           </FormField>
         </div>
 
-        {base && form.kind !== 'dish' && <PurchaseUnitsEditor rows={purchaseRows} units={units} base={base} onChange={setPurchaseRows} />}
+        {base && isPurchasable(form) && <PurchaseUnitsEditor rows={purchaseRows} units={units} base={base} onChange={setPurchaseRows} />}
 
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
           <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>

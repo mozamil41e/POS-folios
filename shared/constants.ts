@@ -29,6 +29,11 @@ export const MOVEMENT_TYPES = {
   RETURN: 'return',
   // A voided purchase's quantities taken back out (owner, 2026-12-12).
   PURCHASE_VOID: 'purchase_void',
+  // Production (owner, 2026-12-13, stage B): the ingredients a batch used, what it
+  // made, and a voided batch undone (its ingredients back, its product out).
+  PRODUCTION_OUT: 'production_out',
+  PRODUCTION_IN: 'production_in',
+  PRODUCTION_VOID: 'production_void',
 } as const satisfies Record<string, StockMovement['type']>;
 
 /** What a product is (owner, 2026-12-01; see ProductKind). */
@@ -36,6 +41,8 @@ export const PRODUCT_KINDS = {
   STOCKED: 'stocked',
   DISH: 'dish',
   RAW: 'raw',
+  // Made ahead from its recipe, kept and sold from stock (owner, 2026-12-13, stage B).
+  PREPARED: 'prepared',
 } as const satisfies Record<string, ProductKind>;
 
 export const PRODUCT_KIND_VALUES: readonly ProductKind[] = Object.values(PRODUCT_KINDS);
@@ -45,6 +52,17 @@ export const isSellable = (product: { kind: ProductKind }): boolean => product.k
 
 /** Holds a stock balance (bought, counted, sold from stock): everything but dishes. */
 export const holdsStock = (product: { kind: ProductKind }): boolean => product.kind !== PRODUCT_KINDS.DISH;
+
+/**
+ * Bought from suppliers: stocked products and raw materials. A dish holds no
+ * stock, and a prepared product is made in the restaurant: production adds it
+ * (owner, 2026-12-13, stage B).
+ */
+export const isPurchasable = (product: { kind: ProductKind }): boolean =>
+  product.kind === PRODUCT_KINDS.STOCKED || product.kind === PRODUCT_KINDS.RAW;
+
+/** Made from its recipe by a production batch (owner, 2026-12-13, stage B). */
+export const isPrepared = (product: { kind: ProductKind }): boolean => product.kind === PRODUCT_KINDS.PREPARED;
 
 /**
  * How many of the latest invoices, and of the latest purchases, the workspace
@@ -97,6 +115,10 @@ export const AUDIT_ACTIONS = {
   // Units of measure (owner, 2026-12-13).
   UNIT_CREATE: 'unit.create',
   UNIT_UPDATE: 'unit.update',
+  // Recipes and production (owner, 2026-12-13, stage B).
+  RECIPE_UPDATE: 'recipe.update',
+  PRODUCTION_CREATE: 'production.create',
+  PRODUCTION_VOID: 'production.void',
   CUSTOMER_CREATE: 'customer.create',
   CUSTOMER_UPDATE: 'customer.update',
   SUPPLIER_CREATE: 'supplier.create',

@@ -12,9 +12,11 @@ export type FontSizeLevel = 'small' | 'medium' | 'large';
  * What a product is (owner, 2026-12-01): `stocked` is sold and holds stock
  * (canned drinks, water); `dish` is sold and holds none (made to order; R5
  * will take its recipe's ingredients off stock); `raw` is bought and counted,
- * never sold (meat, rice, bread).
+ * never sold (meat, rice, bread); `prepared` (owner, 2026-12-13, stage B) is
+ * made in the restaurant ahead of time from its recipe, kept in stock and sold
+ * from it (skewers), never bought: production takes its ingredients.
  */
-export type ProductKind = 'stocked' | 'dish' | 'raw';
+export type ProductKind = 'stocked' | 'dish' | 'raw' | 'prepared';
 export type TablePageSize = 5 | 10 | 20 | 50;
 
 export interface OrganizationSettings {
@@ -107,8 +109,12 @@ export interface StockMovement {
   product_name_ar?: string;
   product_name_en?: string;
   sku?: string;
-  /** purchase_void: stock a voided purchase took back out (owner, 2026-12-12); not a write-off. */
-  type: 'sale' | 'purchase' | 'return' | 'adjustment' | 'purchase_void';
+  /**
+   * purchase_void: stock a voided purchase took back out (owner, 2026-12-12); not a write-off.
+   * production_out / production_in: ingredients a production batch used and what it made;
+   * production_void: a voided batch undone (owner, 2026-12-13, stage B).
+   */
+  type: 'sale' | 'purchase' | 'return' | 'adjustment' | 'purchase_void' | 'production_out' | 'production_in' | 'production_void';
   qty_delta: number;
   balance_after: number;
   reference_no: string;
@@ -343,6 +349,74 @@ export interface Purchase {
   items?: PurchaseItem[];
 }
 
+/** One ingredient of a prepared product's recipe (owner, 2026-12-13, stage B). */
+export interface RecipeLine {
+  component_id: number;
+  /** In the ingredient's base unit: what one round of the recipe takes. */
+  qty: number;
+  /** The unit it was written in (the base unit, or one of its dimension: 0.12 kg of meat kept in g), and the quantity in it. */
+  unit_id: number;
+  unit_qty: number;
+}
+
+/** A prepared product's recipe: one per product; changing it never touches the batches made before. */
+export interface Recipe {
+  id: number;
+  product_id: number;
+  /** How many of the product one round of the recipe makes, in its base unit. */
+  yield_qty: number;
+  notes: string;
+  lines: RecipeLine[];
+  updated_at: string;
+}
+
+/** What a batch used of one ingredient: the recipe as it was, at the cost of that moment. */
+export interface ProductionLine {
+  component_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_ar: string;
+  unit_en: string;
+  qty: number;
+  /** Per base unit, and the line's cost; omitted for users without cost permission. */
+  unit_cost?: number;
+  line_cost?: number;
+}
+
+/**
+ * A production batch (owner, 2026-12-13, stage B): its ingredients left stock
+ * and its product came in, in one transaction. Voided whole, never deleted.
+ */
+export interface ProductionBatch {
+  id: number;
+  batch_number: string;
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_ar: string;
+  unit_en: string;
+  qty: number;
+  /** The recipe's yield when it was made. */
+  yield_qty: number;
+  /** Per unit made, and the whole batch, from what the ingredients cost; omitted without cost permission. */
+  unit_cost?: number;
+  total_cost?: number;
+  notes: string;
+  /** The Riyadh day it was made. */
+  business_date: string;
+  created_at: string;
+  created_by: number | null;
+  created_by_name: string | null;
+  status: 'active' | 'void';
+  void_reason: string;
+  voided_at: string | null;
+  voided_by: number | null;
+  voided_by_name: string | null;
+  lines: ProductionLine[];
+}
+
 export type UserRole = string;
 
 export type PermissionKey =
@@ -361,7 +435,8 @@ export type PermissionKey =
   | 'vouchers.manage'
   | 'settings.manage'
   | 'users.manage'
-  | 'audit.view';
+  | 'audit.view'
+  | 'production.manage';
 
 export interface RoleRecord {
   id: number;

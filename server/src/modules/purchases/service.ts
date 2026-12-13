@@ -1,4 +1,4 @@
-import { AUDIT_ACTIONS, holdsStock } from '../../../../shared/constants.ts';
+import { AUDIT_ACTIONS, holdsStock, isPurchasable } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { purchaseLineAmounts, roundMoney, sumMoney, type LineAmounts } from '../../../../shared/money.ts';
 import { baseUnitCost, receivedQuantity, type ReceivedQuantity } from '../../../../shared/units.ts';
@@ -24,6 +24,7 @@ import { valueOrThrow } from '../../shared/validation.ts';
 import { recordAudit, type Actor } from '../audit/service.ts';
 import {
   lockProducts,
+  productNotPurchasable,
   productNotStocked,
   purchaseUnitsFor,
   receiveStock,
@@ -90,6 +91,8 @@ export async function createPurchase(raw: Raw, actor: Actor): Promise<number> {
       if (!product || product.active !== 1) throw productNotFound(index + 1);
       // A dish holds no stock, so it is never bought (owner, 2026-12-01): its ingredients are.
       if (!holdsStock(product)) throw productNotStocked(index + 1);
+      // A prepared product is made in the restaurant: production adds it (owner, 2026-12-13, stage B).
+      if (!isPurchasable(product)) throw productNotPurchasable(index + 1);
       const base = units.get(product.base_unit_id ?? 0);
       if (!base) throw productNotFound(index + 1);
       // Bought in a unit, converted to the product's base unit (owner, 2026-12-13): 2 cartons of 36 add 72 pieces.
