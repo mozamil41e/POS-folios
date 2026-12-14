@@ -14,7 +14,7 @@ import { admin, CATEGORIES, CUSTOMER, INVOICE, PRODUCT, SETTINGS } from './fixtu
 type Props = Record<string, unknown>;
 const seen = vi.hoisted(() => ({}) as Record<string, Props>);
 
-vi.mock('../../src/components/PosTerminalView.tsx', () => ({
+vi.mock('../../src/features/pos/PosTerminalView.tsx', () => ({
   PosTerminalView: (props: Props) => {
     seen.pos = props;
     return null;

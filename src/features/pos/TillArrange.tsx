@@ -14,11 +14,12 @@ import {
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Check, GripVertical, LayoutGrid, X } from 'lucide-react';
-import type { Category, Language, Product } from '../../shared/types';
-import { isSellable } from '../../shared/constants';
-import { formatMoney, translations } from '../i18n';
-import { productImageUrl } from '../images';
-import { byTillOrder, mergeOrder, moveItem, orderChanged } from '../till-order';
+import type { Category, Language, Product } from '../../../shared/types';
+import { isSellable } from '../../../shared/constants';
+import { formatMoney } from '../../i18n';
+import { productImageUrl } from '../../images';
+import { byTillOrder, mergeOrder, moveItem, orderChanged } from '../../till-order';
+import { posMessages, type PosWords } from './messages';
 import { CHOICE_BASE, CHOICE_OFF, CHOICE_ON, initialOf } from './till-look';
 
 /** What the arrange mode saves; null where nothing changed. */
@@ -52,7 +53,7 @@ type TabKey = 'all' | number;
  * nothing to the cart; inside a category, its products move among themselves.
  */
 export function TillArrange({ lang, products, categories, colourOf, onSave, onClose }: TillArrangeProps) {
-  const t = translations[lang];
+  const t = posMessages[lang];
   const isAr = lang === 'ar';
   // Taken once: the order being arranged, and what it was, to save only a change.
   const [startProducts] = useState(() => [...products].sort(byTillOrder).map((p) => p.id));
@@ -224,7 +225,7 @@ export function TillArrange({ lang, products, categories, colourOf, onSave, onCl
 }
 
 /** What a screen reader hears while an item moves, in the user's language. */
-function announcementsFor(t: (typeof translations)[Language], nameOf: (id: UniqueIdentifier) => string): Announcements {
+function announcementsFor(t: PosWords, nameOf: (id: UniqueIdentifier) => string): Announcements {
   return {
     onDragStart: ({ active }) => t.dragPicked(nameOf(active.id)),
     onDragOver: ({ active, over }) => (over ? t.dragOver(nameOf(active.id), nameOf(over.id)) : undefined),

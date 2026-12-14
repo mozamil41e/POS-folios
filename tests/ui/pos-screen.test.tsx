@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PosTerminalView } from '../../src/components/PosTerminalView.tsx';
+import { PosTerminalView } from '../../src/features/pos/PosTerminalView.tsx';
 import type { AuthUser, Customer, HeldCart, Language, Product } from '../../shared/types.ts';
 import { admin, callback, cashier, CUSTOMER, DRINK, PRODUCT, resolves } from './fixtures.ts';
 

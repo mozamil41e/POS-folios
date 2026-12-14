@@ -6,7 +6,7 @@ import { translations } from './i18n';
 import { canViewCost, hasPermission } from '../shared/permissions';
 import { AppNavRail, type NavSection } from './components/AppNavRail';
 import { AuthView } from './components/AuthView';
-import { PosTerminalView } from './components/PosTerminalView';
+import { PosTerminalView } from './features/pos/PosTerminalView';
 import type { ReportsSettingsSubTab } from './features/settings/InvoicesSettingsView';
 import { InvoiceReceiptModal } from './components/InvoiceReceiptModal';
 import { PublicInvoicePage } from './components/PublicInvoicePage';

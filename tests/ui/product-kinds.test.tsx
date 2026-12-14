@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { PosTerminalView } from '../../src/components/PosTerminalView.tsx';
+import { PosTerminalView } from '../../src/features/pos/PosTerminalView.tsx';
 import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';

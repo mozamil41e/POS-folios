@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser, Category, Product } from '../../shared/types.ts';
-import { PosTerminalView } from '../../src/components/PosTerminalView.tsx';
+import { PosTerminalView } from '../../src/features/pos/PosTerminalView.tsx';
 import { byTillOrder, mergeOrder, moveItem, orderChanged } from '../../src/till-order.ts';
 import { admin, callback, cashier, CATEGORIES, CUSTOMER, DRINK, PRODUCT, resolves } from './fixtures.ts';
 

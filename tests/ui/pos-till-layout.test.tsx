@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PosTerminalView, tileColourAt } from '../../src/components/PosTerminalView.tsx';
+import { PosTerminalView, tileColourAt } from '../../src/features/pos/PosTerminalView.tsx';
 import { readStoredDarkMode, storeDarkMode, THEME_STORAGE_KEY } from '../../src/theme.ts';
 import { callback, cashier, CUSTOMER, DRINK, PRODUCT, resolves } from './fixtures.ts';
 
