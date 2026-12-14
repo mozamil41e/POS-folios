@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render as renderPlain, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
@@ -9,7 +10,8 @@ import type { Invoice, OrganizationSettings } from '../../shared/types.ts';
 import { admin, callback, INVOICE, resolves, SETTINGS } from './fixtures.ts';
 
 // What the receipt shows (owner, 2026-12-12, options 3 and 4a), and the thermal
-// print in solid black (the owner's photo of a faint receipt, same day).
+// print in solid black (the owner's photo of a faint receipt, same day). Since
+// R4.6g (2026-12-14) the paper is the on-screen receipt on its print sheet.
 
 const render = (ui: ReactElement) =>
   renderPlain(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
@@ -30,21 +32,16 @@ const receipt = (settings: Partial<OrganizationSettings>, invoice: Invoice = INV
 
 afterEach(() => {
   vi.restoreAllMocks();
-  document.querySelectorAll('iframe').forEach((frame) => frame.remove());
 });
 
-/** The print frame's page once written, with the frame's own print stubbed. */
+/** What prints: the print sheet once the page's print was asked for (stubbed here). */
 async function printedPage() {
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
   fireEvent.click(screen.getByRole('button', { name: /Thermal Print/ }));
-  let html = '';
-  await waitFor(() => {
-    const frame = document.querySelector('iframe');
-    const doc = frame?.contentDocument;
-    expect(doc?.body?.textContent).toContain(INVOICE.invoice_number);
-    if (frame?.contentWindow) frame.contentWindow.print = vi.fn<() => void>();
-    html = doc?.documentElement.outerHTML ?? '';
-  });
-  return html;
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+  const sheet = document.querySelector<HTMLElement>('body > .print-sheet');
+  expect(sheet?.textContent).toContain(INVOICE.invoice_number);
+  return sheet?.outerHTML ?? '';
 }
 
 describe('the receipt follows the settings', () => {
@@ -90,10 +87,11 @@ describe('the receipt follows the settings', () => {
     expect(html).not.toContain(INVOICE.seller_vat_number);
     expect(html).not.toContain(INVOICE.seller_cr_number);
     expect(html).not.toContain(INVOICE.cashier_name ?? '');
-    expect(html).not.toContain('alt="QR Code"');
-    // Thermal paper prints grey faintly: every line black and bold, sizes unchanged.
-    expect(html).toMatch(/body \{[^}]*font-weight: 700;/);
-    expect(html).toMatch(/\.muted \{ color: #000000; font-size: 0\.85em; \}/);
+    expect(html).not.toContain('QR Code');
+    // Thermal paper prints grey faintly: every line black and bold, sizes unchanged
+    // (src/index.css, which the test page does not load).
+    const css = readFileSync('src/index.css', 'utf8').replace(/\s+/g, ' ');
+    expect(css).toContain('.receipt-sheet .receipt-paper, .receipt-sheet .receipt-paper * { color: #000000 !important; font-weight: 700 !important; }');
   });
 });
 
@@ -105,8 +103,8 @@ describe('a split payment on the receipt (owner, 2026-12-12)', () => {
     expect(screen.getByText('Cash:').parentElement?.textContent).toMatch(/20\.00/);
     expect(screen.getByText('Card:').parentElement?.textContent).toMatch(/14\.50/);
     const html = await printedPage();
-    expect(html).toMatch(/Cash:<\/span><span class="mono">[^<]*20\.00/);
-    expect(html).toMatch(/Card:<\/span><span class="mono">[^<]*14\.50/);
+    expect(html).toMatch(/Cash:<\/span><span class="[^"]*">[^<]*20\.00/);
+    expect(html).toMatch(/Card:<\/span><span class="[^"]*">[^<]*14\.50/);
     // Once, under the payment line: no second line after the total.
     expect(html).not.toContain('Cash / Card');
   });

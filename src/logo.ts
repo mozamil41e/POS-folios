@@ -9,35 +9,6 @@ import { dataUrlBytes as sizeOf, imageOf } from './images';
  */
 export const logoUrl = (version: string): string => `/api/public/logo?v=${encodeURIComponent(version)}`;
 
-const loaded = new Map<string, Promise<string | null>>();
-
-function asDataUrl(blob: Blob): Promise<string | null> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-    reader.onerror = () => resolve(null);
-    reader.readAsDataURL(blob);
-  });
-}
-
-/**
- * The logo as a data URL, for the printed receipt: the print frame then has
- * it at once instead of loading it while printing. Null when there is no logo
- * or it cannot be read (the receipt prints without it).
- */
-export function loadLogo(version: string | null | undefined): Promise<string | null> {
-  if (!version) return Promise.resolve(null);
-  let pending = loaded.get(version);
-  if (!pending) {
-    pending = fetch(logoUrl(version))
-      .then((res) => (res.ok ? res.blob() : null))
-      .then((blob) => (blob ? asDataUrl(blob) : null))
-      .catch(() => null);
-    loaded.set(version, pending);
-  }
-  return pending;
-}
-
 export type PreparedLogo = { ok: true; dataUrl: string } | { ok: false; reason: 'NOT_AN_IMAGE' | 'TOO_LARGE' };
 
 /**

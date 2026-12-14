@@ -28,6 +28,7 @@ import type { WastePayload } from '../features/inventory/types';
 import { riyadhDate, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { Modal } from '../ui/Modal';
+import { PrintSheet, usePrintSheet } from '../ui/PrintSheet';
 import { datasetCsv, type ReportCategoryId, type ReportDataset, type ReportId } from '../features/reports/dataset';
 import { saveFile } from '../download';
 import {
@@ -72,16 +73,8 @@ interface ReportsCenterViewProps {
   onLoadReport: LoadReport;
 }
 
-function escapeHtml(raw: string): string {
-  return raw
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
-
+/** The print sheet's column alignment, as whole class names (Tailwind finds only those). */
+const PRINT_ALIGN = { start: 'text-start', center: 'text-center', end: 'text-end' } as const;
 
 export function ReportsCenterView({
   lang,
@@ -600,11 +593,11 @@ export function ReportsCenterView({
     return dataset.rows.filter((r) => r.searchBlob.toLowerCase().includes(q));
   }, [dataset, search]);
 
-  const pagination = useTablePagination(
-    filteredRows,
-    settings.table_page_size || 10,
-    `${activeReport ?? ''}|${fromDate}|${toDate}|${search}|${selectedProductId}|${expiryDaysFilter}|${kindFilter}`
-  );
+  // What the report shows now: its rows, its page and its print sheet follow it.
+  const reportViewKey = `${activeReport ?? ''}|${fromDate}|${toDate}|${search}|${selectedProductId}|${expiryDaysFilter}|${kindFilter}`;
+  const pagination = useTablePagination(filteredRows, settings.table_page_size || 10, reportViewKey);
+  // The report prints from its sheet, as the receipt does (R4.6g): every row, on any printer.
+  const reportSheet = usePrintSheet(reportViewKey);
 
   const applyPreset = (preset: 'all' | 'today' | 'week' | 'month') => {
     const now = new Date();
@@ -637,137 +630,8 @@ export function ReportsCenterView({
     onNotify(isAr ? 'تم تصدير التقرير بصيغة CSV' : 'Report exported to CSV');
   };
 
-  const handlePrintReport = async () => {
-    if (!dataset) return;
-    const periodLabel =
-      fromDate || toDate
-        ? `${fromDate || '...'} → ${toDate || '...'}`
-        : isAr
-        ? 'كامل الفترة'
-        : 'All Dates';
-
-    const kpisHtml = dataset.kpis
-      .map(
-        (k) => `
-      <div class="kpi">
-        <div class="kpi-label">${escapeHtml(k.label)}</div>
-        <div class="kpi-val">${escapeHtml(k.value)}</div>
-      </div>`
-      )
-      .join('');
-
-    const thHtml = dataset.columns
-      .map((c) => `<th class="${c.align ?? 'start'}">${escapeHtml(c.label)}</th>`)
-      .join('');
-
-    const rowsHtml = filteredRows
-      .map(
-        (r) => `
-      <tr>
-        ${dataset.columns
-          .map(
-            (c) =>
-              `<td class="${c.align ?? 'start'} ${c.mono ? 'mono' : ''}">${escapeHtml(r.cells[c.key] ?? '')}</td>`
-          )
-          .join('')}
-      </tr>`
-      )
-      .join('');
-
-    const totalsHtml = dataset.totals
-      ? `<tr class="totals">${dataset.columns
-          .map(
-            (c) =>
-              `<td class="${c.align ?? 'start'} ${c.mono ? 'mono' : ''}">${escapeHtml(dataset.totals?.[c.key] ?? '')}</td>`
-          )
-          .join('')}</tr>`
-      : '';
-
-    const html = `<!doctype html>
-<html lang="${isAr ? 'ar' : 'en'}" dir="${isAr ? 'rtl' : 'ltr'}">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(dataset.title)}</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    @page { size: A4 portrait; margin: 12mm; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Cairo', Tahoma, Arial, sans-serif; color: #0f172a; font-size: 12px; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
-    .store { font-size: 16px; font-weight: 800; }
-    .muted { color: #475569; font-size: 11px; margin-top: 2px; }
-    .report-title { font-size: 18px; font-weight: 800; margin: 0 0 4px; }
-    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
-    .kpi { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; }
-    .kpi-label { font-size: 10px; color: #475569; }
-    .kpi-val { font-size: 13px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; }
-    th { background: #f8fafc; font-weight: 700; font-size: 11px; }
-    .start { text-align: start; }
-    .center { text-align: center; }
-    .end { text-align: end; }
-    .mono { font-family: 'Courier New', monospace; font-variant-numeric: tabular-nums; }
-    .totals td { background: #f1f5f9; font-weight: 800; }
-  </style>
-</head>
-<body>
-  <div class="head">
-    <div>
-      <div class="store">${escapeHtml(isAr ? settings.name_ar : settings.name_en)}</div>
-      <div class="muted">${isAr ? 'الرقم الضريبي:' : 'VAT:'} ${escapeHtml(settings.vat_number)}</div>
-    </div>
-    <div style="text-align: end;">
-      <div class="report-title">${escapeHtml(dataset.title)}</div>
-      <div class="muted">${isAr ? 'الفترة:' : 'Period:'} ${escapeHtml(periodLabel)}</div>
-    </div>
-  </div>
-  <div class="kpis">${kpisHtml}</div>
-  <table>
-    <thead><tr>${thHtml}</tr></thead>
-    <tbody>${rowsHtml}${totalsHtml}</tbody>
-  </table>
-</body>
-</html>`;
-
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    iframe.style.opacity = '0';
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
-      document.body.removeChild(iframe);
-      window.print();
-      return;
-    }
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-
-    await new Promise<void>((resolve) => {
-      const win = iframe.contentWindow!;
-      const timer = setTimeout(resolve, 600);
-      win.addEventListener(
-        'load',
-        () => {
-          clearTimeout(timer);
-          setTimeout(resolve, 120);
-        },
-        { once: true }
-      );
-    });
-
-    iframe.contentWindow.focus();
-    iframe.contentWindow.print();
-    setTimeout(() => {
-      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    }, 1500);
-  };
+  const periodLabel =
+    fromDate || toDate ? `${fromDate || '...'} → ${toDate || '...'}` : isAr ? 'كامل الفترة' : 'All Dates';
 
   const handleVoidVoucher = (id: number) => {
     // Simple prompt for now; a proper dialog comes with the UI kit (R4).
@@ -954,7 +818,8 @@ export function ReportsCenterView({
           </button>
           <button
             type="button"
-            onClick={() => void handlePrintReport()}
+            disabled={reportSheet.preparing}
+            onClick={reportSheet.print}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-200 whitespace-nowrap shrink-0"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -1435,6 +1300,63 @@ export function ReportsCenterView({
           onClose={() => setShowWastageModal(false)}
         />
       )}
+      <PrintSheet control={reportSheet} className="report-sheet" lang={lang}>
+        <div className="report-head">
+          <div>
+            <div className="report-store">{isAr ? settings.name_ar : settings.name_en}</div>
+            <div>
+              {isAr ? 'الرقم الضريبي:' : 'VAT:'} {settings.vat_number}
+            </div>
+          </div>
+          <div>
+            <div className="report-title">{dataset.title}</div>
+            <div>
+              {isAr ? 'الفترة:' : 'Period:'} {periodLabel}
+            </div>
+          </div>
+        </div>
+        {dataset.kpis.length > 0 && (
+          <div className="report-kpis">
+            {dataset.kpis.map((k) => (
+              <div key={k.label} className="report-kpi">
+                <div>{k.label}</div>
+                <div className="report-kpi-value">{k.value}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        <table>
+          <thead>
+            <tr>
+              {dataset.columns.map((c) => (
+                <th key={c.key} className={`${PRINT_ALIGN[c.align ?? 'start']}`}>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {filteredRows.map((r) => (
+              <tr key={r.id}>
+                {dataset.columns.map((c) => (
+                  <td key={c.key} className={`${PRINT_ALIGN[c.align ?? 'start']}${c.mono ? ' num' : ''}`}>
+                    {r.cells[c.key] ?? ''}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {dataset.totals && (
+              <tr className="report-totals">
+                {dataset.columns.map((c) => (
+                  <td key={c.key} className={`${PRINT_ALIGN[c.align ?? 'start']}${c.mono ? ' num' : ''}`}>
+                    {dataset.totals?.[c.key] ?? ''}
+                  </td>
+                ))}
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </PrintSheet>
     </div>
   );
 }

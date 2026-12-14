@@ -87,7 +87,7 @@ describe('security headers (R1.9, SEC-11)', () => {
     expect(res.headers).not.toHaveProperty('x-powered-by');
   });
 
-  it('builds a CSP for the production UI: own scripts only, Google Fonts allowed', async () => {
+  it('builds a CSP for the production UI: own scripts and own fonts only', async () => {
     const page = express();
     page.use(contentSecurityPolicy);
     page.get('/', (_req, res) => res.send('ok'));
@@ -95,8 +95,11 @@ describe('security headers (R1.9, SEC-11)', () => {
 
     expect(csp).toContain("script-src 'self'");
     expect(csp).not.toMatch(/script-src[^;]*unsafe/);
-    expect(csp).toContain('https://fonts.googleapis.com');
-    expect(csp).toContain('https://fonts.gstatic.com');
+    // Printing uses the site's own fonts too since R4.6g: Google is no longer needed.
+    expect(csp).not.toContain('fonts.googleapis.com');
+    expect(csp).not.toContain('fonts.gstatic.com');
+    expect(csp).toContain("font-src 'self' data:");
+    expect(csp).toContain("style-src 'self' 'unsafe-inline';");
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("frame-ancestors 'self'");
     expect(csp).not.toContain('upgrade-insecure-requests'); // would break `npm start` on http://localhost

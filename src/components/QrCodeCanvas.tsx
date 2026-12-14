@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { PRINT_PENDING_ATTR } from '../ui/PrintSheet';
 
 interface QrCodeCanvasProps {
   value: string;
@@ -47,6 +48,8 @@ export function QrCodeCanvas({
   if (!dataUrl) {
     return (
       <div
+        // A print waits for the QR (src/ui/PrintSheet.tsx).
+        {...{ [PRINT_PENDING_ATTR]: '' }}
         style={{ width: size, height: size }}
         className={`flex items-center justify-center bg-slate-100 text-slate-400 text-xs rounded-lg border border-slate-200 ${className}`}
       >

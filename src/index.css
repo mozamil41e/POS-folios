@@ -90,6 +90,12 @@
   }
 }
 
+/* What prints (R4.6g, owner 2026-12-14): a sheet drawn under <body> by
+   src/ui/PrintSheet.tsx, the receipt or a report. Hidden on the screen. */
+.print-sheet {
+  display: none;
+}
+
 @media print {
   @page {
     margin: 2mm;
@@ -98,14 +104,65 @@
     background: #ffffff !important;
     color: #000000 !important;
   }
-  body * {
+
+  /* A sheet is drawn: it alone prints, in the page's flow, over as many pages
+     as it needs. The receipt used to print where it stood on the page, fixed
+     in place: repeated on each page, and cut on a short one. */
+  html.has-print-sheet,
+  html.has-print-sheet body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  html.has-print-sheet body > :not(.print-sheet) {
+    display: none !important;
+  }
+  html.has-print-sheet .print-sheet {
+    display: block !important;
+  }
+
+  /* The receipt on its sheet, at the width the till prints it (80mm). */
+  .receipt-sheet .receipt-paper {
+    width: 100%;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+  }
+  .receipt-sheet.receipt-thermal58 .receipt-paper {
+    max-width: 58mm !important;
+    padding: 2mm !important;
+  }
+  .receipt-sheet.receipt-a4 .receipt-paper {
+    max-width: none !important;
+    padding: 8mm !important;
+  }
+  /* Thermal paper prints grey as faint, broken dots (owner, 2026-12-12): every
+     line of the receipt prints black and bold, each at its own size, so the
+     labels, the date, the payment, the cashier, the item table and the taxes
+     read as clearly as the restaurant's name and the total. The screen keeps
+     its look. */
+  .receipt-sheet .receipt-paper,
+  .receipt-sheet .receipt-paper * {
+    color: #000000 !important;
+    font-weight: 700 !important;
+  }
+
+  /* No sheet drawn: the page's own invoice prints, alone. This is the public
+     invoice page (D1), printed from the customer's phone on a normal page at
+     full width; and the receipt window's preview, printed from the browser's
+     own menu before its button was used, black and bold as above. */
+  html:not(.has-print-sheet) body * {
     visibility: hidden;
   }
-  #printable-invoice,
-  #printable-invoice * {
+  html:not(.has-print-sheet) #printable-invoice,
+  html:not(.has-print-sheet) #printable-invoice * {
     visibility: visible;
   }
-  #printable-invoice {
+  html:not(.has-print-sheet) #printable-invoice {
     position: fixed;
     inset-inline-start: 0;
     top: 0;
@@ -118,23 +175,125 @@
     border: none !important;
     border-radius: 0 !important;
   }
-  /* Thermal paper prints grey as faint, broken dots (owner, 2026-12-12): every
-     line of the receipt prints black and bold, each at its own size, so the
-     labels, the date, the payment, the cashier, the item table and the taxes
-     read as clearly as the restaurant's name and the total. The screen keeps
-     its look; the public page, printed on a normal sheet, is left as it is.
-     On the till (Android Chrome) this preview is what prints: the hidden
-     print frame falls back to the page. */
-  #printable-invoice:not(.print-full-page),
-  #printable-invoice:not(.print-full-page) * {
+  html:not(.has-print-sheet) #printable-invoice:not(.print-full-page),
+  html:not(.has-print-sheet) #printable-invoice:not(.print-full-page) * {
     color: #000000 !important;
     font-weight: 700 !important;
   }
-  /* Public invoice page (D1): customers print it from their phone on a normal
-     page, so it uses the full width instead of the 80mm thermal width. */
   #printable-invoice.print-full-page {
     position: static;
     max-width: none !important;
     padding: 8mm !important;
   }
+
+  /* A report on its sheet: a table over as many pages as it needs, its head
+     row again on each. Black, as on the receipt, so it reads on thermal paper. */
+  .report-sheet {
+    page: report;
+    color: #000000;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+}
+
+/* A report's own margins on A4; on a thermal roll the 2mm of every page. */
+@page report {
+  margin: 10mm;
+}
+@media print and (max-width: 100mm) {
+  @page report {
+    margin: 2mm;
+  }
+  /* Bold on thermal paper, as the receipt: thin strokes print faintly. */
+  .report-sheet,
+  .report-sheet * {
+    font-weight: 700 !important;
+  }
+  .report-sheet {
+    font-size: 8.5px !important;
+  }
+  .report-sheet .report-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .report-sheet .report-head {
+    display: block !important;
+  }
+  .report-sheet .report-head > * + * {
+    text-align: start !important;
+    margin-top: 2mm;
+  }
+  /* Every column on the roll's width: tighter cells and the text font's
+     narrower digits; the names wrap, never a number (1207.5 over 0 would
+     read as two). */
+  .report-sheet th,
+  .report-sheet td {
+    padding: 0.5mm 0.8mm !important;
+    overflow-wrap: anywhere;
+  }
+  .report-sheet .num {
+    font-family: inherit !important;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}
+
+.report-sheet .report-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4mm;
+  border-bottom: 2px solid #000000;
+  padding-bottom: 3mm;
+  margin-bottom: 4mm;
+}
+.report-sheet .report-head > * + * {
+  text-align: end;
+}
+.report-sheet .report-store {
+  font-size: 1.35em;
+  font-weight: 700;
+}
+.report-sheet .report-title {
+  font-size: 1.5em;
+  font-weight: 700;
+}
+.report-sheet .report-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2mm;
+  margin-bottom: 4mm;
+}
+.report-sheet .report-kpi {
+  border: 1px solid #000000;
+  border-radius: 1.5mm;
+  padding: 1.5mm 2.5mm;
+  break-inside: avoid;
+}
+.report-sheet .report-kpi-value {
+  font-size: 1.1em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.report-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.report-sheet th,
+.report-sheet td {
+  border: 1px solid #000000;
+  padding: 1mm 1.5mm;
+  vertical-align: top;
+}
+.report-sheet th {
+  font-weight: 700;
+}
+.report-sheet tr {
+  break-inside: avoid;
+}
+.report-sheet .report-totals td {
+  font-weight: 700;
+}
+.report-sheet .num {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }

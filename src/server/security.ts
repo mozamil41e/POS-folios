@@ -31,14 +31,14 @@ export const securityHeaders: RequestHandler = helmet({ contentSecurityPolicy: f
 
 /**
  * CSP for the built UI. Not used with the Vite dev server, which needs inline
- * scripts. Google Fonts stay allowed until the fonts are hosted locally (R4,
- * SEC-25). Inline styles are needed by React style props and the print HTML.
+ * scripts. Every font is the site's own (R4.5), printing included since R4.6g
+ * (SEC-25): no font host is allowed. Inline styles are needed by React style props.
  */
 export const CSP_DIRECTIVES = {
   'default-src': ["'self'"],
   'script-src': ["'self'"],
-  'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-  'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
+  'style-src': ["'self'", "'unsafe-inline'"],
+  'font-src': ["'self'", 'data:'],
   'img-src': ["'self'", 'data:', 'blob:'],
   'connect-src': ["'self'"],
   'frame-src': ["'self'"],

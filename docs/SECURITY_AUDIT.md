@@ -12,7 +12,7 @@
 | الفئة | الحكم |
 |---|---|
 | SQL Injection | ✅ **لم يُعثر عليه** — كل الاستعلامات prepared statements بمعاملات `?` |
-| XSS | ✅ **لم يُعثر عليه** — React يهرّب المخرجات؛ HTML الطباعة يمر عبر `escapeHtml`؛ لا `dangerouslySetInnerHTML` (خطر متبقٍ منخفض: iframe الطباعة بلا `sandbox`) |
+| XSS | ✅ **لم يُعثر عليه** — React يهرّب المخرجات؛ لا `dangerouslySetInnerHTML`؛ منذ R4.6g لا HTML طباعة مبني من نصوص ولا iframe: React يرسم ورقة الطباعة كما يرسم الشاشة (`src/ui/PrintSheet.tsx`) |
 | CSRF | ✅ **محمي منذ R2.6** — الخادم يقبل cookie الجلسة، مع فحص مصدر كل طلب حفظ (`Sec-Fetch-Site`/`Origin`) وتوكن `X-CSRF-Token` لكل حفظ بالـ cookie؛ الواجهة الحالية ما زالت على `Bearer` حتى R4.3 |
 | Broken Access Control | 🔴 **Critical** — تسجيل مفتوح + صلاحيات القراءة غير مطبقة + bootstrap يكشف كل شيء |
 | Authentication | 🟠 **High** — لا حماية من التخمين، scrypt متزامن، كلمات مرور قصيرة |
@@ -54,7 +54,7 @@
 | SEC-22 | Medium | A05 | `server.ts:2013` | الخادم خلف وكيل Hostinger: بلا `app.set('trust proxy', …)` ستكون كل الطلبات من IP الوكيل | rate limit يحجب الجميع أو لا يحجب أحداً؛ الكوكيز `Secure` لا تعمل بشكل صحيح | ضبط `trust proxy` وفق إعداد Hostinger (يُتحقق منه عند النشر) | R1.9 ✅ (`TRUST_PROXY`، الافتراضي وكيل واحد في الإنتاج؛ **تُحقق منه على Hostinger 2026-11-24**: المفتاح = IP العميل الحقيقي، وترويسة `X-Forwarded-For` المزيفة تُتجاهل)، R8.2 |
 | SEC-23 | Low | A06 | `package.json` | حزمة غير مستخدمة (`@google/genai`)؛ لا `npm audit` في CI؛ لا قفل لمدير حزم واحد | سطح هجوم إضافي عبر الاعتماديات | حذف غير المستخدم، `package-lock.json`، `npm audit --omit=dev` في CI، Dependabot | R1.11 ✅ (فرع `r1/template-cleanup`: حُذفت 4 حزم غير مستخدمة، `npm audit --omit=dev --audit-level=high` في CI، وصور AI Studio لم تعد تُنشر)؛ Dependabot لاحقاً |
 | SEC-24 | Low | A04 | `server.ts:1429-1449` | `held_carts.items_json` يُخزَّن كما أرسله العميل، وأي مستخدم بـ `pos.hold` يحذف طلبات غيره | بيانات تالفة تكسر الاسترجاع (`JSON.parse` بلا حماية) | تحقق zod + `created_by` + صلاحية الحذف للمالك/المشرف | R2 |
-| SEC-25 | Low | — | `ReportsCenterView.tsx:2423`, `InvoiceReceiptModal.tsx:155`, `index.html:12-14` | تحميل Google Fonts من طرف ثالث في الواجهة والطباعة | تسريب عناوين IP لطرف ثالث؛ تعارض مع CSP | استضافة الخطوط محلياً | R4 |
+| SEC-25 | Low | — | `ReportsCenterView.tsx:2423`, `InvoiceReceiptModal.tsx:155`, `index.html:12-14` | تحميل Google Fonts من طرف ثالث في الواجهة والطباعة | تسريب عناوين IP لطرف ثالث؛ تعارض مع CSP | استضافة الخطوط محلياً | R4.5 ✅ (خطوط الواجهة محلية)، R4.6g ✅ (الطباعة بلا إطار وبخطوط الموقع، وحُذف Google من CSP، 2026-12-14) |
 | SEC-26 | Low | A04 | `InvoiceReceiptModal.tsx:296-336`, `ReportsCenterView.tsx:2465-2482` | iframe الطباعة بلا `sandbox` | منخفض لأن المحتوى مُهرَّب | `sandbox="allow-modals allow-same-origin"` للطباعة | R4 |
 
 ---

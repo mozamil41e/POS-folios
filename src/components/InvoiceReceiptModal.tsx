@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import QRCode from 'qrcode';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -10,11 +9,12 @@ import {
 } from 'lucide-react';
 import type { AuthUser, Invoice, Language, OrganizationSettings } from '../../shared/types';
 import { formatDateTime, formatMoney, translations } from '../i18n';
-import { loadLogo, logoUrl } from '../logo';
+import { logoUrl } from '../logo';
 import { hasPermission } from '../../shared/permissions';
 import { QrCodeCanvas } from './QrCodeCanvas';
 import { Modal } from '../ui/Modal';
 import { useConfirm } from '../ui/ConfirmDialog';
+import { PrintSheet, usePrintSheet } from '../ui/PrintSheet';
 
 interface InvoiceReceiptModalProps {
   invoice: Invoice | null;
@@ -31,13 +31,14 @@ interface InvoiceReceiptModalProps {
 
 type ReceiptFormat = 'thermal80' | 'thermal58' | 'a4';
 
-function escapeHtml(raw: string): string {
-  return raw
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+/** The receipt lines the settings let it show (owner, 2026-12-12). */
+interface ReceiptShow {
+  nameEn: boolean;
+  address: boolean;
+  vat: boolean;
+  cr: boolean;
+  cashier: boolean;
+  link: boolean;
 }
 
 export function buildPublicInvoiceUrl(invoiceUuid: string, publicBaseUrl?: string): string {
@@ -63,9 +64,12 @@ export function InvoiceReceiptModal({
   );
   const [issuingCredit, setIssuingCredit] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [printing, setPrinting] = useState(false);
   const autoPrintedIdRef = useRef<number | null>(null);
   const confirm = useConfirm();
+  // One receipt everywhere (R4.6g, owner 2026-12-14): the one on the screen,
+  // printed from its sheet on the till and on a computer alike.
+  const sheet = usePrintSheet(String(invoice?.id ?? ''));
+  const printReceipt = sheet.print;
 
   useEffect(() => {
     setFormat(settings.thermal_width_mm === 58 ? 'thermal58' : 'thermal80');
@@ -84,7 +88,7 @@ export function InvoiceReceiptModal({
 
   // What the settings let the receipt show (owner, 2026-12-12): each line on unless
   // turned off; with the public link off there is no QR and no link anywhere.
-  const show = useMemo(
+  const show = useMemo<ReceiptShow>(
     () => ({
       nameEn: settings.print_name_en !== 0,
       address: settings.print_address !== 0,
@@ -107,292 +111,15 @@ export function InvoiceReceiptModal({
     return isAr ? 'نقدي' : 'Cash';
   }, [invoice, isAr]);
 
-  const handleThermalPrint = useCallback(async () => {
-    if (!invoice) return;
-    setPrinting(true);
-    try {
-      // The logo as data, so the print frame has it at once (owner, 2026-11-30).
-      const logo = await loadLogo(settings.logo_updated_at);
-      const logoHtml = logo?.startsWith('data:image/') ? `<img class="logo" src="${logo}" alt="" />` : '';
-      const qrDataUrl = show.link
-        ? await QRCode.toDataURL(qrValue, {
-            width: 320,
-            margin: 1,
-            errorCorrectionLevel: 'M',
-            color: { dark: '#000000', light: '#ffffff' },
-          })
-        : '';
-
-      const pageWidth =
-        format === 'thermal58' ? '58mm' : format === 'thermal80' ? '80mm' : '210mm';
-      const contentWidth =
-        format === 'thermal58' ? '52mm' : format === 'thermal80' ? '74mm' : '184mm';
-      const fontDelta =
-        settings.font_size === 'large' ? 1.5 : settings.font_size === 'small' ? -1 : 0;
-      const baseFontNum =
-        (format === 'thermal58' ? 10 : format === 'thermal80' ? 11.5 : 13) + fontDelta;
-      const baseFontSize = `${baseFontNum}px`;
-      const qrPx = format === 'thermal58' ? '112px' : format === 'thermal80' ? '138px' : '150px';
-
-      const isB2B = invoice.invoice_subtype === '0100000';
-      const isCredit = invoice.invoice_type_code === '381';
-      const titleText = isCredit
-        ? isAr
-          ? 'إشعار مرتجع / Credit Note'
-          : 'Credit Note'
-        : isB2B
-        ? isAr
-          ? 'فاتورة ضريبية / Tax Invoice'
-          : 'Tax Invoice'
-        : isAr
-        ? 'فاتورة مبيعات / Sales Receipt'
-        : 'Sales Receipt';
-
-      const itemsHtml = (invoice.items ?? [])
-        .map(
-          (item) => `
-          <tr>
-            <td class="item-name">
-              <div class="bold">${escapeHtml(isAr ? item.name_ar : item.name_en)}</div>
-              <div class="muted mono">${escapeHtml(item.sku)}</div>
-            </td>
-            <td class="center mono">${item.qty}</td>
-            <td class="end mono">${item.unit_price.toFixed(2)}</td>
-            <td class="end mono bold">${item.line_total.toFixed(2)}</td>
-          </tr>
-        `
-        )
-        .join('');
-
-      const html = `<!doctype html>
-<html lang="${isAr ? 'ar' : 'en'}" dir="${isAr ? 'rtl' : 'ltr'}">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(invoice.invoice_number)}</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    @page {
-      size: ${pageWidth} auto;
-      margin: ${format === 'a4' ? '12mm' : '1.5mm'};
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #000000;
-      font-family: 'Cairo', Tahoma, Arial, sans-serif;
-      font-size: ${baseFontSize};
-      line-height: 1.45;
-      /* Thermal paper prints thin or grey text faintly (owner, 2026-12-12): all bold, black. */
-      font-weight: 700;
-    }
-    .sheet {
-      width: ${contentWidth};
-      max-width: 100%;
-      margin: 0 auto;
-      padding: ${format === 'a4' ? '0' : '2mm 1mm'};
-    }
-    .center { text-align: center; }
-    .end { text-align: end; }
-    .start { text-align: start; }
-    .bold { font-weight: 700; }
-    .mono {
-      font-family: 'Courier New', ui-monospace, monospace;
-      font-variant-numeric: tabular-nums;
-    }
-    .muted { color: #000000; font-size: 0.85em; }
-    .divider { border-top: 1px dashed #000000; margin: 6px 0; }
-    .header-title { font-size: 1.25em; font-weight: 800; margin-bottom: 2px; }
-    .doc-title {
-      font-size: 1.05em;
-      font-weight: 700;
-      padding: 4px 0;
-      border-top: 1px solid #000000;
-      border-bottom: 1px solid #000000;
-      margin-top: 6px;
-    }
-    .meta-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-      margin: 2px 0;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 4px 0;
-    }
-    th {
-      border-bottom: 1px solid #000000;
-      padding: 3px 2px;
-      font-size: 0.88em;
-      font-weight: 700;
-    }
-    td {
-      padding: 4px 2px;
-      border-bottom: 1px dotted #999999;
-      vertical-align: top;
-    }
-    .item-name { max-width: ${format === 'thermal58' ? '24mm' : '36mm'}; word-break: break-word; }
-    .total-grand {
-      font-size: 1.2em;
-      font-weight: 800;
-      border-top: 1px solid #000000;
-      padding-top: 4px;
-      margin-top: 4px;
-    }
-    .qr-wrap {
-      margin-top: 8px;
-      text-align: center;
-    }
-    .logo {
-      display: block;
-      margin: 0 auto 4px;
-      max-width: 70%;
-      max-height: ${format === 'a4' ? '110px' : '90px'};
-      object-fit: contain;
-    }
-    .qr-wrap img {
-      width: ${qrPx};
-      height: ${qrPx};
-      display: block;
-      margin: 0 auto 4px;
-    }
-  </style>
-</head>
-<body>
-  <div class="sheet">
-    <div class="center">
-      ${logoHtml}
-      <div class="header-title">${escapeHtml(invoice.seller_name_ar)}</div>
-      ${show.nameEn && invoice.seller_name_en ? `<div class="muted">${escapeHtml(invoice.seller_name_en)}</div>` : ''}
-      ${show.address ? `<div class="muted">${escapeHtml(invoice.seller_street_ar)} - ${escapeHtml(invoice.seller_city_ar)}</div>` : ''}
-      ${show.vat && invoice.seller_vat_number ? `<div class="mono muted">${isAr ? 'الرقم الضريبي:' : 'VAT:'} ${escapeHtml(invoice.seller_vat_number)}</div>` : ''}
-      ${show.cr && invoice.seller_cr_number ? `<div class="mono muted">${isAr ? 'السجل التجاري:' : 'CR:'} ${escapeHtml(invoice.seller_cr_number)}</div>` : ''}
-      <div class="doc-title">${escapeHtml(titleText)}</div>
-    </div>
-
-    <div class="divider"></div>
-    <div class="meta-row"><span>${isAr ? 'رقم الفاتورة:' : 'Invoice #:'}</span><span class="mono bold">${escapeHtml(invoice.invoice_number)}</span></div>
-    <div class="meta-row"><span>${isAr ? 'التاريخ:' : 'Date:'}</span><span class="mono">${escapeHtml(formatDateTime(invoice.created_at, lang))}</span></div>
-    <div class="meta-row"><span>${isAr ? 'الدفع:' : 'Payment:'}</span><span>${escapeHtml(paymentLabel)}</span></div>
-    ${
-      invoice.payment_method === 'split'
-        ? `<div class="meta-row"><span>${isAr ? 'نقدي:' : 'Cash:'}</span><span class="mono">${escapeHtml(formatMoney(invoice.cash_amount, lang))}</span></div>
-    <div class="meta-row"><span>${isAr ? 'شبكة:' : 'Card:'}</span><span class="mono">${escapeHtml(formatMoney(invoice.card_amount, lang))}</span></div>`
-        : ''
-    }
-    <div class="meta-row"><span>${isAr ? 'العميل:' : 'Customer:'}</span><span>${escapeHtml(invoice.customer_name)}</span></div>
-    ${show.cashier && invoice.cashier_name ? `<div class="meta-row"><span>${isAr ? 'الكاشير:' : 'Cashier:'}</span><span>${escapeHtml(invoice.cashier_name)}</span></div>` : ''}
-    ${invoice.customer_vat ? `<div class="meta-row"><span>${isAr ? 'ضريبي العميل:' : 'Buyer VAT:'}</span><span class="mono">${escapeHtml(invoice.customer_vat)}</span></div>` : ''}
-    ${invoice.related_invoice_number ? `<div class="meta-row"><span>${isAr ? 'مرجع الفاتورة:' : 'Ref:'}</span><span class="mono">${escapeHtml(invoice.related_invoice_number)}</span></div>` : ''}
-
-    <div class="divider"></div>
-    <table>
-      <thead>
-        <tr>
-          <th class="start">${isAr ? 'الصنف' : 'Item'}</th>
-          <th class="center">${isAr ? 'كمية' : 'Qty'}</th>
-          <th class="end">${isAr ? 'سعر' : 'Price'}</th>
-          <th class="end">${isAr ? 'المجموع' : 'Total'}</th>
-        </tr>
-      </thead>
-      <tbody>${itemsHtml}</tbody>
-    </table>
-
-    <div class="divider"></div>
-    <div class="meta-row"><span>${isAr ? 'قبل الضريبة' : 'Subtotal'}</span><span class="mono">${escapeHtml(formatMoney(invoice.subtotal, lang))}</span></div>
-    ${invoice.discount_total > 0 ? `<div class="meta-row"><span>${isAr ? 'الخصم' : 'Discount'}</span><span class="mono">-${escapeHtml(formatMoney(invoice.discount_total, lang))}</span></div>` : ''}
-    <div class="meta-row"><span>${isAr ? 'ضريبة القيمة المضافة (15%)' : 'VAT (15%)'}</span><span class="mono">${escapeHtml(formatMoney(invoice.vat_total, lang))}</span></div>
-    <div class="meta-row total-grand"><span>${isAr ? 'الإجمالي المستحق' : 'Grand Total'}</span><span class="mono">${escapeHtml(formatMoney(invoice.grand_total, lang))}</span></div>
-
-    ${
-      show.link
-        ? `<div class="divider"></div>
-    <div class="qr-wrap">
-      <img src="${qrDataUrl}" alt="QR Code" />
-      <div class="bold">${isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}</div>
-    </div>`
-        : ''
-    }
-    <!-- No address or thank-you line under the QR, as on the screen (owner, 2026-11-30). -->
-  </div>
-</body>
-</html>`;
-
-      const iframe = document.createElement('iframe');
-      iframe.style.position = 'fixed';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
-      iframe.style.border = '0';
-      iframe.style.opacity = '0';
-      iframe.style.pointerEvents = 'none';
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentDocument || iframe.contentWindow?.document;
-      if (!doc || !iframe.contentWindow) {
-        document.body.removeChild(iframe);
-        window.print();
-        return;
-      }
-
-      doc.open();
-      doc.write(html);
-      doc.close();
-
-      await new Promise<void>((resolve) => {
-        const win = iframe.contentWindow!;
-        const timer = setTimeout(resolve, 650);
-        win.addEventListener(
-          'load',
-          () => {
-            clearTimeout(timer);
-            setTimeout(resolve, 120);
-          },
-          { once: true }
-        );
-      });
-
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-
-      setTimeout(() => {
-        if (iframe.parentNode) {
-          iframe.parentNode.removeChild(iframe);
-        }
-      }, 2000);
-    } finally {
-      setPrinting(false);
-    }
-  }, [invoice, qrValue, format, isAr, lang, settings, paymentLabel, show]);
-
   useEffect(() => {
     if (invoice && autoPrint && autoPrintedIdRef.current !== invoice.id) {
       autoPrintedIdRef.current = invoice.id;
-      const timer = setTimeout(() => {
-        void handleThermalPrint();
-      }, 220);
+      const timer = setTimeout(printReceipt, 220);
       return () => clearTimeout(timer);
     }
-  }, [invoice, autoPrint, handleThermalPrint]);
+  }, [invoice, autoPrint, printReceipt]);
 
   if (!invoice) return null;
-
-  const isB2B = invoice.invoice_subtype === '0100000';
-  const isCredit = invoice.invoice_type_code === '381';
-
-  const invoiceTitle = isCredit
-    ? isAr
-      ? 'إشعار مرتجع / Credit Note'
-      : 'Credit Note (381)'
-    : isB2B
-    ? isAr
-      ? 'فاتورة ضريبية / Tax Invoice'
-      : 'Standard Tax Invoice (B2B)'
-    : isAr
-    ? 'فاتورة مبيعات / Sales Receipt'
-    : 'Sales Receipt';
 
   const handleCopyPublicUrl = async () => {
     try {
@@ -489,12 +216,12 @@ export function InvoiceReceiptModal({
             )}
             <button
               type="button"
-              disabled={printing}
-              onClick={() => void handleThermalPrint()}
+              disabled={sheet.preparing}
+              onClick={printReceipt}
               className="inline-flex items-center gap-2 min-h-12 px-5 text-base font-semibold rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               <Printer className="w-5 h-5" />
-              {printing
+              {sheet.preparing
                 ? isAr
                   ? 'جاري التحضير...'
                   : 'Preparing...'
@@ -551,166 +278,224 @@ export function InvoiceReceiptModal({
 
         {/* Printable Invoice Preview Area */}
         <div className="p-6 overflow-y-auto overscroll-contain bg-slate-100 dark:bg-slate-950 flex justify-center">
-          <div
+          <ReceiptPaper
             id="printable-invoice"
-            className={`bg-white text-slate-950 border border-slate-200 rounded-xl p-5 ${
-              format === 'thermal58'
-                ? 'w-full max-w-[260px] text-[11px]'
-                : format === 'thermal80'
-                ? 'w-full max-w-[340px] text-xs'
-                : 'w-full max-w-[680px] text-sm'
-            }`}
-          >
-            {/* Header */}
-            <div className="text-center border-b border-dashed border-slate-300 pb-3.5 space-y-1">
-              {settings.logo_updated_at && (
-                <img src={logoUrl(settings.logo_updated_at)} alt="" className="mx-auto mb-1 max-h-20 max-w-[70%] object-contain" />
-              )}
-              <div className="text-base font-bold text-slate-950">{invoice.seller_name_ar}</div>
-              {show.nameEn && invoice.seller_name_en && <div className="text-xs text-slate-600">{invoice.seller_name_en}</div>}
-              {show.address && (
-                <div className="text-xs text-slate-600">
-                  {invoice.seller_street_ar} · {invoice.seller_city_ar}
-                </div>
-              )}
-              {show.vat && invoice.seller_vat_number && (
-                <div className="font-mono text-xs text-slate-700 tabular-nums">
-                  {isAr ? 'الرقم الضريبي:' : 'VAT ID:'} {invoice.seller_vat_number}
-                </div>
-              )}
-              {show.cr && invoice.seller_cr_number && (
-                <div className="font-mono text-xs text-slate-500 tabular-nums">
-                  {isAr ? 'السجل التجاري:' : 'CR:'} {invoice.seller_cr_number}
-                </div>
-              )}
-              <div className="pt-2 font-bold text-slate-950 border-t border-slate-200 mt-2">
-                {invoiceTitle}
-              </div>
-            </div>
-
-            {/* Metadata Grid */}
-            <div className="py-3 border-b border-dashed border-slate-300 space-y-1.5 text-xs">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">{isAr ? 'رقم الفاتورة:' : 'Invoice #:'}</span>
-                <span className="font-mono font-semibold tabular-nums">{invoice.invoice_number}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">{isAr ? 'التاريخ:' : 'Date:'}</span>
-                <span className="font-mono tabular-nums">{formatDateTime(invoice.created_at, lang)}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">{isAr ? 'طريقة الدفع:' : 'Payment:'}</span>
-                <span className="font-medium">{paymentLabel}</span>
-              </div>
-              {/* A split payment shows what was paid each way (owner, 2026-12-12). */}
-              {invoice.payment_method === 'split' && (
-                <>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">{isAr ? 'نقدي:' : 'Cash:'}</span>
-                    <span className="font-mono tabular-nums">{formatMoney(invoice.cash_amount, lang)}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">{isAr ? 'شبكة:' : 'Card:'}</span>
-                    <span className="font-mono tabular-nums">{formatMoney(invoice.card_amount, lang)}</span>
-                  </div>
-                </>
-              )}
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">{isAr ? 'العميل:' : 'Customer:'}</span>
-                <span className="font-medium truncate">{invoice.customer_name}</span>
-              </div>
-              {show.cashier && invoice.cashier_name && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">{isAr ? 'الكاشير:' : 'Cashier:'}</span>
-                  <span className="font-medium truncate">{invoice.cashier_name}</span>
-                </div>
-              )}
-              {invoice.customer_vat && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">{isAr ? 'ضريبي العميل:' : 'Buyer VAT:'}</span>
-                  <span className="font-mono tabular-nums">{invoice.customer_vat}</span>
-                </div>
-              )}
-              {invoice.related_invoice_number && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">{isAr ? 'مرجع الفاتورة:' : 'Ref Invoice:'}</span>
-                  <span className="font-mono tabular-nums">{invoice.related_invoice_number}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Line Items Table */}
-            <div className="py-3 border-b border-dashed border-slate-300">
-              <table className="w-full text-start">
-                <thead>
-                  <tr className="text-slate-600 border-b border-slate-200 text-[11px]">
-                    <th className="py-1.5 text-start font-semibold">{isAr ? 'الصنف' : 'Item'}</th>
-                    <th className="py-1.5 text-center font-semibold">{isAr ? 'الكمية' : 'Qty'}</th>
-                    <th className="py-1.5 text-end font-semibold">{isAr ? 'السعر' : 'Price'}</th>
-                    <th className="py-1.5 text-end font-semibold">{isAr ? 'الإجمالي' : 'Total'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(invoice.items ?? []).map((item, idx) => (
-                    <tr key={idx}>
-                      <td className="py-2 pe-2">
-                        <div className="font-medium text-slate-950">
-                          {isAr ? item.name_ar : item.name_en}
-                        </div>
-                        <div className="font-mono text-[10px] text-slate-500">{item.sku}</div>
-                      </td>
-                      <td className="py-2 text-center font-mono tabular-nums">{item.qty}</td>
-                      <td className="py-2 text-end font-mono tabular-nums">
-                        {item.unit_price.toFixed(2)}
-                      </td>
-                      <td className="py-2 text-end font-mono font-semibold tabular-nums">
-                        {item.line_total.toFixed(2)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Totals */}
-            <div className="py-3 border-b border-dashed border-slate-300 space-y-1.5 tabular-nums">
-              <div className="flex justify-between text-slate-600">
-                <span>{isAr ? 'الإجمالي قبل الضريبة' : 'Taxable Subtotal'}</span>
-                <span className="font-mono">{formatMoney(invoice.subtotal, lang)}</span>
-              </div>
-              {invoice.discount_total > 0 && (
-                <div className="flex justify-between text-slate-600">
-                  <span>{isAr ? 'الخصم' : 'Discount'}</span>
-                  <span className="font-mono">-{formatMoney(invoice.discount_total, lang)}</span>
-                </div>
-              )}
-              <div className="flex justify-between text-slate-600">
-                <span>{isAr ? 'ضريبة القيمة المضافة (15%)' : 'VAT (15%)'}</span>
-                <span className="font-mono">{formatMoney(invoice.vat_total, lang)}</span>
-              </div>
-              <div className="flex justify-between text-base font-bold text-slate-950 pt-1.5 border-t border-slate-200">
-                <span>{isAr ? 'الإجمالي شامل الضريبة' : 'Grand Total'}</span>
-                <span className="font-mono">{formatMoney(invoice.grand_total, lang)}</span>
-              </div>
-            </div>
-
-            {/* QR & Footer (none when the public link is off) */}
-            {show.link && (
-              <div className="pt-4 flex flex-col items-center text-center space-y-1.5">
-                <QrCodeCanvas
-                  value={qrValue}
-                  size={format === 'thermal58' ? 116 : format === 'thermal80' ? 136 : 156}
-                  alt="Public Invoice URL QR Code"
-                />
-                <div className="text-[11px] text-slate-800 font-semibold pt-1">
-                  {isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}
-                </div>
-                {/* No address or thank-you line under the QR (owner, 2026-11-30). */}
-              </div>
-            )}
-          </div>
+            invoice={invoice}
+            lang={lang}
+            format={format}
+            logoUpdatedAt={settings.logo_updated_at}
+            show={show}
+            paymentLabel={paymentLabel}
+            qrValue={qrValue}
+          />
         </div>
       </div>
+      {/* What prints: the same receipt, alone on its sheet (src/ui/PrintSheet.tsx). */}
+      <PrintSheet control={sheet} className={`receipt-sheet receipt-${format}`} lang={lang}>
+        <ReceiptPaper
+          invoice={invoice}
+          lang={lang}
+          format={format}
+          logoUpdatedAt={settings.logo_updated_at}
+          show={show}
+          paymentLabel={paymentLabel}
+          qrValue={qrValue}
+        />
+      </PrintSheet>
     </Modal>
+  );
+}
+
+interface ReceiptPaperProps {
+  invoice: Invoice;
+  lang: Language;
+  format: ReceiptFormat;
+  logoUpdatedAt: string | null;
+  show: ReceiptShow;
+  paymentLabel: string;
+  qrValue: string;
+  /** The preview's id: the browser's own Print before any print from the button prints it. */
+  id?: string;
+}
+
+/** The receipt: on the screen, and on its print sheet (the till's photo of 2026-12-14). */
+function ReceiptPaper({ invoice, lang, format, logoUpdatedAt, show, paymentLabel, qrValue, id }: ReceiptPaperProps) {
+  const isAr = lang === 'ar';
+  const isB2B = invoice.invoice_subtype === '0100000';
+  const isCredit = invoice.invoice_type_code === '381';
+
+  const invoiceTitle = isCredit
+    ? isAr
+      ? 'إشعار مرتجع / Credit Note'
+      : 'Credit Note (381)'
+    : isB2B
+    ? isAr
+      ? 'فاتورة ضريبية / Tax Invoice'
+      : 'Standard Tax Invoice (B2B)'
+    : isAr
+    ? 'فاتورة مبيعات / Sales Receipt'
+    : 'Sales Receipt';
+
+  return (
+    <div
+      id={id}
+      className={`receipt-paper bg-white text-slate-950 border border-slate-200 rounded-xl p-5 ${
+        format === 'thermal58'
+          ? 'w-full max-w-[260px] text-[11px]'
+          : format === 'thermal80'
+          ? 'w-full max-w-[340px] text-xs'
+          : 'w-full max-w-[680px] text-sm'
+      }`}
+    >
+      {/* Header */}
+      <div className="text-center border-b border-dashed border-slate-300 pb-3.5 space-y-1">
+        {logoUpdatedAt && (
+          <img src={logoUrl(logoUpdatedAt)} alt="" className="mx-auto mb-1 max-h-20 max-w-[70%] object-contain" />
+        )}
+        <div className="text-base font-bold text-slate-950">{invoice.seller_name_ar}</div>
+        {show.nameEn && invoice.seller_name_en && <div className="text-xs text-slate-600">{invoice.seller_name_en}</div>}
+        {show.address && (
+          <div className="text-xs text-slate-600">
+            {invoice.seller_street_ar} · {invoice.seller_city_ar}
+          </div>
+        )}
+        {show.vat && invoice.seller_vat_number && (
+          <div className="font-mono text-xs text-slate-700 tabular-nums">
+            {isAr ? 'الرقم الضريبي:' : 'VAT ID:'} {invoice.seller_vat_number}
+          </div>
+        )}
+        {show.cr && invoice.seller_cr_number && (
+          <div className="font-mono text-xs text-slate-500 tabular-nums">
+            {isAr ? 'السجل التجاري:' : 'CR:'} {invoice.seller_cr_number}
+          </div>
+        )}
+        <div className="pt-2 font-bold text-slate-950 border-t border-slate-200 mt-2">
+          {invoiceTitle}
+        </div>
+      </div>
+
+      {/* Metadata Grid */}
+      <div className="py-3 border-b border-dashed border-slate-300 space-y-1.5 text-xs">
+        <div className="flex justify-between gap-2">
+          <span className="text-slate-500">{isAr ? 'رقم الفاتورة:' : 'Invoice #:'}</span>
+          <span className="font-mono font-semibold tabular-nums">{invoice.invoice_number}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-slate-500">{isAr ? 'التاريخ:' : 'Date:'}</span>
+          <span className="font-mono tabular-nums">{formatDateTime(invoice.created_at, lang)}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-slate-500">{isAr ? 'طريقة الدفع:' : 'Payment:'}</span>
+          <span className="font-medium">{paymentLabel}</span>
+        </div>
+        {/* A split payment shows what was paid each way (owner, 2026-12-12). */}
+        {invoice.payment_method === 'split' && (
+          <>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">{isAr ? 'نقدي:' : 'Cash:'}</span>
+              <span className="font-mono tabular-nums">{formatMoney(invoice.cash_amount, lang)}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">{isAr ? 'شبكة:' : 'Card:'}</span>
+              <span className="font-mono tabular-nums">{formatMoney(invoice.card_amount, lang)}</span>
+            </div>
+          </>
+        )}
+        <div className="flex justify-between gap-2">
+          <span className="text-slate-500">{isAr ? 'العميل:' : 'Customer:'}</span>
+          <span className="font-medium truncate">{invoice.customer_name}</span>
+        </div>
+        {show.cashier && invoice.cashier_name && (
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-500">{isAr ? 'الكاشير:' : 'Cashier:'}</span>
+            <span className="font-medium truncate">{invoice.cashier_name}</span>
+          </div>
+        )}
+        {invoice.customer_vat && (
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-500">{isAr ? 'ضريبي العميل:' : 'Buyer VAT:'}</span>
+            <span className="font-mono tabular-nums">{invoice.customer_vat}</span>
+          </div>
+        )}
+        {invoice.related_invoice_number && (
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-500">{isAr ? 'مرجع الفاتورة:' : 'Ref Invoice:'}</span>
+            <span className="font-mono tabular-nums">{invoice.related_invoice_number}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Line Items Table */}
+      <div className="py-3 border-b border-dashed border-slate-300">
+        <table className="w-full text-start">
+          <thead>
+            <tr className="text-slate-600 border-b border-slate-200 text-[11px]">
+              <th className="py-1.5 text-start font-semibold">{isAr ? 'الصنف' : 'Item'}</th>
+              <th className="py-1.5 text-center font-semibold">{isAr ? 'الكمية' : 'Qty'}</th>
+              {/* ps-2: "السعر" and "الإجمالي" printed run together (2026-12-14). */}
+              <th className="py-1.5 ps-2 text-end font-semibold">{isAr ? 'السعر' : 'Price'}</th>
+              <th className="py-1.5 ps-2 text-end font-semibold">{isAr ? 'الإجمالي' : 'Total'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {(invoice.items ?? []).map((item, idx) => (
+              <tr key={idx}>
+                <td className="py-2 pe-2">
+                  <div className="font-medium text-slate-950">
+                    {isAr ? item.name_ar : item.name_en}
+                  </div>
+                  {/* break-all: a 13-digit code no longer pushes the total off 58mm paper. */}
+                  <div className="font-mono text-[10px] text-slate-500 break-all">{item.sku}</div>
+                </td>
+                <td className="py-2 text-center font-mono tabular-nums">{item.qty}</td>
+                <td className="py-2 ps-2 text-end font-mono tabular-nums">
+                  {item.unit_price.toFixed(2)}
+                </td>
+                <td className="py-2 ps-2 text-end font-mono font-semibold tabular-nums">
+                  {item.line_total.toFixed(2)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Totals */}
+      <div className="py-3 border-b border-dashed border-slate-300 space-y-1.5 tabular-nums">
+        <div className="flex justify-between text-slate-600">
+          <span>{isAr ? 'الإجمالي قبل الضريبة' : 'Taxable Subtotal'}</span>
+          <span className="font-mono">{formatMoney(invoice.subtotal, lang)}</span>
+        </div>
+        {invoice.discount_total > 0 && (
+          <div className="flex justify-between text-slate-600">
+            <span>{isAr ? 'الخصم' : 'Discount'}</span>
+            <span className="font-mono">-{formatMoney(invoice.discount_total, lang)}</span>
+          </div>
+        )}
+        <div className="flex justify-between text-slate-600">
+          <span>{isAr ? 'ضريبة القيمة المضافة (15%)' : 'VAT (15%)'}</span>
+          <span className="font-mono">{formatMoney(invoice.vat_total, lang)}</span>
+        </div>
+        <div className="flex justify-between text-base font-bold text-slate-950 pt-1.5 border-t border-slate-200">
+          <span>{isAr ? 'الإجمالي شامل الضريبة' : 'Grand Total'}</span>
+          <span className="font-mono">{formatMoney(invoice.grand_total, lang)}</span>
+        </div>
+      </div>
+
+      {/* QR & Footer (none when the public link is off) */}
+      {show.link && (
+        <div className="pt-4 flex flex-col items-center text-center space-y-1.5">
+          <QrCodeCanvas
+            value={qrValue}
+            size={format === 'thermal58' ? 116 : format === 'thermal80' ? 136 : 156}
+            alt="Public Invoice URL QR Code"
+          />
+          <div className="text-[11px] text-slate-800 font-semibold pt-1">
+            {isAr ? 'امسح الرمز لعرض الفاتورة إلكترونياً' : 'Scan QR to view digital invoice'}
+          </div>
+          {/* No address or thank-you line under the QR (owner, 2026-11-30). */}
+        </div>
+      )}
+    </div>
   );
 }
