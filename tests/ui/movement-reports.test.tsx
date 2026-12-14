@@ -16,14 +16,18 @@ import { PRODUCT, SETTINGS, admin, callback, fakeReports, resolves, withQueries 
 const MEAT: Product = { ...PRODUCT, id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', kind: 'raw', cost_price: 18, stock_qty: 95 };
 const JUICE: Product = { ...PRODUCT, id: 1, sku: 'JUICE', name_ar: 'عصير', name_en: 'Juice', stock_qty: 440 };
 
+const JUICE_MOVE = { product_id: 1, sku: 'JUICE', name_ar: 'عصير', name_en: 'Juice', unit_ar: 'حبة', unit_en: 'Piece', unit_cost: 2.5, user_name: '', notes: '' };
+const MEAT_MOVE = { product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', unit_ar: 'كجم', unit_en: 'kg', unit_cost: 18, user_name: '', notes: '' };
+
 const REPORTS: Partial<ServerReports> = {
   'stock-movements': {
     rows: [
-      { id: 91, created_at: '2026-11-21T09:00:00.000Z', product_id: 1, sku: 'JUICE', name_ar: 'عصير', name_en: 'Juice', type: 'adjustment', qty_delta: 5, balance_after: 440, reference_no: 'ADJ-1', notes: 'جرد' },
-      { id: 89, created_at: '2026-11-20T22:30:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'adjustment', qty_delta: -2, balance_after: 95, reference_no: 'WST-1', notes: '' },
-      { id: 3, created_at: '2026-11-20T09:00:00.000Z', product_id: 1, sku: 'JUICE', name_ar: 'عصير', name_en: 'Juice', type: 'sale', qty_delta: -1, balance_after: 499, reference_no: 'INV-2026-00001', notes: '' },
-      { id: 2, created_at: '2026-11-19T09:00:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'production_out', qty_delta: -2.4, balance_after: 97, reference_no: 'PRD-2026-00001', notes: '' },
-      { id: 1, created_at: '2026-11-19T08:00:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'waste', qty_delta: -0.6, balance_after: 99.4, reference_no: 'WST-2026-00001', notes: '' },
+      // The unit, the balance before, the cost and the user came with stage D (2026-12-14); a sale from before migration 012 kept no cost.
+      { ...JUICE_MOVE, id: 91, created_at: '2026-11-21T09:00:00.000Z', type: 'adjustment', qty_delta: 5, balance_before: 435, balance_after: 440, unit_cost: 2.5, user_name: 'المالك', reference_no: 'ADJ-1', notes: 'جرد' },
+      { ...MEAT_MOVE, id: 89, created_at: '2026-11-20T22:30:00.000Z', type: 'adjustment', qty_delta: -2, balance_before: 97, balance_after: 95, reference_no: 'WST-1' },
+      { ...JUICE_MOVE, id: 3, created_at: '2026-11-20T09:00:00.000Z', type: 'sale', qty_delta: -1, balance_before: 500, balance_after: 499, unit_cost: null, user_name: 'كاشير', reference_no: 'INV-2026-00001' },
+      { ...MEAT_MOVE, id: 2, created_at: '2026-11-19T09:00:00.000Z', type: 'production_out', qty_delta: -2.4, balance_before: 99.4, balance_after: 97, unit_cost: 0.021974, reference_no: 'PRD-2026-00001' },
+      { ...MEAT_MOVE, id: 1, created_at: '2026-11-19T08:00:00.000Z', type: 'waste', qty_delta: -0.6, balance_before: 100, balance_after: 99.4, reference_no: 'WST-2026-00001' },
     ],
     row_count: 89,
     totals: { count: 89, qty_in: 25, qty_out: 90 },
@@ -77,11 +81,15 @@ describe("an item's operations come from the server", () => {
     expect(kpi('الوارد (+)')).toContain('+25');
     expect(kpi('المنصرف (-)')).toContain('-90');
     expect(kpi('صافي الحركة')).toContain('-65');
-    expect(row('ADJ-1')).toMatch(/عصير.*تسوية \/ إهلاك.*\+5.*440.*جرد/);
-    expect(row('INV-2026-00001')).toMatch(/بيع.*-1.*499/);
+    // The balance before and after, the unit, the cost and who made it (stage D).
+    expect(row('ADJ-1')).toMatch(/عصير.*تسوية \/ إهلاك.*\+5.*435.*440.*حبة.*2\.50.*المالك.*جرد/);
+    // A movement from before migration 012 kept no cost: a dash.
+    expect(row('INV-2026-00001')).toMatch(/بيع.*-1.*500.*499.*حبة.*—.*كاشير/);
     // Production and waste by their own names (production showed as an adjustment before 2026-12-14).
-    expect(row('PRD-2026-00001')).toMatch(/لحم.*استهلاك إنتاج.*-2\.4.*97/);
-    expect(row('WST-2026-00001')).toMatch(/لحم.*تالف.*-0\.6.*99\.4/);
+    expect(row('PRD-2026-00001')).toMatch(/لحم.*استهلاك إنتاج.*-2\.4.*99\.4.*97.*كجم.*0\.021974/);
+    expect(row('WST-2026-00001')).toMatch(/لحم.*تالف.*-0\.6.*100.*99\.4.*كجم.*18\.00/);
+    const headings = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headings).toEqual(['التاريخ', 'الصنف', 'نوع العملية', 'الكمية', 'الرصيد قبل', 'الرصيد بعد', 'الوحدة', 'تكلفة الوحدة', 'المستخدم', 'المرجع', 'ملاحظات']);
   });
 
   it('asks the server for the one product chosen', async () => {

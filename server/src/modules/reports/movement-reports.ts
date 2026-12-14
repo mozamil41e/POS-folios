@@ -33,7 +33,13 @@ const wasteReason = (value: string | null): WasteReason | null => (isWasteReason
 /** The reasons in WASTE_REASONS order, the adjustments (no reason) last. */
 const reasonOrder = (reason: WasteReason | null) => (reason === null ? WASTE_REASONS.length : WASTE_REASONS.indexOf(reason));
 
-async function stockMovements(query: ReportQuery): Promise<MovementReports['stock-movements']> {
+/**
+ * Every movement of the period (of one product when asked), with the balance
+ * before it (the balance after less what it moved), the unit, the cost it
+ * kept (stage D, 2026-12-14: null for one from before migration 012 and for
+ * a user who may not see costs) and who made it.
+ */
+async function stockMovements(query: ReportQuery, withCost: boolean): Promise<MovementReports['stock-movements']> {
   const { fromUtc, toUtc } = window(query);
   const filter = query.productId === undefined ? {} : { productId: query.productId };
   const [docs, sums] = await Promise.all([
@@ -41,7 +47,12 @@ async function stockMovements(query: ReportQuery): Promise<MovementReports['stoc
     reports.movementSums(kysely, fromUtc, toUtc, filter),
   ]);
   return {
-    rows: docs.map(({ cost: _cost, waste_reason: _reason, type, ...m }) => ({ ...m, type: movementType(type) })),
+    rows: docs.map(({ cost: _cost, waste_reason: _reason, kept_cost: keptCost, type, ...m }) => ({
+      ...m,
+      type: movementType(type),
+      balance_before: roundQty(m.balance_after - m.qty_delta),
+      unit_cost: withCost ? keptCost : null,
+    })),
     row_count: sums.count,
     totals: { count: sums.count, qty_in: roundQty(sums.qtyIn), qty_out: roundQty(sums.qtyOut) },
   };

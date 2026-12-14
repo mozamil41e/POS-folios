@@ -80,14 +80,30 @@ describe("an item's operations", () => {
       sku: 'JUICE',
       name_ar: 'عصير',
       name_en: 'Juice',
+      // The unit, the balance before, the cost kept and the user (stage D, 2026-12-14).
+      unit_ar: 'حبة',
+      unit_en: 'Piece',
       type: 'adjustment',
       qty_delta: 5,
+      balance_before: 435,
       balance_after: 440,
+      unit_cost: 4,
+      user_name: 'Owner Admin',
       reference_no: expect.any(String),
       notes: 'جرد',
     });
     const sale = data.rows.find((r: { type: string }) => r.type === 'sale');
     expect(sale).toMatchObject({ qty_delta: -1, reference_no: expect.stringMatching(/^INV-/) });
+  });
+
+  it('shows no cost for a movement that kept none (before migration 012), and no user for one that has none', async () => {
+    const latest = (await report('stock-movements')).rows[0] as { id: number };
+    await t.run('UPDATE stock_movements SET unit_cost = NULL, created_by = NULL WHERE id = ?', [latest.id]);
+    try {
+      expect((await report('stock-movements')).rows[0]).toMatchObject({ id: latest.id, balance_before: 435, unit_cost: null, user_name: '' });
+    } finally {
+      await t.run('UPDATE stock_movements SET unit_cost = 4, created_by = (SELECT MIN(id) FROM users) WHERE id = ?', [latest.id]);
+    }
   });
 
   it("keeps one product's movements when asked", async () => {

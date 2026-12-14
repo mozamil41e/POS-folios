@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ChevronDown,
   Download,
+  Factory,
   FileSpreadsheet,
   Package,
   Plus,
@@ -31,6 +32,7 @@ import { datasetCsv, type ReportCategoryId, type ReportDataset, type ReportId } 
 import { saveFile } from '../download';
 import {
   SERVER_REPORT_PATHS,
+  emptyServerReport,
   fetchServerReport,
   isServerReport,
   serverReportDataset,
@@ -39,6 +41,10 @@ import {
 } from '../features/reports/server-reports';
 import type { ReportQuery } from '../../shared/schemas/reports';
 import { numberKeys } from '../ui/formats';
+import { productKindName } from '../features/reports/production-report-tables';
+
+/** The stocktake's kind filter (stage D, 2026-12-14): every product that holds stock, or one kind; raw gives the raw materials report. */
+type StockKindFilter = 'all' | 'stocked' | 'raw' | 'prepared';
 
 interface ReportsCenterViewProps {
   lang: Language;
@@ -102,6 +108,7 @@ export function ReportsCenterView({
     sales: false,
     returns: false,
     purchases: false,
+    inventory_production: true,
   });
 
   const [activeReport, setActiveReport] = useState<ReportId | null>(null);
@@ -112,6 +119,7 @@ export function ReportsCenterView({
   const [search, setSearch] = useState('');
   const [selectedProductId, setSelectedProductId] = useState<string>('all');
   const [expiryDaysFilter, setExpiryDaysFilter] = useState<number>(90);
+  const [kindFilter, setKindFilter] = useState<StockKindFilter>('all');
   const [showVoucherModal, setShowVoucherModal] = useState(false);
   const [savingVoucher, setSavingVoucher] = useState(false);
   const [showWastageModal, setShowWastageModal] = useState(false);
@@ -305,6 +313,36 @@ export function ReportsCenterView({
           },
         ],
       },
+      {
+        // The restaurant manager's reports (stage D, 2026-12-14); the raw
+        // materials report is the stocktake's kind filter.
+        id: 'inventory_production' as ReportCategoryId,
+        title: isAr ? 'تقارير المخزون والإنتاج' : 'Inventory & Production Reports',
+        icon: Factory,
+        iconBg: 'bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-400',
+        reports: [
+          {
+            id: 'prepared_products' as ReportId,
+            label: isAr ? 'تقرير المنتجات المحضّرة' : 'Prepared Products Report',
+          },
+          {
+            id: 'raw_consumption' as ReportId,
+            label: isAr ? 'تقرير استهلاك المواد الخام' : 'Raw Materials Used Report',
+          },
+          {
+            id: 'daily_production' as ReportId,
+            label: isAr ? 'تقرير الإنتاج اليومي' : 'Daily Production Report',
+          },
+          {
+            id: 'production_cost' as ReportId,
+            label: isAr ? 'تقرير تكلفة الإنتاج' : 'Production Cost Report',
+          },
+          {
+            id: 'purchase_items' as ReportId,
+            label: isAr ? 'تقرير أصناف المشتريات' : 'Purchased Items Report',
+          },
+        ],
+      },
     ],
     [isAr]
   );
@@ -315,8 +353,8 @@ export function ReportsCenterView({
   // workspace loads.
   const serverPath = activeReport && isServerReport(activeReport) ? SERVER_REPORT_PATHS[activeReport] : null;
   const badRange = Boolean(fromDate && toDate && fromDate > toDate);
-  // An item's operations are about one product when one is chosen.
-  const productId = serverPath === 'stock-movements' && selectedProductId !== 'all' ? Number(selectedProductId) : null;
+  // An item's operations, and the purchased items, are about one product when one is chosen.
+  const productId = (serverPath === 'stock-movements' || serverPath === 'purchase-items') && selectedProductId !== 'all' ? Number(selectedProductId) : null;
   const serverReport = useQuery({
     queryKey: ['report', serverPath, fromDate, toDate, productId],
     queryFn: () => {
@@ -342,31 +380,24 @@ export function ReportsCenterView({
   const dataset = useMemo((): ReportDataset | null => {
     if (!activeReport) return null;
     if (isServerReport(activeReport)) {
-      const view: ServerReportView = serverData ?? { name: SERVER_REPORT_PATHS[activeReport], data: undefined };
+      const view: ServerReportView = serverData ?? emptyServerReport(SERVER_REPORT_PATHS[activeReport]);
       const state = badRange ? 'bad-range' : serverData ? 'ready' : serverPending ? 'loading' : 'failed';
       return serverReportDataset(view, state, lang);
     }
 
     // Every report but the three about the stock as it is now comes from the
     // server (R6.1b–e, 2026-12-05); these read the products the workspace holds, all of them.
-    const inventoryCostValue = products.filter(holdsStock).reduce(
-      (s, p) => s + (p.cost_price ?? 0) * Math.max(0, p.stock_qty),
-      0
-    );
-    const inventoryRetailValue = products.filter(holdsStock).reduce(
-      (s, p) => s + p.sell_price * Math.max(0, p.stock_qty),
-      0
-    );
-
-
     const money = (n: number) => formatMoney(n, lang);
     const num = (n: number) => n.toFixed(2);
 
     switch (activeReport) {
       case 'warehouse_stocktake': {
-        const counted = products.filter(holdsStock);
+        // One kind when chosen (stage D): the figures are those of what is shown.
+        const counted = products.filter((p) => holdsStock(p) && (kindFilter === 'all' || p.kind === kindFilter));
         const totalUnits = counted.reduce((s, p) => s + Math.max(0, p.stock_qty), 0);
-        const expectedProfit = inventoryRetailValue - inventoryCostValue;
+        const shownCost = counted.reduce((s, p) => s + (p.cost_price ?? 0) * Math.max(0, p.stock_qty), 0);
+        const shownRetail = counted.reduce((s, p) => s + p.sell_price * Math.max(0, p.stock_qty), 0);
+        const expectedProfit = shownRetail - shownCost;
         return {
           title: isAr ? 'تقرير جرد المخازن' : 'Warehouse Stocktake Report',
           subtitle: isAr
@@ -375,16 +406,18 @@ export function ReportsCenterView({
           supportsDateFilter: false,
           supportsSearch: true,
           supportsVoucherCreate: false,
+          supportsKindFilter: true,
           kpis: [
             { label: isAr ? 'إجمالي الأصناف' : 'Total SKUs', value: String(counted.length), tone: 'slate' },
             { label: isAr ? 'إجمالي الوحدات' : 'Total Units', value: String(totalUnits), tone: 'slate' },
-            { label: isAr ? 'قيمة الجرد (بالتكلفة)' : 'Stocktake Cost Value', value: money(inventoryCostValue), tone: 'emerald' },
+            { label: isAr ? 'قيمة الجرد (بالتكلفة)' : 'Stocktake Cost Value', value: money(shownCost), tone: 'emerald' },
             { label: isAr ? 'الربح المتوقع' : 'Projected Margin', value: money(expectedProfit), tone: 'emerald' },
           ],
           columns: [
             { key: 'sku', label: 'SKU', align: 'start', mono: true },
             { key: 'name', label: isAr ? 'الصنف' : 'Product', align: 'start' },
             { key: 'category', label: isAr ? 'التصنيف' : 'Category', align: 'start' },
+            { key: 'kind', label: isAr ? 'النوع' : 'Kind', align: 'center' },
             { key: 'unit', label: isAr ? 'الوحدة' : 'Unit', align: 'center' },
             { key: 'qty', label: isAr ? 'الرصيد الدفتري' : 'Stock Qty', align: 'center', mono: true },
             { key: 'cost', label: isAr ? 'التكلفة' : 'Cost', align: 'end', mono: true },
@@ -399,6 +432,7 @@ export function ReportsCenterView({
               sku: p.sku,
               name: isAr ? p.name_ar : p.name_en,
               category: isAr ? p.category_ar : p.category_en,
+              kind: productKindName(p.kind, lang),
               unit: isAr ? p.unit_ar : p.unit_en,
               qty: String(p.stock_qty),
               cost: num(p.cost_price ?? 0),
@@ -410,10 +444,11 @@ export function ReportsCenterView({
             sku: '',
             name: isAr ? 'إجمالي جرد المخازن' : 'Warehouse Totals',
             category: '',
+            kind: '',
             unit: '',
             qty: String(totalUnits),
             cost: '',
-            costVal: num(inventoryCostValue),
+            costVal: num(shownCost),
             expiry: '',
           },
         };
@@ -511,6 +546,8 @@ export function ReportsCenterView({
           columns: [
             { key: 'sku', label: 'SKU', align: 'start', mono: true },
             { key: 'name', label: isAr ? 'الصنف' : 'Product', align: 'start' },
+            { key: 'kind', label: isAr ? 'النوع' : 'Kind', align: 'center' },
+            { key: 'unit', label: isAr ? 'الوحدة' : 'Unit', align: 'center' },
             { key: 'stock', label: isAr ? 'الرصيد الحالي' : 'Current', align: 'center', mono: true },
             { key: 'min', label: isAr ? 'حد الطلب' : 'Min Alert', align: 'center', mono: true },
             { key: 'suggested', label: isAr ? 'الكمية المقترحة' : 'Suggested Order', align: 'center', mono: true },
@@ -525,6 +562,8 @@ export function ReportsCenterView({
               cells: {
                 sku: p.sku,
                 name: isAr ? p.name_ar : p.name_en,
+                kind: productKindName(p.kind, lang),
+                unit: isAr ? p.unit_ar : p.unit_en,
                 stock: String(p.stock_qty),
                 min: String(p.min_stock_alert),
                 suggested: String(suggested),
@@ -547,6 +586,7 @@ export function ReportsCenterView({
     badRange,
     expiryDaysFilter,
     isAr,
+    kindFilter,
     lang,
     products,
     serverData,
@@ -563,7 +603,7 @@ export function ReportsCenterView({
   const pagination = useTablePagination(
     filteredRows,
     settings.table_page_size || 10,
-    `${activeReport ?? ''}|${fromDate}|${toDate}|${search}|${selectedProductId}|${expiryDaysFilter}`
+    `${activeReport ?? ''}|${fromDate}|${toDate}|${search}|${selectedProductId}|${expiryDaysFilter}|${kindFilter}`
   );
 
   const applyPreset = (preset: 'all' | 'today' | 'week' | 'month') => {
@@ -927,7 +967,8 @@ export function ReportsCenterView({
       {(dataset.supportsDateFilter ||
         dataset.supportsSearch ||
         dataset.supportsProductFilter ||
-        dataset.supportsExpiryFilter) && (
+        dataset.supportsExpiryFilter ||
+        dataset.supportsKindFilter) && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {dataset.supportsDateFilter && (
@@ -989,6 +1030,33 @@ export function ReportsCenterView({
                   </option>
                 ))}
               </select>
+            )}
+
+            {dataset.supportsKindFilter && (
+              <div role="group" aria-label={isAr ? 'نوع الصنف' : 'Product kind'} className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+                {(
+                  [
+                    ['all', isAr ? 'كل الأصناف' : 'All'],
+                    ['stocked', isAr ? 'أصناف مخزنية' : 'Stocked'],
+                    ['raw', isAr ? 'مواد خام' : 'Raw materials'],
+                    ['prepared', isAr ? 'منتجات محضّرة' : 'Prepared'],
+                  ] as Array<[StockKindFilter, string]>
+                ).map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-pressed={kindFilter === kind}
+                    onClick={() => setKindFilter(kind)}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap transition-colors ${
+                      kindFilter === kind
+                        ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
 
             {dataset.supportsExpiryFilter && (

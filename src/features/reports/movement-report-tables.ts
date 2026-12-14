@@ -16,14 +16,18 @@ const ar = {
   product: 'الصنف',
   sku: 'SKU',
   operationsTitle: 'تقرير عمليات صنف خلال فترة زمنية',
-  operationsSubtitle: 'كشف تفصيلي لحركات الصنف (مبيعات، مشتريات، مرتجعات، تسويات) خلال الفترة المحددة',
+  operationsSubtitle: 'كشف تفصيلي لحركات الصنف (مبيعات، مشتريات، إنتاج، تالف، تسويات) بالرصيد قبل كل حركة وبعدها، وتكلفتها ومن سجّلها',
   operationsCount: 'عدد العمليات',
   qtyIn: 'الوارد (+)',
   qtyOut: 'المنصرف (-)',
   netChange: 'صافي الحركة',
   operation: 'نوع العملية',
   delta: 'الكمية',
+  balanceBefore: 'الرصيد قبل',
   balanceAfter: 'الرصيد بعد',
+  unit: 'الوحدة',
+  movementCost: 'تكلفة الوحدة',
+  user: 'المستخدم',
   reference: 'المرجع',
   notes: 'ملاحظات',
   types: {
@@ -59,14 +63,18 @@ const en: typeof ar = {
   product: 'Product',
   sku: 'SKU',
   operationsTitle: 'Product Operations Report (Period)',
-  operationsSubtitle: 'Detailed item card tracking sales, purchases, returns, and adjustments over a period',
+  operationsSubtitle: 'Detailed item card: sales, purchases, production, waste and adjustments, with the balance before and after each, its cost and who recorded it',
   operationsCount: 'Operations Count',
   qtyIn: 'Qty In (+)',
   qtyOut: 'Qty Out (-)',
   netChange: 'Net Change',
   operation: 'Operation',
   delta: 'Delta',
+  balanceBefore: 'Balance Before',
   balanceAfter: 'Balance After',
+  unit: 'Unit',
+  movementCost: 'Unit Cost',
+  user: 'User',
   reference: 'Reference',
   notes: 'Notes',
   types: {
@@ -104,6 +112,8 @@ export function movementReportTables(lang: Language) {
   const w = movementReportsMessages[lang];
   const money = (n: number) => formatMoney(n, lang);
   const num = (n: number) => n.toFixed(2);
+  /** A cost per base unit: up to 6 decimals (0.021974 a gram). */
+  const cost = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6, useGrouping: false });
   const opt = (n: number | null | undefined, as: (n: number) => string) => (n === null || n === undefined ? w.dash : as(n));
   const nameOf = (m: { name_ar: string; name_en: string; product_id: number }) => (lang === 'ar' ? m.name_ar : m.name_en || m.name_ar) || `#${m.product_id}`;
 
@@ -128,13 +138,17 @@ export function movementReportTables(lang: Language) {
           { key: 'product', label: w.product, align: 'start' },
           { key: 'type', label: w.operation, align: 'center' },
           { key: 'delta', label: w.delta, align: 'center', mono: true },
+          { key: 'before', label: w.balanceBefore, align: 'center', mono: true },
           { key: 'after', label: w.balanceAfter, align: 'center', mono: true },
+          { key: 'unit', label: w.unit, align: 'center' },
+          { key: 'cost', label: w.movementCost, align: 'end', mono: true },
+          { key: 'user', label: w.user, align: 'start' },
           { key: 'ref', label: w.reference, align: 'start', mono: true },
           { key: 'notes', label: w.notes, align: 'end' },
         ],
         rows: (d?.rows ?? []).map((m) => ({
           id: `mv-${m.id}`,
-          searchBlob: `${m.name_ar} ${m.name_en} ${m.sku} ${m.reference_no} ${m.notes}`,
+          searchBlob: `${m.name_ar} ${m.name_en} ${m.sku} ${m.reference_no} ${m.notes} ${m.user_name}`,
           tone: m.qty_delta > 0 ? 'positive' : 'warning',
           raw: { date: riyadhDateTime(m.created_at) },
           cells: {
@@ -142,7 +156,11 @@ export function movementReportTables(lang: Language) {
             product: nameOf(m),
             type: w.types[m.type],
             delta: m.qty_delta > 0 ? `+${m.qty_delta}` : String(m.qty_delta),
+            before: String(m.balance_before),
             after: String(m.balance_after),
+            unit: (lang === 'ar' ? m.unit_ar : m.unit_en || m.unit_ar) || w.dash,
+            cost: opt(m.unit_cost, cost),
+            user: m.user_name || w.dash,
             ref: m.reference_no,
             notes: m.notes || w.dash,
           },

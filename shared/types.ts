@@ -831,7 +831,14 @@ export type PurchaseReportName = keyof PurchaseReports;
 // every movement of a period (a movement counts on its Riyadh day), instead of
 // the latest 80 the workspace loads.
 
-/** A stock movement with its product: what changed, the balance after it, the reference. */
+/**
+ * A stock movement with its product: what changed, the balances before and
+ * after it, the reference. The unit, the balance before, the cost and the user
+ * came with stage D (2026-12-14): the base unit the quantities are in, the
+ * cost per base unit the movement kept (null for one from before migration
+ * 012, which kept none, and for a user who may not see costs), and who made
+ * it (empty for a movement from before users were recorded).
+ */
 export interface StockMovementRow {
   id: number;
   created_at: string;
@@ -839,9 +846,14 @@ export interface StockMovementRow {
   sku: string;
   name_ar: string;
   name_en: string;
+  unit_ar: string;
+  unit_en: string;
   type: StockMovement['type'];
   qty_delta: number;
+  balance_before: number;
   balance_after: number;
+  unit_cost: number | null;
+  user_name: string;
   reference_no: string;
   notes: string;
 }
@@ -894,6 +906,160 @@ export interface MovementReports {
 }
 
 export type MovementReportName = keyof MovementReports;
+
+// ------------------------------------- inventory and production reports (stage D, 2026-12-14)
+//
+// The restaurant manager's reports on what is bought, made and used (owner,
+// 2026-12-14, decisions D1 D2 D3 all (a)), computed by the server over every
+// document of a period. Quantities are in each product's base unit; a cost
+// is null for a user who may not see costs.
+
+/**
+ * A prepared product over a period (decision D2a): its balance at the start
+ * and at the end (each the balance after its last movement before that
+ * moment), and what moved it between them. opening + produced − sold −
+ * wasted − used + other = closing.
+ */
+export interface PreparedProductRow {
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_ar: string;
+  unit_en: string;
+  opening: number;
+  /** Made, less what voided batches took back. */
+  produced: number;
+  /** Sold, less what came back on credit notes. */
+  sold: number;
+  wasted: number;
+  /** Taken as an ingredient of another product, less what voided batches gave back. */
+  used: number;
+  /** Count adjustments and opening stock (either sign). */
+  other: number;
+  closing: number;
+}
+
+export interface PreparedProductsReport extends ReportList<PreparedProductRow> {
+  /** How many prepared products, how many were made in the period, how many end it with none, how many had waste. */
+  totals: { products: number; produced: number; out_of_stock: number; wasted: number };
+}
+
+/**
+ * A purchase line as the supplier invoiced it (decision D1a): the quantity in
+ * the supplier's unit and its price as typed (with VAT when the invoice was
+ * entered with VAT), beside what entered stock in the base unit and its cost
+ * per base unit before VAT. A line from before migration 012 kept no unit of
+ * its own: it shows the base unit, its quantity and cost.
+ */
+export interface PurchaseItemRow {
+  id: number;
+  purchase_id: number;
+  purchase_number: string;
+  business_date: string;
+  supplier_name: string;
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_qty: number;
+  unit_ar: string;
+  unit_en: string;
+  unit_price: number;
+  qty: number;
+  base_unit_ar: string;
+  base_unit_en: string;
+  unit_cost: number;
+  line_subtotal: number;
+  line_vat: number;
+  line_total: number;
+}
+
+export interface PurchaseItemsReport extends ReportList<PurchaseItemRow> {
+  totals: { lines: number; subtotal: number; vat: number; total: number };
+}
+
+/**
+ * What production used of one ingredient in a period: what batches took,
+ * what voided batches gave back, and the difference, at the cost each
+ * movement kept.
+ */
+export interface RawConsumptionRow {
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_ar: string;
+  unit_en: string;
+  kind: ProductKind;
+  used: number;
+  returned: number;
+  net: number;
+  cost: number | null;
+}
+
+export interface RawConsumptionReport extends ReportList<RawConsumptionRow> {
+  totals: { products: number; cost: number | null };
+}
+
+/** The batches of one product made on one business day (void batches not counted). */
+export interface DailyProductionRow {
+  business_date: string;
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_ar: string;
+  unit_en: string;
+  batches: number;
+  qty: number;
+  total_cost: number | null;
+}
+
+export interface DailyProductionReport extends ReportList<DailyProductionRow> {
+  totals: { batches: number; days: number; total_cost: number | null };
+}
+
+/**
+ * A batch's cost (decision D3a): what one unit cost when it was made, beside
+ * what the product's recipe would make it cost at today's costs (null when
+ * the product has no recipe now), and the difference.
+ */
+export interface ProductionCostRow {
+  id: number;
+  batch_number: string;
+  business_date: string;
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  unit_ar: string;
+  unit_en: string;
+  qty: number;
+  unit_cost: number;
+  total_cost: number;
+  estimate_unit_cost: number | null;
+  /** unit_cost − estimate_unit_cost. */
+  difference: number | null;
+  /** The difference as a percent of the estimate; null without an estimate above zero. */
+  difference_pct: number | null;
+}
+
+export interface ProductionCostReport extends ReportList<ProductionCostRow> {
+  /** estimate_cost and difference over the batches that have an estimate. */
+  totals: { batches: number; total_cost: number; estimate_cost: number; difference: number };
+}
+
+/** Each inventory and production report by the name in its path. */
+export interface ProductionReports {
+  'prepared-products': PreparedProductsReport;
+  'purchase-items': PurchaseItemsReport;
+  'raw-consumption': RawConsumptionReport;
+  'daily-production': DailyProductionReport;
+  'production-cost': ProductionCostReport;
+}
+
+export type ProductionReportName = keyof ProductionReports;
 
 // ------------------------------------- financial statements (R6.1e, 2026-12-05)
 //
@@ -972,5 +1138,5 @@ export interface FinancialReports {
 export type FinancialReportName = keyof FinancialReports;
 
 /** Every report the server computes for the reports screen (GET /api/v1/reports/<name>). */
-export type ServerReports = SalesReports & PurchaseReports & MovementReports & FinancialReports;
+export type ServerReports = SalesReports & PurchaseReports & MovementReports & ProductionReports & FinancialReports;
 export type ServerReportName = keyof ServerReports;

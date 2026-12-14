@@ -2321,7 +2321,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Every stock movement of the period (by its Riyadh day), latest first, with its product, and what came in and went out; product_id keeps one product; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows (row_count says how many)",
+        "summary": "Every stock movement of the period (by its Riyadh day), latest first, with its product and unit, the balance before and after it, the cost it kept (cost permission; none before migration 012) and who made it, and what came in and went out; product_id keeps one product; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows (row_count says how many)",
         "description": "Permission reports.view.",
         "operationId": "getApiV1ReportsStockMovements",
         "x-permission": "reports.view",
@@ -2383,7 +2383,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "The write-offs of the period (adjustments that took stock out), valued at the cost price today; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows (row_count says how many)",
+        "summary": "The stock lost in the period: waste with its reason and the adjustments that took stock out, each at the cost it kept (the cost price today for one from before migration 012), with the loss per reason; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows (row_count says how many)",
         "description": "Permission reports.view.",
         "operationId": "getApiV1ReportsWastage",
         "x-permission": "reports.view",
@@ -2401,6 +2401,316 @@
                     "data": {
                       "type": "object",
                       "description": "WastageReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/prepared-products": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Each prepared product over the period: its balance at the start and the end (after its last movement before each), and what was made, sold, wasted, used as an ingredient and adjusted in between; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsPreparedProducts",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "PreparedProductsReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/raw-consumption": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "What production batches took of each ingredient in the period, less what voided batches gave back, at the cost each movement kept (cost permission), the largest cost first; from and to are optional Riyadh dates (none: every movement); at most REPORT_ROW_LIMIT rows",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsRawConsumption",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "RawConsumptionReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/daily-production": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The active production batches per business day and product, latest day first: how many, what they made, what it cost (cost permission); from and to are optional Riyadh dates (none: every batch); at most REPORT_ROW_LIMIT rows",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsDailyProduction",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "DailyProductionReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/production-cost": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Each active batch of the period, latest first: its cost a unit when made beside its recipe's at today's costs (none without a recipe), and the difference; from and to are optional Riyadh dates (none: every batch); needs cost permission; at most REPORT_ROW_LIMIT rows",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsProductionCost",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ProductionCostReport (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/purchase-items": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Every line of the period's active purchases, latest first: the quantity and price in the supplier's unit, beside what entered stock in the base unit at its cost before VAT; product_id keeps one product; from and to are optional Riyadh dates (none: every purchase); at most REPORT_ROW_LIMIT rows (row_count says how many)",
+        "description": "Permission reports.view.",
+        "operationId": "getApiV1ReportsPurchaseItems",
+        "x-permission": "reports.view",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "PurchaseItemsReport (see shared/types.ts)"
                     }
                   }
                 }

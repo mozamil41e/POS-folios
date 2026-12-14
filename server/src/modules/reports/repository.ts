@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
-import { DOCUMENT_TYPES, PRODUCT_KINDS } from '../../../../shared/constants.ts';
+import { DOCUMENT_TYPES, MOVEMENT_TYPES, PRODUCT_KINDS } from '../../../../shared/constants.ts';
 import { RIYADH_UTC_OFFSET_MS } from '../../../../shared/dates.ts';
+import type { ProductKind } from '../../../../shared/types.ts';
 import type { Executor } from '../../db/kysely.ts';
 
 /**
@@ -34,10 +35,28 @@ export interface MovementFilter {
    * decision C3a).
    */
   writeOffs?: boolean;
+  /** The products of one kind only (the prepared products report, stage D). */
+  kind?: ProductKind;
 }
 
 /** A movement's cost: the one it kept, or the product's cost today for one from before migration 012 (it kept none). */
 const MOVEMENT_COST = sql<number>`COALESCE(sm.unit_cost, p.cost_price)`;
+
+/**
+ * The lines of the active purchases received between two business days (of
+ * one product when asked), joined to their purchase and their product. Read
+ * along idx_purchases_business_date (or the product's lines along idx_purchase_items_product).
+ */
+function purchaseLinesIn(q: Executor, from: string, to: string, productId: number | undefined) {
+  return q
+    .selectFrom('purchase_items as pi')
+    .innerJoin('purchases as pu', 'pu.id', 'pi.purchase_id')
+    .innerJoin('products as p', 'p.id', 'pi.product_id')
+    .where('pu.status', '=', 'active')
+    .where('pu.business_date', '>=', from)
+    .where('pu.business_date', '<=', to)
+    .$if(productId !== undefined, (qb) => qb.where('pi.product_id', '=', productId ?? 0));
+}
 
 /**
  * The movements between two UTC moments (the Riyadh days' bounds; null: no
@@ -51,6 +70,7 @@ function movementsIn(q: Executor, fromUtc: string | null, toUtc: string | null, 
     .$if(fromUtc !== null, (qb) => qb.where('sm.created_at', '>=', fromUtc ?? ''))
     .$if(toUtc !== null, (qb) => qb.where('sm.created_at', '<', toUtc ?? ''))
     .$if(filter.productId !== undefined, (qb) => qb.where('sm.product_id', '=', filter.productId ?? 0))
+    .$if(filter.kind !== undefined, (qb) => qb.where('p.kind', '=', filter.kind ?? PRODUCT_KINDS.PREPARED))
     .$if(Boolean(filter.writeOffs), (qb) =>
       qb.where((eb) =>
         eb.or([eb('sm.type', '=', 'waste'), eb.and([eb('sm.type', '=', 'adjustment'), eb('sm.qty_delta', '<', 0)])])
@@ -451,9 +471,14 @@ export const reports = {
     return rows.map((r) => ({ type: String(r.voucher_type), channel: String(r.payment_channel), status: String(r.status), count: num(r.count), amount: num(r.amount) }));
   },
 
-  /** The movements a filter keeps, latest first, at most `limit`, with their product and their cost (MOVEMENT_COST). */
+  /**
+   * The movements a filter keeps, latest first, at most `limit`, with their
+   * product and its unit, their cost (MOVEMENT_COST), the cost they kept
+   * (kept_cost: null before migration 012) and who made them (stage D).
+   */
   async movementDocuments(q: Executor, fromUtc: string | null, toUtc: string | null, filter: MovementFilter, limit: number) {
     const rows = await movementsIn(q, fromUtc, toUtc, filter)
+      .leftJoin('users as u', 'u.id', 'sm.created_by')
       .select([
         'sm.id',
         'sm.created_at',
@@ -461,6 +486,8 @@ export const reports = {
         'p.sku',
         'p.name_ar',
         'p.name_en',
+        'p.unit_ar',
+        'p.unit_en',
         'sm.type',
         'sm.qty_delta',
         'sm.balance_after',
@@ -468,6 +495,8 @@ export const reports = {
         'sm.notes',
         'sm.waste_reason',
         MOVEMENT_COST.as('cost'),
+        'sm.unit_cost as kept_cost',
+        'u.full_name as user_name',
       ])
       .orderBy('sm.created_at', 'desc')
       .orderBy('sm.id', 'desc')
@@ -480,6 +509,8 @@ export const reports = {
       qty_delta: num(r.qty_delta),
       balance_after: num(r.balance_after),
       cost: num(r.cost),
+      kept_cost: r.kept_cost === null ? null : num(r.kept_cost),
+      user_name: r.user_name ?? '',
     }));
   },
 
@@ -494,6 +525,262 @@ export const reports = {
       ])
       .executeTakeFirst();
     return { count: num(row?.count), qtyIn: num(row?.qty_in), qtyOut: num(row?.qty_out), outCost: num(row?.out_cost) };
+  },
+
+  /**
+   * Each product's balance after its last movement before a UTC moment (null:
+   * its latest balance), of the products of one kind; a product with no
+   * movement before it is not in the map (its balance was zero). The last
+   * movement is the highest id: a product's movements are written one at a
+   * time under its row lock, so their ids follow its balances. Read along
+   * idx_stock_movements_product.
+   */
+  async balancesBefore(q: Executor, utc: string | null, kind: ProductKind): Promise<Map<number, number>> {
+    const last = q
+      .selectFrom('stock_movements as sm')
+      .innerJoin('products as p', 'p.id', 'sm.product_id')
+      .select(['sm.product_id', sql<number>`MAX(sm.id)`.as('last_id')])
+      .where('p.kind', '=', kind)
+      .$if(utc !== null, (qb) => qb.where('sm.created_at', '<', utc ?? ''))
+      .groupBy('sm.product_id')
+      .as('last');
+    const rows = await q.selectFrom(last).innerJoin('stock_movements as m', 'm.id', 'last.last_id').select(['m.product_id', 'm.balance_after']).execute();
+    return new Map(rows.map((r) => [num(r.product_id), num(r.balance_after)]));
+  },
+
+  /** Per product and movement type, of the movements a filter keeps: what came in and what went out (both positive). */
+  async movementsByType(q: Executor, fromUtc: string | null, toUtc: string | null, filter: MovementFilter) {
+    const rows = await movementsIn(q, fromUtc, toUtc, filter)
+      .select([
+        'sm.product_id',
+        'sm.type',
+        sql<number>`SUM(CASE WHEN sm.qty_delta > 0 THEN sm.qty_delta ELSE 0 END)`.as('qty_in'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta ELSE 0 END)`.as('qty_out'),
+      ])
+      .groupBy(['sm.product_id', 'sm.type'])
+      .execute();
+    return rows.map((r) => ({ product_id: num(r.product_id), type: String(r.type), qty_in: num(r.qty_in), qty_out: num(r.qty_out) }));
+  },
+
+  /** Every product of one kind, with its unit, in the inventory's order (as the stocktake). */
+  async productsOfKind(q: Executor, kind: ProductKind) {
+    const rows = await q
+      .selectFrom('products')
+      .select(['id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'unit_en', 'active'])
+      .where('kind', '=', kind)
+      .orderBy('id')
+      .execute();
+    return rows.map((r) => ({ ...r, id: num(r.id), active: num(r.active) === 1 }));
+  },
+
+  /**
+   * What production took of each ingredient between two UTC moments, and
+   * what voided batches gave back (a void's positive movements: its
+   * ingredients; its negative one takes the product it made away), each at the
+   * cost the movement kept (MOVEMENT_COST). Read along idx_stock_movements_created.
+   */
+  async consumption(q: Executor, fromUtc: string | null, toUtc: string | null) {
+    const rows = await movementsIn(q, fromUtc, toUtc, {})
+      .where((eb) =>
+        eb.or([
+          eb('sm.type', '=', MOVEMENT_TYPES.PRODUCTION_OUT),
+          eb.and([eb('sm.type', '=', MOVEMENT_TYPES.PRODUCTION_VOID), eb('sm.qty_delta', '>', 0)]),
+        ])
+      )
+      .select([
+        'sm.product_id',
+        'p.sku',
+        'p.name_ar',
+        'p.name_en',
+        'p.unit_ar',
+        'p.unit_en',
+        'p.kind',
+        sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta ELSE 0 END)`.as('used'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta > 0 THEN sm.qty_delta ELSE 0 END)`.as('returned'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta ELSE 0 END * ${MOVEMENT_COST})`.as('used_cost'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta > 0 THEN sm.qty_delta ELSE 0 END * ${MOVEMENT_COST})`.as('returned_cost'),
+      ])
+      .groupBy(['sm.product_id', 'p.sku', 'p.name_ar', 'p.name_en', 'p.unit_ar', 'p.unit_en', 'p.kind'])
+      .orderBy('sm.product_id')
+      .execute();
+    return rows.map((r) => ({
+      product_id: num(r.product_id),
+      sku: r.sku,
+      name_ar: r.name_ar,
+      name_en: r.name_en,
+      unit_ar: r.unit_ar,
+      unit_en: r.unit_en,
+      kind: r.kind,
+      used: num(r.used),
+      returned: num(r.returned),
+      used_cost: num(r.used_cost),
+      returned_cost: num(r.returned_cost),
+    }));
+  },
+
+  /**
+   * The period's active production batches per business day and product:
+   * how many, what they made and what it cost, latest day first. Read along
+   * idx_production_batches_day.
+   */
+  async batchesByDay(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('production_batches as b')
+      .innerJoin('products as p', 'p.id', 'b.product_id')
+      .select((eb) => [
+        'b.business_date',
+        'b.product_id',
+        'p.sku',
+        'p.name_ar',
+        'p.name_en',
+        'p.unit_ar',
+        'p.unit_en',
+        eb.fn.countAll<number>().as('batches'),
+        eb.fn.sum<number>('b.qty').as('qty'),
+        eb.fn.sum<number>('b.total_cost').as('total_cost'),
+      ])
+      .where('b.status', '=', 'active')
+      .where('b.business_date', '>=', from)
+      .where('b.business_date', '<=', to)
+      .groupBy(['b.business_date', 'b.product_id', 'p.sku', 'p.name_ar', 'p.name_en', 'p.unit_ar', 'p.unit_en'])
+      .orderBy('b.business_date', 'desc')
+      .orderBy('b.product_id')
+      .execute();
+    return rows.map((r) => ({
+      business_date: String(r.business_date).slice(0, 10),
+      product_id: num(r.product_id),
+      sku: r.sku,
+      name_ar: r.name_ar,
+      name_en: r.name_en,
+      unit_ar: r.unit_ar,
+      unit_en: r.unit_en,
+      batches: num(r.batches),
+      qty: num(r.qty),
+      total_cost: num(r.total_cost),
+    }));
+  },
+
+  /** The period's active production batches, latest first, with their product's unit. */
+  async batches(q: Executor, from: string, to: string) {
+    const rows = await q
+      .selectFrom('production_batches as b')
+      .innerJoin('products as p', 'p.id', 'b.product_id')
+      .select(['b.id', 'b.batch_number', 'b.business_date', 'b.product_id', 'p.sku', 'p.name_ar', 'p.name_en', 'p.unit_ar', 'p.unit_en', 'b.qty', 'b.unit_cost', 'b.total_cost'])
+      .where('b.status', '=', 'active')
+      .where('b.business_date', '>=', from)
+      .where('b.business_date', '<=', to)
+      .orderBy('b.business_date', 'desc')
+      .orderBy('b.id', 'desc')
+      .execute();
+    return rows.map((r) => ({
+      ...r,
+      id: num(r.id),
+      business_date: String(r.business_date).slice(0, 10),
+      product_id: num(r.product_id),
+      qty: num(r.qty),
+      unit_cost: num(r.unit_cost),
+      total_cost: num(r.total_cost),
+    }));
+  },
+
+  /** The recipes of some products as they are now, each line with its ingredient's cost today. */
+  async recipeCosts(q: Executor, productIds: readonly number[]) {
+    if (productIds.length === 0) return new Map<number, { yield_qty: number; lines: Array<{ qty: number; unit_cost: number }> }>();
+    const rows = await q
+      .selectFrom('recipes as r')
+      .innerJoin('recipe_lines as l', 'l.recipe_id', 'r.id')
+      .innerJoin('products as c', 'c.id', 'l.component_id')
+      .select(['r.product_id', 'r.yield_qty', 'l.qty', 'c.cost_price'])
+      .where('r.product_id', 'in', [...productIds])
+      .orderBy('r.product_id')
+      .orderBy('l.sort_order')
+      .orderBy('l.id')
+      .execute();
+    const recipes = new Map<number, { yield_qty: number; lines: Array<{ qty: number; unit_cost: number }> }>();
+    for (const r of rows) {
+      const id = num(r.product_id);
+      const recipe = recipes.get(id) ?? { yield_qty: num(r.yield_qty), lines: [] };
+      recipe.lines.push({ qty: num(r.qty), unit_cost: num(r.cost_price) });
+      recipes.set(id, recipe);
+    }
+    return recipes;
+  },
+
+  /**
+   * The lines of the period's active purchases (of one product when asked),
+   * latest purchase first, at most `limit`, with the product's base unit. A
+   * line from before migration 012 kept no unit of its own: its quantity and
+   * price are the base ones.
+   */
+  async purchaseLines(q: Executor, from: string, to: string, productId: number | undefined, limit: number) {
+    const rows = await purchaseLinesIn(q, from, to, productId)
+      .select([
+        'pi.id',
+        'pi.purchase_id',
+        'pu.purchase_number',
+        'pu.business_date',
+        'pu.supplier_name',
+        'pi.product_id',
+        'pi.sku',
+        'pi.name_ar',
+        'pi.name_en',
+        'pi.unit_qty',
+        'pi.unit_ar',
+        'pi.unit_en',
+        'pi.unit_price',
+        'pi.qty',
+        'p.unit_ar as base_unit_ar',
+        'p.unit_en as base_unit_en',
+        'pi.unit_cost',
+        'pi.line_subtotal',
+        'pi.line_vat',
+        'pi.line_total',
+      ])
+      .orderBy('pu.business_date', 'desc')
+      .orderBy('pu.id', 'desc')
+      .orderBy('pi.id')
+      .limit(limit)
+      .execute();
+    return rows.map((r) => {
+      const qty = num(r.qty);
+      const unitCost = num(r.unit_cost);
+      const ownUnit = r.unit_qty !== null;
+      return {
+        id: num(r.id),
+        purchase_id: num(r.purchase_id),
+        purchase_number: r.purchase_number,
+        business_date: String(r.business_date).slice(0, 10),
+        supplier_name: r.supplier_name,
+        product_id: num(r.product_id),
+        sku: r.sku,
+        name_ar: r.name_ar,
+        name_en: r.name_en,
+        unit_qty: ownUnit ? num(r.unit_qty) : qty,
+        unit_ar: ownUnit && r.unit_ar ? r.unit_ar : r.base_unit_ar,
+        unit_en: ownUnit && r.unit_en ? r.unit_en : r.base_unit_en,
+        unit_price: r.unit_price === null ? unitCost : num(r.unit_price),
+        qty,
+        base_unit_ar: r.base_unit_ar,
+        base_unit_en: r.base_unit_en,
+        unit_cost: unitCost,
+        line_subtotal: num(r.line_subtotal),
+        line_vat: num(r.line_vat),
+        line_total: num(r.line_total),
+      };
+    });
+  },
+
+  /** The same lines summed: how many, before VAT, VAT and total. */
+  async purchaseLineSums(q: Executor, from: string, to: string, productId: number | undefined) {
+    const row = await purchaseLinesIn(q, from, to, productId)
+      .select((eb) => [
+        eb.fn.countAll<number>().as('count'),
+        eb.fn.sum<number>('pi.line_subtotal').as('subtotal'),
+        eb.fn.sum<number>('pi.line_vat').as('vat'),
+        eb.fn.sum<number>('pi.line_total').as('total'),
+      ])
+      .executeTakeFirst();
+    return { count: num(row?.count), subtotal: num(row?.subtotal), vat: num(row?.vat), total: num(row?.total) };
   },
 
   /** Stock lost in the period per waste reason (null: the adjustments), with what it cost (MOVEMENT_COST). */

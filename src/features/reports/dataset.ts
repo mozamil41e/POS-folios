@@ -13,7 +13,8 @@ export type ReportCategoryId =
   | 'customers_suppliers'
   | 'sales'
   | 'returns'
-  | 'purchases';
+  | 'purchases'
+  | 'inventory_production';
 
 export type ReportId =
   // Financial (8)
@@ -47,7 +48,13 @@ export type ReportId =
   | 'returned_items'
   // Purchases (2)
   | 'purchases_vat'
-  | 'purchases_by_supplier';
+  | 'purchases_by_supplier'
+  // Inventory & production (5, stage D, 2026-12-14)
+  | 'prepared_products'
+  | 'raw_consumption'
+  | 'daily_production'
+  | 'production_cost'
+  | 'purchase_items';
 
 export interface ReportColumn {
   key: string;
@@ -85,6 +92,8 @@ export interface ReportDataset {
   supportsProductFilter?: boolean;
   supportsExpiryFilter?: boolean;
   supportsWastageCreate?: boolean;
+  /** The stocktake's kind filter (stage D, 2026-12-14): all, stocked, raw or prepared; raw gives the raw materials report. */
+  supportsKindFilter?: boolean;
   kpis: ReportKpi[];
   columns: ReportColumn[];
   rows: ReportRow[];

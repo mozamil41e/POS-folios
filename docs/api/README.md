@@ -77,6 +77,11 @@
 | `GET` | `/api/v1/reports/revenues-expenses` | `reports.view` | الإيرادات والمصروفات (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/stock-movements` | `reports.view` | عمليات الأصناف خلال فترة (محسوب في الخادم من كل حركات الفترة) |
 | `GET` | `/api/v1/reports/wastage` | `reports.view` | إهلاك المنتجات (محسوب في الخادم من كل حركات الفترة) |
+| `GET` | `/api/v1/reports/prepared-products` | `reports.view` | المنتجات المحضّرة: الرصيد أول الفترة وآخرها والمنتج والمبيع والتالف والمستخدم (محسوب في الخادم من كل حركات الفترة) |
+| `GET` | `/api/v1/reports/raw-consumption` | `reports.view` | استهلاك المواد الخام في الإنتاج (محسوب في الخادم من كل حركات الفترة) |
+| `GET` | `/api/v1/reports/daily-production` | `reports.view` | الإنتاج اليومي لكل منتج (محسوب في الخادم من كل دفعات الفترة) |
+| `GET` | `/api/v1/reports/production-cost` | `reports.view` | تكلفة الإنتاج لكل دفعة مقارنة بتقدير الوصفة اليوم (محسوب في الخادم من كل دفعات الفترة) |
+| `GET` | `/api/v1/reports/purchase-items` | `reports.view` | أصناف المشتريات بوحدة المورد وما دخل المخزون بالوحدة الأساسية (محسوب في الخادم من كل مشتريات الفترة) |
 | `GET` | `/api/v1/reports/trial-balance` | `reports.view` | ميزان المراجعة (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/financial-position` | `reports.view` | الموقف المالي (محسوب في الخادم من كل مستندات الفترة) |
 | `GET` | `/api/v1/reports/net-profit` | `reports.view` | صافي الربح (محسوب في الخادم من كل مستندات الفترة) |

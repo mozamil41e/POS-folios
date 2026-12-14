@@ -295,6 +295,11 @@ export const EMPTY_REPORTS: ServerReports = {
   'balance-sheet': { rows: [], totals: { assets: 0, liabilities: 0, equity: 0 } },
   'net-profit': { gross_sales: 0, returns: 0, net_sales: 0, cost: 0, gross_profit: 0, receipts: 0, payments: 0, net_profit: 0 },
   'cash-drawer': { rows: [], row_count: 0, totals: { inflow: 0, outflow: 0, balance: 0 } },
+  'prepared-products': { rows: [], row_count: 0, totals: { products: 0, produced: 0, out_of_stock: 0, wasted: 0 } },
+  'purchase-items': { rows: [], row_count: 0, totals: { lines: 0, subtotal: 0, vat: 0, total: 0 } },
+  'raw-consumption': { rows: [], row_count: 0, totals: { products: 0, cost: 0 } },
+  'daily-production': { rows: [], row_count: 0, totals: { batches: 0, days: 0, total_cost: 0 } },
+  'production-cost': { rows: [], row_count: 0, totals: { batches: 0, total_cost: 0, estimate_cost: 0, difference: 0 } },
 };
 
 /**

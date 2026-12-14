@@ -3,6 +3,7 @@ import type { Language, ServerReportName, ServerReports } from '../../../shared/
 import type { ReportDataset, ReportId } from './dataset';
 import { financialReportTables } from './financial-report-tables';
 import { movementReportTables } from './movement-report-tables';
+import { productionReportTables } from './production-report-tables';
 import { purchaseReportTables } from './purchase-report-tables';
 import { salesReportsMessages } from './sales-reports-messages';
 import {
@@ -21,9 +22,9 @@ import {
 /**
  * The reports screen's reports computed by the server over every document of
  * the period: sales and returns (R6.1b), purchases, suppliers and vouchers
- * (R6.1c), stock movements (R6.1d) and the financial statements (R6.1e, owner
- * 2026-12-05): every report of the screen but the three about the stock as it
- * is now. Built here into the same tables the screen showed
+ * (R6.1c), stock movements (R6.1d), the financial statements (R6.1e, owner
+ * 2026-12-05) and the inventory and production reports (stage D, 2026-12-14):
+ * every report of the screen but the three about the stock as it is now. Built here into the same tables the screen showed
  * when it computed them from the latest documents it holds.
  */
 
@@ -46,6 +47,11 @@ export const SERVER_REPORT_PATHS = {
   purchases_by_supplier: 'purchases-by-supplier',
   item_operations: 'stock-movements',
   product_wastage: 'wastage',
+  prepared_products: 'prepared-products',
+  raw_consumption: 'raw-consumption',
+  daily_production: 'daily-production',
+  production_cost: 'production-cost',
+  purchase_items: 'purchase-items',
   trial_balance: 'trial-balance',
   financial_position: 'financial-position',
   net_profit: 'net-profit',
@@ -62,6 +68,13 @@ export type LoadReport = <K extends ServerReportName>(name: K, query: ReportQuer
 
 /** A report with its figures, or without them yet (loading, failed). */
 export type ServerReportView = { [K in ServerReportName]: { name: K; data: ServerReports[K] | undefined } }[ServerReportName];
+
+/**
+ * A report whose figures are not there yet (loading, failed). Past 25 names
+ * TypeScript no longer checks a name union against the views case by case;
+ * every name has a view whose figures may be missing, so this holds.
+ */
+export const emptyServerReport = (name: ServerReportName): ServerReportView => ({ name, data: undefined }) as ServerReportView;
 
 /** Loads one report, keeping its name with its figures (one case per name keeps the types exact). */
 export async function fetchServerReport(name: ServerReportName, period: ReportQuery, load: LoadReport): Promise<ServerReportView | null> {
@@ -134,6 +147,26 @@ export async function fetchServerReport(name: ServerReportName, period: ReportQu
       const data = await load(name, period);
       return data && { name, data };
     }
+    case 'prepared-products': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'raw-consumption': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'daily-production': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'production-cost': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
+    case 'purchase-items': {
+      const data = await load(name, period);
+      return data && { name, data };
+    }
     case 'trial-balance': {
       const data = await load(name, period);
       return data && { name, data };
@@ -162,6 +195,7 @@ function build(view: ServerReportView, lang: Language): ReportDataset {
   const p = purchaseReportTables(lang);
   const m = movementReportTables(lang);
   const fin = financialReportTables(lang);
+  const prod = productionReportTables(lang);
   switch (view.name) {
     case 'daily-sales':
       return dailySales(view.data, f);
@@ -197,6 +231,16 @@ function build(view: ServerReportView, lang: Language): ReportDataset {
       return m.stockMovements(view.data);
     case 'wastage':
       return m.wastage(view.data);
+    case 'prepared-products':
+      return prod.preparedProducts(view.data);
+    case 'raw-consumption':
+      return prod.rawConsumption(view.data);
+    case 'daily-production':
+      return prod.dailyProduction(view.data);
+    case 'production-cost':
+      return prod.productionCost(view.data);
+    case 'purchase-items':
+      return prod.purchaseItems(view.data);
     case 'trial-balance':
       return fin.trialBalance(view.data);
     case 'financial-position':

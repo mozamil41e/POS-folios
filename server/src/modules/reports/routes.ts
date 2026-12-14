@@ -7,6 +7,7 @@ import { sendData } from '../../shared/respond.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { FINANCIAL_REPORT_NAMES, financialReports } from './financial-reports.ts';
 import { MOVEMENT_REPORT_NAMES, movementReports } from './movement-reports.ts';
+import { PRODUCTION_REPORT_NAMES, productionReports } from './production-reports.ts';
 import { PURCHASE_REPORT_NAMES, purchaseReports } from './purchase-reports.ts';
 import { SALES_REPORT_NAMES, salesReports } from './sales-reports.ts';
 import { salesSummary } from './service.ts';
@@ -52,6 +53,17 @@ export function createReportsRouter(): Router {
       const query = valueOrThrow(parseReportQuery(req.query as Record<string, unknown>));
       const user = res.locals.authUser as AuthUser;
       sendData(res, await movementReports[name](query, canViewCost(user)));
+    });
+  }
+
+  // The inventory and production reports (stage D, 2026-12-14): the period,
+  // and product_id for the purchase lines of one product; the production
+  // cost report refuses a user who may not see costs.
+  for (const name of PRODUCTION_REPORT_NAMES) {
+    router.get(`/api/v1/reports/${name}`, requireAuth(), requirePermission('reports.view'), async (req, res) => {
+      const query = valueOrThrow(parseReportQuery(req.query as Record<string, unknown>));
+      const user = res.locals.authUser as AuthUser;
+      sendData(res, await productionReports[name](query, canViewCost(user)));
     });
   }
 

@@ -124,7 +124,8 @@ describe('screens on an empty workspace (R1.7)', () => {
     }
     const reportButtons = () => screen.getAllByRole('button').filter((b) => !b.hasAttribute('aria-expanded'));
     const total = reportButtons().length;
-    expect(total).toBe(25);
+    // 25, and the 5 inventory and production reports (stage D, 2026-12-14).
+    expect(total).toBe(30);
 
     for (let i = 0; i < total; i++) {
       fireEvent.click(reportButtons()[i]);
