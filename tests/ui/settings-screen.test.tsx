@@ -40,7 +40,7 @@ function renderSettings(options: { tab?: Tab; user?: AuthUser; lang?: Language }
       roles={[]}
       onCreateVoucher={resolves(true)}
       onVoidVoucher={resolves(true)}
-      onStockMovement={resolves(true)}
+      onRecordWaste={resolves(true)}
       onCreateUser={resolves(true)}
       onUpdateUser={resolves(true)}
       onDeleteUser={resolves(true)}

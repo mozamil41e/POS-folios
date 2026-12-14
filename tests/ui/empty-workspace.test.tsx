@@ -114,7 +114,7 @@ describe('screens on an empty workspace (R1.7)', () => {
         products={[]}
         onCreateVoucher={resolves(true)}
         onVoidVoucher={resolves(true)}
-        onStockMovement={resolves(true)}
+        onRecordWaste={resolves(true)}
         onNotify={callback()}
         onLoadReport={fakeReports()}
       />)

@@ -1,5 +1,5 @@
 import { sql, type Insertable, type Kysely, type Updateable } from 'kysely';
-import type { Category, Product, ProductUnit, StockMovement, Unit } from '../../../../shared/types.ts';
+import type { Category, Product, ProductUnit, StockMovement, Unit, WasteReason } from '../../../../shared/types.ts';
 import { isDuplicateKey } from '../../db/errors.ts';
 import type { Database, ProductsTable } from '../../db/schema.ts';
 
@@ -223,6 +223,8 @@ export interface NewMovement {
   created_by: number;
   /** Cost per base unit when it was made (owner, 2026-12-13); kept, never sent to the screens in stage A. */
   unit_cost: number;
+  /** Why it was thrown away: waste only (owner, 2026-12-14). */
+  waste_reason?: WasteReason;
 }
 
 /** A movement's columns for the screens: its cost stays in the database (not every reader may see costs). */
@@ -236,6 +238,7 @@ const MOVEMENT_COLUMNS = [
   'sm.notes',
   'sm.created_at',
   'sm.created_by',
+  'sm.waste_reason',
 ] as const;
 
 export const movements = {

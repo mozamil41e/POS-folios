@@ -10,7 +10,9 @@ import { PRODUCT, SETTINGS, admin, callback, fakeReports, resolves, withQueries 
 // The reports screen's stock movement reports, computed by the server (R6.1d,
 // 2026-12-05): an item's operations (with the product filter sent to the
 // server) and the write-offs (asked again once one is recorded). Figures of
-// tests/api/movement-reports.test.ts.
+// tests/api/movement-reports.test.ts. Since stage C (2026-12-14) the write-offs
+// are waste with its reason and the shortage adjustments, recorded through the
+// waste window.
 const MEAT: Product = { ...PRODUCT, id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', kind: 'raw', cost_price: 18, stock_qty: 95 };
 const JUICE: Product = { ...PRODUCT, id: 1, sku: 'JUICE', name_ar: 'عصير', name_en: 'Juice', stock_qty: 440 };
 
@@ -20,22 +22,28 @@ const REPORTS: Partial<ServerReports> = {
       { id: 91, created_at: '2026-11-21T09:00:00.000Z', product_id: 1, sku: 'JUICE', name_ar: 'عصير', name_en: 'Juice', type: 'adjustment', qty_delta: 5, balance_after: 440, reference_no: 'ADJ-1', notes: 'جرد' },
       { id: 89, created_at: '2026-11-20T22:30:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'adjustment', qty_delta: -2, balance_after: 95, reference_no: 'WST-1', notes: '' },
       { id: 3, created_at: '2026-11-20T09:00:00.000Z', product_id: 1, sku: 'JUICE', name_ar: 'عصير', name_en: 'Juice', type: 'sale', qty_delta: -1, balance_after: 499, reference_no: 'INV-2026-00001', notes: '' },
+      { id: 2, created_at: '2026-11-19T09:00:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'production_out', qty_delta: -2.4, balance_after: 97, reference_no: 'PRD-2026-00001', notes: '' },
+      { id: 1, created_at: '2026-11-19T08:00:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'waste', qty_delta: -0.6, balance_after: 99.4, reference_no: 'WST-2026-00001', notes: '' },
     ],
     row_count: 89,
     totals: { count: 89, qty_in: 25, qty_out: 90 },
   },
   wastage: {
     rows: [
-      { id: 89, created_at: '2026-11-20T22:30:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', qty: 2, unit_cost: 18, loss: 36, reference_no: 'WST-1', notes: 'منتهي' },
-      { id: 88, created_at: '2026-11-20T09:00:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', qty: 3, unit_cost: 18, loss: 54, reference_no: 'WST-0', notes: 'تالف' },
+      { id: 89, created_at: '2026-11-20T22:30:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'waste', reason: 'expired', qty: 2, unit_cost: 18, loss: 36, reference_no: 'WST-1', notes: 'من الأمس' },
+      { id: 88, created_at: '2026-11-20T09:00:00.000Z', product_id: 2, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'adjustment', reason: null, qty: 3, unit_cost: 18, loss: 54, reference_no: 'WST-0', notes: 'تالف' },
     ],
     row_count: 2,
     totals: { qty: 5, loss: 90, stock_value: 3470 },
+    by_reason: [
+      { reason: 'expired', count: 1, loss: 36 },
+      { reason: null, count: 1, loss: 54 },
+    ],
   },
 };
 
 function renderReports(load: LoadReport) {
-  const onStockMovement = resolves(true);
+  const onRecordWaste = resolves(true);
   render(
     withQueries()(
       <ReportsCenterView
@@ -45,14 +53,14 @@ function renderReports(load: LoadReport) {
         products={[JUICE, MEAT]}
         onCreateVoucher={resolves(true)}
         onVoidVoucher={resolves(true)}
-        onStockMovement={onStockMovement}
+        onRecordWaste={onRecordWaste}
         onNotify={callback()}
         onLoadReport={load}
       />
     )
   );
   for (const header of screen.getAllByRole('button').filter((b) => b.getAttribute('aria-expanded') === 'false')) fireEvent.click(header);
-  return { onStockMovement };
+  return { onRecordWaste };
 }
 
 const openReport = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -71,6 +79,9 @@ describe("an item's operations come from the server", () => {
     expect(kpi('صافي الحركة')).toContain('-65');
     expect(row('ADJ-1')).toMatch(/عصير.*تسوية \/ إهلاك.*\+5.*440.*جرد/);
     expect(row('INV-2026-00001')).toMatch(/بيع.*-1.*499/);
+    // Production and waste by their own names (production showed as an adjustment before 2026-12-14).
+    expect(row('PRD-2026-00001')).toMatch(/لحم.*استهلاك إنتاج.*-2\.4.*97/);
+    expect(row('WST-2026-00001')).toMatch(/لحم.*تالف.*-0\.6.*99\.4/);
   });
 
   it('asks the server for the one product chosen', async () => {
@@ -88,11 +99,15 @@ describe("an item's operations come from the server", () => {
 });
 
 describe('the write-offs come from the server', () => {
-  it('shows each write-off with its loss, and the loss against the stock value', async () => {
+  it('shows each write-off with its reason and loss, the loss per reason, and the loss against the stock value', async () => {
     renderReports(fakeReports(REPORTS));
     openReport('تقرير إهلاك منتجات');
     await screen.findByText('WST-0');
-    expect(row('WST-1')).toMatch(/MEAT.*لحم.*2.*18\.00.*36\.00.*منتهي/);
+    expect(row('WST-1')).toMatch(/MEAT.*لحم.*2.*18\.00.*36\.00.*منتهي الصلاحية.*من الأمس/);
+    // A shortage adjustment (decision C3a) has no reason of its own.
+    expect(row('WST-0')).toMatch(/MEAT.*لحم.*3.*18\.00.*54\.00.*تسوية عجز.*تالف/);
+    expect(kpi('منتهي الصلاحية')).toMatch(/1 عملية · .*36\.00/);
+    expect(kpi('تسوية عجز')).toMatch(/1 عملية · .*54\.00/);
     expect(kpi('عمليات الإهلاك')).toContain('2');
     expect(kpi('خسارة الإهلاك (بالتكلفة)')).toMatch(/90\.00/);
     // 90 / 3,470 = 2.59%
@@ -100,20 +115,22 @@ describe('the write-offs come from the server', () => {
     expect(totalsRow()).toMatch(/إجمالي الإهلاك.*5.*90\.00/);
   });
 
-  it('asks for the figures again once a write-off is recorded', async () => {
+  it('records waste through the waste window, then asks for the figures again', async () => {
     const load = fakeReports(REPORTS);
-    const { onStockMovement } = renderReports(load);
+    const { onRecordWaste } = renderReports(load);
     openReport('تقرير إهلاك منتجات');
     await screen.findByText('WST-0');
     const asked = load.asked.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: /تسجيل إهلاك منتج/ }));
+    fireEvent.click(screen.getByRole('button', { name: /تسجيل تالف/ }));
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: '2' } });
-    fireEvent.change(within(dialog).getByText('الكمية المهلكة').parentElement!.querySelector('input')!, { target: { value: '4' } });
-    // The reason is required by the form.
-    fireEvent.change(within(dialog).getByText('سبب الإهلاك / ملاحظات').parentElement!.querySelector('input')!, { target: { value: 'تالف' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'خصم وتسجيل الإهلاك' }));
-    await waitFor(() => expect(onStockMovement).toHaveBeenCalledWith(expect.objectContaining({ product_id: 2, type: 'adjustment', qty: -4 })));
+    fireEvent.change(within(dialog).getByLabelText('الصنف'), { target: { value: '2' } });
+    fireEvent.change(within(dialog).getByLabelText('الكمية التالفة'), { target: { value: '4' } });
+    const save = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'تسجيل التالف' });
+    // A reason must be chosen first.
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('السبب'), { target: { value: 'spoiled' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(onRecordWaste).toHaveBeenCalledWith({ product_id: 2, qty: 4, reason: 'spoiled', notes: '' }));
     await waitFor(() => expect(load.asked.mock.calls.length).toBeGreaterThan(asked));
   });
 });

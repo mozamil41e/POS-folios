@@ -3,7 +3,7 @@ import type { ImportReport } from '../../../shared/schemas/product-import';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
-import type { ProductImageChange, ProductPayload, StockMovementPayload, UnitPayload } from './types';
+import type { ProductImageChange, ProductPayload, StockMovementPayload, UnitPayload, WastePayload } from './types';
 
 type CatalogAnswer = {
   products?: BootstrapPayload['products'];
@@ -156,6 +156,15 @@ export function inventoryActions(api: WorkspaceApi) {
       if (!body) return false;
       api.merge({ products: body.products, movements: body.movements });
       api.notify(t.stockUpdated);
+      return true;
+    },
+
+    /** Stock thrown away (owner, 2026-12-14, stage C): the products and movements back, as a movement. */
+    recordWaste: async (payload: WastePayload): Promise<boolean> => {
+      const body = await api.call<CatalogAnswer>('/api/inventory/waste', jsonRequest('POST', payload), 'Waste failed');
+      if (!body) return false;
+      api.merge({ products: body.products, movements: body.movements });
+      api.notify(t.wasteRecorded);
       return true;
     },
   };

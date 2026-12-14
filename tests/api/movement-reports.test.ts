@@ -110,14 +110,15 @@ describe("an item's operations", () => {
 });
 
 describe('the write-offs', () => {
-  it('lists the adjustments that took stock out, valued at the cost price', async () => {
+  it('lists the adjustments that took stock out, valued at the cost they kept, with no reason (decision C3a)', async () => {
     const data = await report('wastage');
     expect(data.rows).toEqual([
-      { id: expect.any(Number), created_at: expect.any(String), product_id: ids.meat, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', qty: 2, unit_cost: 18, loss: 36, reference_no: expect.any(String), notes: 'منتهي' },
-      { id: expect.any(Number), created_at: expect.any(String), product_id: ids.meat, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', qty: 3, unit_cost: 18, loss: 54, reference_no: expect.any(String), notes: 'تالف' },
+      { id: expect.any(Number), created_at: expect.any(String), product_id: ids.meat, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'adjustment', reason: null, qty: 2, unit_cost: 18, loss: 36, reference_no: expect.any(String), notes: 'منتهي' },
+      { id: expect.any(Number), created_at: expect.any(String), product_id: ids.meat, sku: 'MEAT', name_ar: 'لحم', name_en: 'Meat', type: 'adjustment', reason: null, qty: 3, unit_cost: 18, loss: 54, reference_no: expect.any(String), notes: 'تالف' },
     ]);
     expect(data.row_count).toBe(2);
     expect(data.totals).toEqual({ qty: 5, loss: 90, stock_value: 3470 });
+    expect(data.by_reason).toEqual([{ reason: null, count: 2, loss: 90 }]);
     expect((await report('wastage', `?from=${D1}&to=${D1}`)).totals).toMatchObject({ qty: 3, loss: 54 });
   });
 
@@ -126,6 +127,7 @@ describe('the write-offs', () => {
     const data = await movementReports.wastage({ from: D1, to: D2 }, false);
     expect(data.rows[0]).toMatchObject({ qty: 2, unit_cost: null, loss: null });
     expect(data.totals).toEqual({ qty: 5, loss: null, stock_value: null });
+    expect(data.by_reason).toEqual([{ reason: null, count: 2, loss: null }]);
   });
 });
 

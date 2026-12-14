@@ -95,6 +95,7 @@ describe('the v1 write contract', () => {
     await write('put', '/api/v1/products/order', '/api/v1/products/order', { ids: [...productIds].reverse() });
     await write('post', '/api/v1/products/import', '/api/v1/products/import', { csv: 'الباركود,الاسم بالعربية,سعر البيع\nX-1,قهوة,9\n', dryRun: true });
     await write('post', '/api/v1/stock-movements', '/api/v1/stock-movements', { product_id: productId, type: 'adjustment', qty: -1 });
+    await write('post', '/api/v1/stock-movements/waste', '/api/v1/stock-movements/waste', { product_id: productId, qty: 1, reason: 'expired' });
 
     const purchase = await write('post', '/api/v1/purchases', '/api/v1/purchases', {
       supplier_id: supplier.body.data.id,

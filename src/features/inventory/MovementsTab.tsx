@@ -2,9 +2,10 @@ import type { StockMovement } from '../../../shared/types';
 import { formatDateTime } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
 import { DataTable, type Column } from '../../ui';
+import { wasteReasonName } from '../../waste';
 import { useInventoryWords } from './messages';
 
-/** The stock ledger: every sale, purchase, return and adjustment, newest first. */
+/** The stock ledger: every sale, purchase, return, adjustment, production and waste (with its reason), newest first. */
 export function MovementsTab({ movements, pageSize }: { movements: StockMovement[]; pageSize: number }) {
   const t = useInventoryWords();
   const common = useT();
@@ -19,6 +20,7 @@ export function MovementsTab({ movements, pageSize }: { movements: StockMovement
     production_out: t.moveProductionOut,
     production_in: t.moveProductionIn,
     production_void: t.moveProductionVoid,
+    waste: t.moveWaste,
   };
 
   const columns: Column<StockMovement>[] = [
@@ -33,7 +35,7 @@ export function MovementsTab({ movements, pageSize }: { movements: StockMovement
         </span>
       ),
     },
-    { key: 'type', header: t.colType, cell: (m) => kind[m.type] },
+    { key: 'type', header: t.colType, cell: (m) => (m.type === 'waste' ? `${kind.waste} · ${wasteReasonName(m.waste_reason, lang)}` : kind[m.type]) },
     {
       key: 'delta',
       header: t.colDelta,

@@ -1,4 +1,4 @@
-import type { ProductKind, UnitDimension } from '../../../shared/types';
+import type { ProductKind, UnitDimension, WasteReason } from '../../../shared/types';
 
 /** A purchase unit as the product form sends it (owner, 2026-12-13): a factor, or weighed on receipt. */
 export interface PurchaseUnitPayload {
@@ -58,5 +58,14 @@ export interface StockMovementPayload {
   product_id: number;
   type: MovementType;
   qty: number;
+  notes: string;
+}
+
+/** Stock thrown away, as the waste window sends it (owner, 2026-12-14, stage C). */
+export interface WastePayload {
+  product_id: number;
+  /** In the product's base unit. */
+  qty: number;
+  reason: WasteReason;
   notes: string;
 }

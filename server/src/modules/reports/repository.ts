@@ -28,9 +28,16 @@ export interface InvoiceDayRow {
 /** Which movements a stock report reads (R6.1d): of one product, or the write-offs only. */
 export interface MovementFilter {
   productId?: number;
-  /** Adjustments that took stock out: damaged, expired or missing goods. */
+  /**
+   * Stock lost: waste (stage C, 2026-12-14) and adjustments that took stock
+   * out (a shortage at a count, or a write-off recorded before stage C;
+   * decision C3a).
+   */
   writeOffs?: boolean;
 }
+
+/** A movement's cost: the one it kept, or the product's cost today for one from before migration 012 (it kept none). */
+const MOVEMENT_COST = sql<number>`COALESCE(sm.unit_cost, p.cost_price)`;
 
 /**
  * The movements between two UTC moments (the Riyadh days' bounds; null: no
@@ -44,7 +51,11 @@ function movementsIn(q: Executor, fromUtc: string | null, toUtc: string | null, 
     .$if(fromUtc !== null, (qb) => qb.where('sm.created_at', '>=', fromUtc ?? ''))
     .$if(toUtc !== null, (qb) => qb.where('sm.created_at', '<', toUtc ?? ''))
     .$if(filter.productId !== undefined, (qb) => qb.where('sm.product_id', '=', filter.productId ?? 0))
-    .$if(Boolean(filter.writeOffs), (qb) => qb.where('sm.type', '=', 'adjustment').where('sm.qty_delta', '<', 0));
+    .$if(Boolean(filter.writeOffs), (qb) =>
+      qb.where((eb) =>
+        eb.or([eb('sm.type', '=', 'waste'), eb.and([eb('sm.type', '=', 'adjustment'), eb('sm.qty_delta', '<', 0)])])
+      )
+    );
 }
 
 export const reports = {
@@ -440,7 +451,7 @@ export const reports = {
     return rows.map((r) => ({ type: String(r.voucher_type), channel: String(r.payment_channel), status: String(r.status), count: num(r.count), amount: num(r.amount) }));
   },
 
-  /** The movements a filter keeps, latest first, at most `limit`, with their product and its cost price today. */
+  /** The movements a filter keeps, latest first, at most `limit`, with their product and their cost (MOVEMENT_COST). */
   async movementDocuments(q: Executor, fromUtc: string | null, toUtc: string | null, filter: MovementFilter, limit: number) {
     const rows = await movementsIn(q, fromUtc, toUtc, filter)
       .select([
@@ -455,7 +466,8 @@ export const reports = {
         'sm.balance_after',
         'sm.reference_no',
         'sm.notes',
-        'p.cost_price',
+        'sm.waste_reason',
+        MOVEMENT_COST.as('cost'),
       ])
       .orderBy('sm.created_at', 'desc')
       .orderBy('sm.id', 'desc')
@@ -467,21 +479,34 @@ export const reports = {
       product_id: num(r.product_id),
       qty_delta: num(r.qty_delta),
       balance_after: num(r.balance_after),
-      cost_price: num(r.cost_price),
+      cost: num(r.cost),
     }));
   },
 
-  /** The same movements summed: how many, what came in, what went out, and what went out at today's cost. */
+  /** The same movements summed: how many, what came in, what went out, and what went out at its cost (MOVEMENT_COST). */
   async movementSums(q: Executor, fromUtc: string | null, toUtc: string | null, filter: MovementFilter) {
     const row = await movementsIn(q, fromUtc, toUtc, filter)
       .select((eb) => [
         eb.fn.countAll<number>().as('count'),
         sql<number>`SUM(CASE WHEN sm.qty_delta > 0 THEN sm.qty_delta ELSE 0 END)`.as('qty_in'),
         sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta ELSE 0 END)`.as('qty_out'),
-        sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta * p.cost_price ELSE 0 END)`.as('out_cost'),
+        sql<number>`SUM(CASE WHEN sm.qty_delta < 0 THEN -sm.qty_delta * ${MOVEMENT_COST} ELSE 0 END)`.as('out_cost'),
       ])
       .executeTakeFirst();
     return { count: num(row?.count), qtyIn: num(row?.qty_in), qtyOut: num(row?.qty_out), outCost: num(row?.out_cost) };
+  },
+
+  /** Stock lost in the period per waste reason (null: the adjustments), with what it cost (MOVEMENT_COST). */
+  async wasteByReason(q: Executor, fromUtc: string | null, toUtc: string | null) {
+    const rows = await movementsIn(q, fromUtc, toUtc, { writeOffs: true })
+      .select((eb) => [
+        'sm.waste_reason',
+        eb.fn.countAll<number>().as('count'),
+        sql<number>`SUM(-sm.qty_delta * ${MOVEMENT_COST})`.as('loss'),
+      ])
+      .groupBy('sm.waste_reason')
+      .execute();
+    return rows.map((r) => ({ reason: r.waste_reason, count: num(r.count), loss: num(r.loss) }));
   },
 
   /**

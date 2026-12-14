@@ -79,6 +79,12 @@ export function createInventoryRouter(): Router {
     sendScoped(res, { products: await lists.products(), movements: await lists.movements() });
   });
 
+  // Stock thrown away, with its reason (owner, 2026-12-14, stage C; decision C2a: inventory.adjust).
+  router.post('/api/inventory/waste', auth, requirePermission('inventory.adjust'), async (req, res) => {
+    await service.recordWaste(req.body as Record<string, unknown>, actorOf(res));
+    sendScoped(res, { products: await lists.products(), movements: await lists.movements() });
+  });
+
   // ---------------------------------------------------------- categories
   router.post('/api/categories', ...manage, async (req, res) => {
     const category = await service.createCategory(req.body as Record<string, unknown>, actorOf(res));
@@ -220,6 +226,11 @@ export function createInventoryRouter(): Router {
 
   router.post('/api/v1/stock-movements', auth, requirePermission('inventory.adjust'), async (req, res) => {
     const id = await service.recordMovement(req.body as Record<string, unknown>, actorOf(res));
+    sendData(res, await service.reads.movement(id), 201);
+  });
+
+  router.post('/api/v1/stock-movements/waste', auth, requirePermission('inventory.adjust'), async (req, res) => {
+    const id = await service.recordWaste(req.body as Record<string, unknown>, actorOf(res));
     sendData(res, await service.reads.movement(id), 201);
   });
 

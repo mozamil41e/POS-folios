@@ -5853,6 +5853,124 @@
         }
       }
     },
+    "/api/v1/stock-movements/waste": {
+      "post": {
+        "tags": [
+          "Stock"
+        ],
+        "summary": "Throw stock away with its reason: one 'waste' movement numbered WST-, at the product's cost now (the loss); never more than the balance, never voided (a count adjustment puts a mistake right)",
+        "description": "Permission inventory.adjust.",
+        "operationId": "postApiV1StockMovementsWaste",
+        "x-permission": "inventory.adjust",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "StockMovement (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, PRODUCT_NOT_FOUND, PRODUCT_NOT_STOCKED, INSUFFICIENT_STOCK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "product_id": {
+                    "type": "integer",
+                    "description": "An active product that holds stock (not a dish)."
+                  },
+                  "qty": {
+                    "type": "number",
+                    "description": "Above 0, in the base unit: whole for pieces and packages, up to 3 decimals for a weight or a volume; at most the balance."
+                  },
+                  "reason": {
+                    "enum": [
+                      "expired",
+                      "spoiled",
+                      "leftover",
+                      "broken",
+                      "other"
+                    ],
+                    "description": "expired, spoiled, leftover (no longer fit to sell), broken (or spilt), other."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "description": "At most 300 characters. Required when the reason is other."
+                  }
+                },
+                "required": [
+                  "product_id",
+                  "qty",
+                  "reason"
+                ]
+              },
+              "example": {
+                "product_id": 1,
+                "qty": 3,
+                "reason": "expired",
+                "notes": "انتهت صلاحيته"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/purchases": {
       "post": {
         "tags": [

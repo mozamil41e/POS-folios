@@ -18,10 +18,12 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { AuthUser, Language, OrganizationSettings, Product, VoucherChannel, VoucherType } from '../../shared/types';
+import type { AuthUser, Language, OrganizationSettings, Product, Unit, VoucherChannel, VoucherType } from '../../shared/types';
 import { formatMoney } from '../i18n';
 import { holdsStock } from '../../shared/constants';
-import { hasPermission } from '../../shared/permissions';
+import { canViewCost, hasPermission } from '../../shared/permissions';
+import { WasteModal } from '../features/inventory/WasteModal';
+import type { WastePayload } from '../features/inventory/types';
 import { riyadhDate, riyadhToday } from '../../shared/dates';
 import { TablePagination, useTablePagination } from './TablePagination';
 import { Modal } from '../ui/Modal';
@@ -55,13 +57,10 @@ interface ReportsCenterViewProps {
   }) => Promise<boolean>;
   /** Vouchers are voided with a reason, never deleted (R1.8). */
   onVoidVoucher: (id: number, reason: string) => Promise<boolean>;
-  onStockMovement: (payload: {
-    product_id: number;
-    type: 'purchase' | 'adjustment' | 'return';
-    qty: number;
-    notes: string;
-    reference_no?: string;
-  }) => Promise<boolean>;
+  /** Stock thrown away with its reason (owner, 2026-12-14, stage C): the wastage report's button. */
+  onRecordWaste: (payload: WastePayload) => Promise<boolean>;
+  /** Units of measure, for the waste window's quantity (decimals for a weight or a volume). */
+  units?: Unit[];
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
   /** Every report but the three about the stock as it is now, computed by the server over every document of the period (R6.1b–e). */
   onLoadReport: LoadReport;
@@ -85,7 +84,8 @@ export function ReportsCenterView({
   products,
   onCreateVoucher,
   onVoidVoucher,
-  onStockMovement,
+  onRecordWaste,
+  units = [],
   onNotify,
   onLoadReport,
 }: ReportsCenterViewProps) {
@@ -115,16 +115,6 @@ export function ReportsCenterView({
   const [showVoucherModal, setShowVoucherModal] = useState(false);
   const [savingVoucher, setSavingVoucher] = useState(false);
   const [showWastageModal, setShowWastageModal] = useState(false);
-  const [savingWastage, setSavingWastage] = useState(false);
-  const [wastageForm, setWastageForm] = useState<{
-    product_id: string;
-    qty: string;
-    notes: string;
-  }>({
-    product_id: String(products.find(holdsStock)?.id ?? ''),
-    qty: '1',
-    notes: '',
-  });
 
   const [voucherForm, setVoucherForm] = useState<{
     voucher_type: VoucherType;
@@ -791,30 +781,6 @@ export function ReportsCenterView({
     }
   };
 
-  const handleSubmitWastage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const pid = Number(wastageForm.product_id);
-    const qty = Math.floor(Number(wastageForm.qty));
-    if (!pid || !Number.isFinite(qty) || qty <= 0) return;
-    if (savingWastage) return;
-    setSavingWastage(true);
-    try {
-      const ok = await onStockMovement({
-        product_id: pid,
-        type: 'adjustment',
-        qty: -qty,
-        reference_no: `WST-${Date.now().toString().slice(-6)}`,
-        notes: wastageForm.notes.trim() || (isAr ? 'إهلاك / تالف' : 'Product wastage write-off'),
-      });
-      if (!ok) return;
-      refreshServerFigures();
-      setWastageForm((prev) => ({ ...prev, qty: '1', notes: '' }));
-      setShowWastageModal(false);
-    } finally {
-      setSavingWastage(false);
-    }
-  };
-
   // Directory View (Accordion Matching Reference Layout)
   if (!activeReport || !dataset) {
     return (
@@ -931,17 +897,11 @@ export function ReportsCenterView({
           {dataset.supportsWastageCreate && canRecordWastage && (
             <button
               type="button"
-              onClick={() => {
-                setWastageForm((prev) => ({
-                  ...prev,
-                  product_id: prev.product_id || (products[0] ? String(products[0].id) : ''),
-                }));
-                setShowWastageModal(true);
-              }}
+              onClick={() => setShowWastageModal(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-700 hover:bg-rose-800 text-white whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
-              {isAr ? 'تسجيل إهلاك منتج' : 'Record Wastage'}
+              {isAr ? 'تسجيل تالف' : 'Record waste'}
             </button>
           )}
           <button
@@ -1393,100 +1353,19 @@ export function ReportsCenterView({
           </div>
         </Modal>
       )}
-      {/* Record Product Wastage Modal */}
       {showWastageModal && (
-        <Modal onClose={() => setShowWastageModal(false)} className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-md p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {isAr ? 'تسجيل إهلاك / تالف منتج' : 'Record Product Wastage'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowWastageModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitWastage} className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="text-slate-600 dark:text-slate-400">
-                  {isAr ? 'الصنف' : 'Product'}
-                </label>
-                <select
-                  required
-                  value={wastageForm.product_id}
-                  onChange={(e) =>
-                    setWastageForm((p) => ({ ...p, product_id: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                >
-                  {products.filter(holdsStock).map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {isAr ? p.name_ar : p.name_en} ({isAr ? 'المتاح:' : 'Stock:'} {p.stock_qty})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-slate-600 dark:text-slate-400">
-                  {isAr ? 'الكمية المهلكة' : 'Wasted Quantity'}
-                </label>
-                <input
-                  required
-                  type="number"
-                  inputMode="numeric"
-                  min="1"
-                  step="1"
-                  onKeyDown={numberKeys({ decimal: false })}
-                  value={wastageForm.qty}
-                  onChange={(e) => setWastageForm((p) => ({ ...p, qty: e.target.value }))}
-                  className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-slate-600 dark:text-slate-400">
-                  {isAr ? 'سبب الإهلاك / ملاحظات' : 'Wastage Reason'}
-                </label>
-                <input
-                  required
-                  type="text"
-                  value={wastageForm.notes}
-                  onChange={(e) => setWastageForm((p) => ({ ...p, notes: e.target.value }))}
-                  placeholder={isAr ? 'مثال: انتهاء صلاحية / تلف تغليف' : 'e.g. Expired / Damaged packaging'}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowWastageModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingWastage}
-                  className="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold disabled:opacity-50"
-                >
-                  {savingWastage
-                    ? isAr
-                      ? 'جاري الحفظ...'
-                      : 'Saving...'
-                    : isAr
-                    ? 'خصم وتسجيل الإهلاك'
-                    : 'Record Wastage'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </Modal>
+        <WasteModal
+          products={products.filter(holdsStock)}
+          units={units}
+          canViewCost={canViewCost(currentUser)}
+          onSubmit={async (payload) => {
+            const ok = await onRecordWaste(payload);
+            // A write-off recorded here changes the server's figures: ask them again.
+            if (ok) refreshServerFigures();
+            return ok;
+          }}
+          onClose={() => setShowWastageModal(false)}
+        />
       )}
     </div>
   );

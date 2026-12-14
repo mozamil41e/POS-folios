@@ -289,7 +289,7 @@ export const EMPTY_REPORTS: ServerReports = {
   'operating-expenses': { rows: [], row_count: 0, totals: { total: 0, cash: 0, bank: 0 } },
   'revenues-expenses': { rows: [], row_count: 0, totals: { revenue: 0, expense: 0 } },
   'stock-movements': { rows: [], row_count: 0, totals: { count: 0, qty_in: 0, qty_out: 0 } },
-  wastage: { rows: [], row_count: 0, totals: { qty: 0, loss: 0, stock_value: 0 } },
+  wastage: { rows: [], row_count: 0, totals: { qty: 0, loss: 0, stock_value: 0 }, by_reason: [] },
   'trial-balance': { accounts: [], totals: { debit: 0, credit: 0, debit_balance: 0, credit_balance: 0 } },
   'financial-position': { items: [], totals: { current_assets: 0, liabilities: 0, net_position: 0, current_ratio: null } },
   'balance-sheet': { rows: [], totals: { assets: 0, liabilities: 0, equity: 0 } },

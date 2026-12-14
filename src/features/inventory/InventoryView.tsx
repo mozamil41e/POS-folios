@@ -14,7 +14,8 @@ import { ProductFormModal } from './ProductFormModal';
 import { ProductImport, downloadImportTemplate } from './ProductImport';
 import { ProductsTab } from './ProductsTab';
 import { StockMovementModal } from './StockMovementModal';
-import type { ProductImageChange, ProductPayload, StockMovementPayload } from './types';
+import { WasteModal } from './WasteModal';
+import type { ProductImageChange, ProductPayload, StockMovementPayload, WastePayload } from './types';
 import { UnitsPanel, type UnitHandlers } from './UnitsPanel';
 
 const NO_CATEGORIES: Category[] = [];
@@ -37,6 +38,8 @@ export interface InventoryViewProps extends CategoryHandlers, UnitHandlers {
   onCreateProduct: (payload: ProductPayload, image?: ProductImageChange) => Promise<boolean>;
   onUpdateProduct: (id: number, payload: ProductPayload, image?: ProductImageChange) => Promise<boolean>;
   onStockMovement: (payload: StockMovementPayload) => Promise<boolean>;
+  /** Stock thrown away with its reason (owner, 2026-12-14); the button shows only when given. */
+  onRecordWaste?: (payload: WastePayload) => Promise<boolean>;
   /** Disable / enable and delete (owner, 2026-12-12); each button shows only when its handler is given. */
   onSetProductActive?: (id: number, active: boolean) => Promise<boolean>;
   onDeleteProduct?: (id: number) => Promise<boolean>;
@@ -66,6 +69,7 @@ export function InventoryView({
   onCreateProduct,
   onUpdateProduct,
   onStockMovement,
+  onRecordWaste,
   onSetProductActive,
   onDeleteProduct,
   onLoadInactiveProducts,
@@ -85,6 +89,7 @@ export function InventoryView({
   /** The product form: null closed, { product: null } a new product. */
   const [productForm, setProductForm] = useState<{ product: Product | null } | null>(null);
   const [movementTarget, setMovementTarget] = useState<Product | null>(null);
+  const [wasteTarget, setWasteTarget] = useState<Product | null>(null);
 
   // Only what holds stock counts here: a dish has none (owner, 2026-12-01).
   const stocked = products.filter(holdsStock);
@@ -151,6 +156,7 @@ export function InventoryView({
             canAdjust={canAdjust}
             onEdit={(product) => setProductForm({ product })}
             onAdjust={setMovementTarget}
+            onWaste={onRecordWaste && setWasteTarget}
             onSetActive={onSetProductActive && ((product, active) => onSetProductActive(product.id, active))}
             onDelete={onDeleteProduct && ((product) => onDeleteProduct(product.id))}
             onLoadInactive={onLoadInactiveProducts}
@@ -185,6 +191,16 @@ export function InventoryView({
             unit={units.find((u) => u.id === movementTarget.base_unit_id)}
             onSubmit={onStockMovement}
             onClose={() => setMovementTarget(null)}
+          />
+        )}
+        {wasteTarget && onRecordWaste && (
+          <WasteModal
+            key={wasteTarget.id}
+            products={[wasteTarget]}
+            units={units}
+            canViewCost={canViewCost}
+            onSubmit={onRecordWaste}
+            onClose={() => setWasteTarget(null)}
           />
         )}
       </div>

@@ -113,14 +113,24 @@ export interface StockMovement {
    * purchase_void: stock a voided purchase took back out (owner, 2026-12-12); not a write-off.
    * production_out / production_in: ingredients a production batch used and what it made;
    * production_void: a voided batch undone (owner, 2026-12-13, stage B).
+   * waste: stock thrown away, with its reason (owner, 2026-12-14, stage C).
    */
-  type: 'sale' | 'purchase' | 'return' | 'adjustment' | 'purchase_void' | 'production_out' | 'production_in' | 'production_void';
+  type: 'sale' | 'purchase' | 'return' | 'adjustment' | 'purchase_void' | 'production_out' | 'production_in' | 'production_void' | 'waste';
   qty_delta: number;
   balance_after: number;
   reference_no: string;
   notes: string;
   created_at: string;
+  /** Why it was thrown away: set on waste only (migration 015). */
+  waste_reason?: WasteReason | null;
 }
+
+/**
+ * Why stock was thrown away (owner, 2026-12-13, decision 5a): expired, spoiled,
+ * left over and no longer fit to sell, broken or spilt, or another reason
+ * (a note then says which).
+ */
+export type WasteReason = 'expired' | 'spoiled' | 'leftover' | 'broken' | 'other';
 
 export interface Customer {
   id: number;
@@ -842,8 +852,10 @@ export interface StockMovementsReport extends ReportList<StockMovementRow> {
 }
 
 /**
- * A write-off (an adjustment that took stock out): the quantity and its value
- * at the product's cost price today (movements keep no cost of their own).
+ * Stock lost: waste with its reason (stage C, 2026-12-14), and an adjustment
+ * that took stock out (a shortage found at a count, or a write-off recorded
+ * before stage C; decision C3a), whose reason is null. Valued at the cost the
+ * movement kept, or the product's cost today for one from before migration 012.
  */
 export interface WastageRow {
   id: number;
@@ -852,6 +864,8 @@ export interface WastageRow {
   sku: string;
   name_ar: string;
   name_en: string;
+  type: 'waste' | 'adjustment';
+  reason: WasteReason | null;
   qty: number;
   unit_cost: number | null;
   loss: number | null;
@@ -859,9 +873,18 @@ export interface WastageRow {
   notes: string;
 }
 
+/** The quantity and loss of one reason; reason null: the adjustments. */
+export interface WastageByReason {
+  reason: WasteReason | null;
+  count: number;
+  loss: number | null;
+}
+
 export interface WastageReport extends ReportList<WastageRow> {
   /** stock_value: the cost of everything in stock, to compare the loss with. */
   totals: { qty: number; loss: number | null; stock_value: number | null };
+  /** Every reason that has a movement in the period, in WASTE_REASONS order, the adjustments last. */
+  by_reason: WastageByReason[];
 }
 
 /** Each stock movements report by the name in its path. */

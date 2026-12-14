@@ -359,6 +359,8 @@ export interface StockMovementsTable {
   created_by: CreatedBy;
   /** Cost per base unit when it was made (migration 012); null on movements from before. */
   unit_cost: Generated<number | null>;
+  /** Why it was thrown away (migration 015): set on waste only. */
+  waste_reason: Generated<string | null>;
 }
 
 export interface SuppliersTable {
@@ -463,7 +465,7 @@ export const TABLE_COLUMNS = {
   recipe_lines: ['id', 'recipe_id', 'component_id', 'qty', 'unit_id', 'unit_qty', 'sort_order'],
   recipes: ['id', 'product_id', 'yield_qty', 'notes', 'created_at', 'updated_at'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],
-  stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at', 'created_by', 'unit_cost'],
+  stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at', 'created_by', 'unit_cost', 'waste_reason'],
   suppliers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'phone', 'email', 'address_ar', 'created_at'],
   units: ['id', 'code', 'name_ar', 'name_en', 'dimension', 'base_size', 'created_at'],
   user_sessions: ['id', 'user_id', 'token_hash', 'expires_at', 'created_at'],

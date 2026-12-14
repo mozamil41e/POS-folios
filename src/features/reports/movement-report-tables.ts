@@ -1,6 +1,7 @@
 import { riyadhDateTime } from '../../../shared/dates';
 import type { Language, MovementReports, StockMovement } from '../../../shared/types';
 import { formatDateTime, formatMoney } from '../../i18n';
+import { wasteReasonName } from '../../waste';
 import type { ReportDataset } from './dataset';
 
 /**
@@ -34,9 +35,10 @@ const ar = {
     production_out: 'استهلاك إنتاج',
     production_in: 'ناتج إنتاج',
     production_void: 'إلغاء إنتاج',
+    waste: 'تالف',
   } satisfies Record<StockMovement['type'], string>,
   wastageTitle: 'تقرير إهلاك منتجات',
-  wastageSubtitle: 'حصر المنتجات التالفة والمنتهية وتسويات العجز مع حساب قيمة الخسارة بالتكلفة',
+  wastageSubtitle: 'التالف بأسبابه وتسويات العجز، وقيمة الخسارة بتكلفة الصنف يوم التسجيل',
   wastageEntries: 'عمليات الإهلاك',
   wastedUnits: 'إجمالي الكميات المهلكة',
   costLoss: 'خسارة الإهلاك (بالتكلفة)',
@@ -45,8 +47,10 @@ const ar = {
   wastedQty: 'الكمية المهلكة',
   unitCost: 'تكلفة الوحدة',
   lossValue: 'قيمة الخسارة',
-  reason: 'السبب / ملاحظات',
+  reason: 'السبب',
+  wastageNotes: 'ملاحظات',
   wastageTotals: 'إجمالي الإهلاك',
+  reasonFigure: (count: number, loss: string | null) => (loss === null ? `${count} عملية` : `${count} عملية · ${loss}`),
 };
 
 const en: typeof ar = {
@@ -74,9 +78,10 @@ const en: typeof ar = {
     production_out: 'Used in production',
     production_in: 'Produced',
     production_void: 'Production voided',
+    waste: 'Waste',
   },
   wastageTitle: 'Product Wastage & Write-Off Report',
-  wastageSubtitle: 'Track damaged, expired, or written-off inventory units and total cost loss',
+  wastageSubtitle: 'Waste by reason and shortage adjustments, valued at the cost on the day recorded',
   wastageEntries: 'Wastage Entries',
   wastedUnits: 'Wasted Units',
   costLoss: 'Cost Loss Value',
@@ -86,7 +91,9 @@ const en: typeof ar = {
   unitCost: 'Unit Cost',
   lossValue: 'Cost Loss',
   reason: 'Reason',
+  wastageNotes: 'Notes',
   wastageTotals: 'Wastage Totals',
+  reasonFigure: (count, loss) => (loss === null ? `${count} entries` : `${count} entries · ${loss}`),
 };
 
 export const movementReportsMessages = { ar, en };
@@ -161,6 +168,12 @@ export function movementReportTables(lang: Language) {
             value: t && t.loss !== null && t.stock_value !== null ? `${t.stock_value > 0 ? ((t.loss / t.stock_value) * 100).toFixed(2) : '0.00'}%` : w.dash,
             tone: 'amber',
           },
+          // The loss per reason (stage C, 2026-12-14), the shortage adjustments last.
+          ...(d?.by_reason ?? []).map((r) => ({
+            label: wasteReasonName(r.reason, lang),
+            value: w.reasonFigure(r.count, r.loss === null ? null : money(r.loss)),
+            tone: 'slate' as const,
+          })),
         ],
         columns: [
           { key: 'date', label: w.date, align: 'start', mono: true },
@@ -170,11 +183,12 @@ export function movementReportTables(lang: Language) {
           { key: 'qty', label: w.wastedQty, align: 'center', mono: true },
           { key: 'unitCost', label: w.unitCost, align: 'end', mono: true },
           { key: 'loss', label: w.lossValue, align: 'end', mono: true },
-          { key: 'notes', label: w.reason, align: 'end' },
+          { key: 'reason', label: w.reason, align: 'start' },
+          { key: 'notes', label: w.wastageNotes, align: 'end' },
         ],
         rows: (d?.rows ?? []).map((m) => ({
           id: `wst-${m.id}`,
-          searchBlob: `${m.name_ar} ${m.name_en} ${m.sku} ${m.reference_no} ${m.notes}`,
+          searchBlob: `${m.name_ar} ${m.name_en} ${m.sku} ${m.reference_no} ${m.notes} ${wasteReasonName(m.reason, lang)}`,
           tone: 'negative',
           raw: { date: riyadhDateTime(m.created_at) },
           cells: {
@@ -185,11 +199,12 @@ export function movementReportTables(lang: Language) {
             qty: String(m.qty),
             unitCost: opt(m.unit_cost, num),
             loss: opt(m.loss, num),
+            reason: wasteReasonName(m.reason, lang),
             notes: m.notes || w.dash,
           },
         })),
         ...(t
-          ? { totals: { date: '', ref: '', sku: '', product: w.wastageTotals, qty: String(t.qty), unitCost: '', loss: opt(t.loss, num), notes: '' } }
+          ? { totals: { date: '', ref: '', sku: '', product: w.wastageTotals, qty: String(t.qty), unitCost: '', loss: opt(t.loss, num), reason: '', notes: '' } }
           : {}),
       };
     },

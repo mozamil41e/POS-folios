@@ -370,6 +370,8 @@ describe.skipIf(!server)('migrations 013 and 014 on a database that already has 
     const db = await createTestDatabase(server);
     try {
       const before = Object.fromEntries(Object.entries(MIGRATIONS).filter(([name]) => name < '013-recipes'));
+      // Up to stage B only: 015 (waste, stage C) is tested in waste.test.ts.
+      const throughB = Object.fromEntries(Object.entries(MIGRATIONS).filter(([name]) => name <= '014-production'));
       await migrateToLatest(db.kysely, { migrations: before });
       const kinds = ['stocked', 'dish', 'raw'];
       for (const [index, kind] of kinds.entries()) {
@@ -387,7 +389,7 @@ describe.skipIf(!server)('migrations 013 and 014 on a database that already has 
       });
       const kept = await read();
 
-      expect(await migrateToLatest(db.kysely)).toEqual(['013-recipes', '014-production']);
+      expect(await migrateToLatest(db.kysely, { migrations: throughB })).toEqual(['013-recipes', '014-production']);
       expect(await read()).toEqual(kept);
 
       // The new kind and movement types are taken; anything else is still refused.
@@ -402,7 +404,7 @@ describe.skipIf(!server)('migrations 013 and 014 on a database that already has 
       ).rejects.toThrow(/chk_stock_movements_type/);
 
       // Run again (a failed start retried): nothing changes.
-      expect(await migrateToLatest(db.kysely)).toEqual([]);
+      expect(await migrateToLatest(db.kysely, { migrations: throughB })).toEqual([]);
     } finally {
       await db.drop();
     }

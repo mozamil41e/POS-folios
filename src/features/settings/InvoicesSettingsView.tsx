@@ -11,6 +11,7 @@ import type {
   RoleRecord,
   StockMovement,
   Supplier,
+  Unit,
   Voucher,
 } from '../../../shared/types';
 import { hasPermission } from '../../../shared/permissions';
@@ -19,7 +20,7 @@ import type { BackupStatus } from '../../../shared/types';
 import type { LoadReport } from '../reports/server-reports';
 import { LanguageContext } from '../../i18n-context';
 import { Tabs, type TabItem } from '../../ui';
-import type { StockMovementPayload } from '../inventory/types';
+import type { WastePayload } from '../inventory/types';
 import type { RolePayload, UserPayload, UserUpdate } from '../users/types';
 import { UsersPermissionsView } from '../users/UsersPermissionsView';
 import type { VoucherPayload } from './actions';
@@ -48,7 +49,10 @@ interface InvoicesSettingsViewProps {
   roles: RoleRecord[];
   onCreateVoucher: (payload: VoucherPayload) => Promise<boolean>;
   onVoidVoucher: (id: number, reason: string) => Promise<boolean>;
-  onStockMovement: (payload: StockMovementPayload & { reference_no?: string }) => Promise<boolean>;
+  /** Stock thrown away (owner, 2026-12-14, stage C): the wastage report's button. */
+  onRecordWaste: (payload: WastePayload) => Promise<boolean>;
+  /** Units of measure, for the waste window's quantity. */
+  units?: Unit[];
   onUpdateSettings: (payload: Partial<OrganizationSettings>) => Promise<boolean>;
   onCreateUser: (payload: UserPayload) => Promise<boolean>;
   onUpdateUser: (id: number, payload: UserUpdate) => Promise<boolean>;
@@ -120,7 +124,8 @@ export function InvoicesSettingsView(props: InvoicesSettingsViewProps) {
             products={props.products}
             onCreateVoucher={props.onCreateVoucher}
             onVoidVoucher={props.onVoidVoucher}
-            onStockMovement={props.onStockMovement}
+            onRecordWaste={props.onRecordWaste}
+            units={props.units}
             onNotify={props.onNotify}
             onLoadReport={props.onLoadReport}
           />

@@ -50,6 +50,7 @@ const EXPECTED: Record<string, AuditAction | null> = {
   // The documented example imports a prepared product (stage B, 2026-12-13): the production examples make it.
   'POST /api/v1/products/import': A.PRODUCT_IMPORT,
   'POST /api/v1/stock-movements': A.STOCK_MOVEMENT,
+  'POST /api/v1/stock-movements/waste': A.STOCK_WASTE,
   'POST /api/v1/purchases': A.PURCHASE,
   'POST /api/v1/purchases/:id/payments': A.PURCHASE_PAYMENT,
   'POST /api/v1/purchases/:id/void': A.PURCHASE_VOID,

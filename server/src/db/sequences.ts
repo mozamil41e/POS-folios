@@ -13,8 +13,8 @@ import type { Executor } from './kysely.ts';
  * document: a failed save rolls the number back, and both statements must run
  * on the same connection (refused otherwise).
  */
-/** PRD: a production batch (owner, 2026-12-13, stage B). */
-export type DocumentType = 'INV' | 'CN' | 'PO' | 'RCV' | 'PAY' | 'PRD';
+/** PRD: a production batch (owner, 2026-12-13, stage B); WST: stock thrown away (2026-12-14, stage C). */
+export type DocumentType = 'INV' | 'CN' | 'PO' | 'RCV' | 'PAY' | 'PRD' | 'WST';
 
 export function formatDocumentNumber(type: DocumentType, year: number, value: number): string {
   return `${type}-${year}-${String(value).padStart(5, '0')}`;

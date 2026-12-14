@@ -1,4 +1,4 @@
-import type { InvoiceSubtype, InvoiceTypeCode, PaymentMethod, ProductKind, StockMovement, VoucherType } from './types';
+import type { InvoiceSubtype, InvoiceTypeCode, PaymentMethod, ProductKind, StockMovement, VoucherType, WasteReason } from './types';
 
 /**
  * Named domain values (R2.2), instead of magic strings in the code. The stored
@@ -34,7 +34,17 @@ export const MOVEMENT_TYPES = {
   PRODUCTION_OUT: 'production_out',
   PRODUCTION_IN: 'production_in',
   PRODUCTION_VOID: 'production_void',
+  // Stock thrown away, with its reason (owner, 2026-12-14, stage C).
+  WASTE: 'waste',
 } as const satisfies Record<string, StockMovement['type']>;
+
+/** Every movement type, in the order the reports list them. */
+export const ALL_MOVEMENT_TYPES: readonly StockMovement['type'][] = Object.values(MOVEMENT_TYPES);
+
+/** Why stock was thrown away, in the order the forms and the report show them (decision 5a). */
+export const WASTE_REASONS = ['expired', 'spoiled', 'leftover', 'broken', 'other'] as const satisfies readonly WasteReason[];
+
+export const isWasteReason = (value: unknown): value is WasteReason => WASTE_REASONS.some((r) => r === value);
 
 /** What a product is (owner, 2026-12-01; see ProductKind). */
 export const PRODUCT_KINDS = {
@@ -99,6 +109,8 @@ export const AUDIT_ACTIONS = {
   VOUCHER: 'voucher.create',
   VOUCHER_VOID: 'voucher.void',
   STOCK_MOVEMENT: 'stock_movement.create',
+  // Stock thrown away, with its reason (owner, 2026-12-14, stage C).
+  STOCK_WASTE: 'stock_movement.waste',
   PRODUCT_CREATE: 'product.create',
   PRODUCT_UPDATE: 'product.update',
   PRODUCT_DELETE: 'product.delete',

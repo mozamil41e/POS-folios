@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { PRODUCT_KINDS, PRODUCT_KIND_VALUES } from '../constants';
+import { PRODUCT_KINDS, PRODUCT_KIND_VALUES, WASTE_REASONS, isWasteReason } from '../constants';
 import { hasAtMost3Decimals } from '../units';
-import type { ProductKind } from '../types';
+import type { ProductKind, WasteReason } from '../types';
 import {
   INPUT_LIMITS,
   amountField,
@@ -320,4 +320,47 @@ export function parseMovement(raw: Raw): Parsed<MovementInput> {
       reference_no: parsed.data.reference_no || `STK-${Date.now().toString().slice(-6)}`,
     },
   };
+}
+
+export interface WasteInput {
+  product_id: number;
+  /** Above 0, in the product's base unit; whether it must be whole depends on the unit (checked by the module). */
+  qty: number;
+  reason: WasteReason;
+  notes: string;
+}
+
+const wasteFields = z.object({
+  qty: z.preprocess(
+    toNumberInput,
+    z
+      .number({ error: 'qty must be a number.' })
+      .refine((v) => Number.isFinite(v) && v > 0, rule('MUST_BE_POSITIVE', 'qty must be greater than 0.'))
+      .refine((v) => hasAtMost3Decimals(v), rule('TOO_MANY_DECIMALS', 'qty has more than 3 decimals.'))
+      .refine((v) => v <= INPUT_LIMITS.maxQty, rule('TOO_LARGE', 'qty is too large.'))
+  ),
+  notes: textField('notes', INPUT_LIMITS.notes),
+});
+
+/**
+ * Stock thrown away (owner, 2026-12-14, stage C): the product, how much, one
+ * of the fixed reasons (decision 5a), and a note, which "other" requires.
+ */
+export function parseWaste(raw: Raw): Parsed<WasteInput> {
+  const productId = Number(raw.product_id);
+  if (!Number.isInteger(productId) || productId <= 0) {
+    return fail([{ field: 'product_id', reason: 'REQUIRED', message: 'product_id is required.' }]);
+  }
+  const parsed = wasteFields.safeParse({ qty: raw.qty ?? Number.NaN, notes: isMissing(raw.notes) ? '' : raw.notes });
+  if (!parsed.success) return fail(problemsOf(parsed.error));
+  if (isMissing(raw.reason) || raw.reason === '') {
+    return fail([{ field: 'reason', reason: 'REQUIRED', message: 'A reason is required.' }]);
+  }
+  if (!isWasteReason(raw.reason)) {
+    return fail([{ field: 'reason', reason: 'INVALID_CHOICE', message: `The reason must be one of ${WASTE_REASONS.join(', ')}.` }]);
+  }
+  if (raw.reason === 'other' && parsed.data.notes.trim() === '') {
+    return fail([{ field: 'notes', reason: 'REQUIRED', message: 'Say what happened when the reason is other.' }]);
+  }
+  return { ok: true, value: { product_id: productId, qty: parsed.data.qty, reason: raw.reason, notes: parsed.data.notes } };
 }

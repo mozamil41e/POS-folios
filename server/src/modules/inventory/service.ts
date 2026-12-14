@@ -1,5 +1,5 @@
 import { AUDIT_ACTIONS, MOVEMENT_TYPES, PRODUCT_IMAGE_MAX_BYTES, holdsStock, isPurchasable } from '../../../../shared/constants.ts';
-import { averageCost, costWithout, roundQty } from '../../../../shared/money.ts';
+import { averageCost, costWithout, roundMoney, roundQty } from '../../../../shared/money.ts';
 import type { Category, Product, ProductKind, ProductUnit, Unit } from '../../../../shared/types.ts';
 import { quantityFits, resolvePurchaseUnit } from '../../../../shared/units.ts';
 import { parsePurchaseUnits, parseUnit, parseUnitNames, toProductUnit, type PurchaseUnitInput } from '../../../../shared/schemas/units.ts';
@@ -12,11 +12,13 @@ import {
   parseOpeningStock,
   parseProduct,
   parseProductOrder,
+  parseWaste,
   type CategoryRef,
 } from '../../../../shared/schemas/inventory.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
 import { isDuplicateKey, isRowReferenced } from '../../db/errors.ts';
 import { kysely } from '../../db/kysely.ts';
+import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.ts';
 import { parseImage } from '../../shared/images.ts';
@@ -538,6 +540,65 @@ export async function recordMovement(raw: Raw, actor: Actor): Promise<number> {
           balance_after: balance,
           reference_no: movement.reference_no,
           notes: movement.notes,
+        },
+      },
+      at
+    );
+    return movementId;
+  });
+}
+
+/**
+ * Stock thrown away (owner, 2026-12-14, stage C; decisions 5a, C1a, C2a): the
+ * whole quantity leaves at once with one 'waste' movement, numbered WST-, its
+ * reason, and the product's cost now (its moving average, which waste does
+ * not change), so the loss stays what it was that day. Never more than the
+ * balance; never voided (a mistake is put right by a count adjustment).
+ * Returns the new movement's id.
+ */
+export async function recordWaste(raw: Raw, actor: Actor): Promise<number> {
+  const waste = valueOrThrow(parseWaste(raw));
+
+  return withTransaction(async (trx) => {
+    const product = await repo.products.findActiveById(trx, waste.product_id, { forUpdate: true });
+    if (!product) throw productNotFound();
+    if (!holdsStock(product)) throw productNotStocked();
+    checkQuantity('qty', waste.qty, await baseUnitOf(trx, product));
+    const balance = roundQty(product.stock_qty - waste.qty);
+    if (balance < 0) throw notEnoughOf(product, waste.qty);
+    // The number is taken only once the waste will be recorded: a refusal leaves no gap.
+    const referenceNo = await nextDocumentNumber(trx, 'WST');
+    const unitCost = product.cost_price ?? 0;
+    await repo.products.setStock(trx, product.id, balance);
+    const at = timestamp();
+    const movementId = await repo.movements.insert(trx, {
+      product_id: product.id,
+      type: MOVEMENT_TYPES.WASTE,
+      qty_delta: -waste.qty,
+      balance_after: balance,
+      reference_no: referenceNo,
+      notes: waste.notes,
+      created_at: at,
+      created_by: actor.user.id,
+      unit_cost: unitCost,
+      waste_reason: waste.reason,
+    });
+    await recordAudit(
+      trx,
+      actor,
+      {
+        action: AUDIT_ACTIONS.STOCK_WASTE,
+        entityId: movementId,
+        entityRef: `${referenceNo} · ${product.sku} · ${product.name_ar}`,
+        details: {
+          product_id: product.id,
+          qty: waste.qty,
+          reason: waste.reason,
+          notes: waste.notes,
+          balance_before: product.stock_qty,
+          balance_after: balance,
+          unit_cost: unitCost,
+          loss: roundMoney(waste.qty * unitCost),
         },
       },
       at

@@ -71,7 +71,7 @@ function renderReports(options: { load?: LoadReport; user?: ReturnType<typeof ad
         currentUser={options.user ?? admin()}
         settings={SETTINGS}
         products={[]}
-        onStockMovement={resolves(true)}
+        onRecordWaste={resolves(true)}
         onNotify={callback()}
         onLoadReport={options.load ?? fakeReports(REPORTS)}
         {...handlers}

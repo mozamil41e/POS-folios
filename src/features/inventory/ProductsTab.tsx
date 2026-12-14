@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownUp, Edit3, EyeOff, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDownUp, Edit3, EyeOff, PackageX, RotateCcw, Trash2 } from 'lucide-react';
 import { holdsStock } from '../../../shared/constants';
 import type { Product } from '../../../shared/types';
 import { useLang, useT } from '../../i18n-context';
@@ -21,6 +21,8 @@ interface ProductsTabProps {
   canAdjust: boolean;
   onEdit: (product: Product) => void;
   onAdjust: (product: Product) => void;
+  /** Stock thrown away (owner, 2026-12-14): the button shows only when given, for a product with stock. */
+  onWaste?: (product: Product) => void;
   /** Disable / enable and delete (owner, 2026-12-12): each button shows only when its handler is given. */
   onSetActive?: (product: Product, active: boolean) => Promise<boolean>;
   onDelete?: (product: Product) => Promise<boolean>;
@@ -29,7 +31,7 @@ interface ProductsTabProps {
 }
 
 /** The product list: search, the low / out of stock / disabled filter, and one row per product. */
-export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjust, onEdit, onAdjust, onSetActive, onDelete, onLoadInactive }: ProductsTabProps) {
+export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjust, onEdit, onAdjust, onWaste, onSetActive, onDelete, onLoadInactive }: ProductsTabProps) {
   const t = useInventoryWords();
   const common = useT();
   const lang = useLang();
@@ -159,6 +161,17 @@ export function ProductsTab({ products, pageSize, canViewCost, canEdit, canAdjus
                   >
                     <ArrowDownUp className="w-3 h-3" aria-hidden="true" />
                     {t.restockAction}
+                  </button>
+                )}
+                {p.active !== 0 && canAdjust && onWaste && holdsStock(p) && p.stock_qty > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onWaste(p)}
+                    aria-label={`${t.wasteTitle}: ${nameOf(p)}`}
+                    className={`${ICON_BUTTON} gap-1 px-2.5 border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-400 whitespace-nowrap`}
+                  >
+                    <PackageX className="w-3 h-3" aria-hidden="true" />
+                    {t.wasteAction}
                   </button>
                 )}
                 {p.active !== 0 && canEdit && (

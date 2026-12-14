@@ -150,6 +150,7 @@
 | الطريقة | المسار | الصلاحية | الوصف |
 |---|---|---|---|
 | `POST` | `/api/v1/stock-movements` | `inventory.adjust` | تسجيل حركة مخزون |
+| `POST` | `/api/v1/stock-movements/waste` | `inventory.adjust` | تسجيل تالف بسببه وتكلفته، برقم WST- |
 | `GET` | `/api/v1/stock-movements` | قراءة `movements` | حركات المخزون، الأحدث أولاً |
 
 ## Purchases

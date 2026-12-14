@@ -57,7 +57,7 @@ function renderReports(onNotify = callback()) {
         products={[]}
         onCreateVoucher={resolves(true)}
         onVoidVoucher={resolves(true)}
-        onStockMovement={resolves(true)}
+        onRecordWaste={resolves(true)}
         onNotify={onNotify}
         onLoadReport={fakeReports(REPORTS)}
       />

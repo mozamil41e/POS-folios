@@ -2,6 +2,7 @@ import type { AuditAction } from '../shared/constants';
 import { PERMISSION_GROUPS } from '../shared/permissions';
 import type { Language } from '../shared/types';
 import { formatMoney } from './i18n';
+import { WASTE_REASON_WORDS } from './waste';
 
 /**
  * Readable audit log details (R3.4, owner 2026-11-30): the field names and
@@ -19,6 +20,7 @@ export const ACTION_LABELS: Record<AuditAction, Text> = {
   'voucher.create': { ar: 'سند جديد', en: 'Voucher' },
   'voucher.void': { ar: 'إلغاء سند', en: 'Voucher voided' },
   'stock_movement.create': { ar: 'حركة مخزون يدوية', en: 'Stock movement' },
+  'stock_movement.waste': { ar: 'تسجيل تالف', en: 'Waste recorded' },
   'product.create': { ar: 'إضافة صنف', en: 'Product added' },
   'product.update': { ar: 'تعديل صنف', en: 'Product changed' },
   // Before 2026-12-12 this only hid a product; since then it deletes one that has no records.
@@ -126,7 +128,9 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
   },
   party_name: { label: { ar: 'الجهة', en: 'Party' } },
   voucher_date: { label: { ar: 'تاريخ السند', en: 'Voucher date' } },
-  reason: { label: { ar: 'السبب', en: 'Reason' } },
+  // A void's reason is free text; waste keeps one of its codes (2026-12-14), shown in words.
+  reason: { label: { ar: 'السبب', en: 'Reason' }, value: choices(WASTE_REASON_WORDS) },
+  loss: { label: { ar: 'قيمة الخسارة', en: 'Loss' }, value: money },
   // Stock
   product_id: { label: { ar: 'رقم الصنف', en: 'Product no.' } },
   type: {
@@ -140,6 +144,7 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
       production_out: { ar: 'استهلاك إنتاج', en: 'used in production' },
       production_in: { ar: 'ناتج إنتاج', en: 'produced' },
       production_void: { ar: 'إلغاء إنتاج', en: 'production voided' },
+      waste: { ar: 'تالف', en: 'waste' },
     }),
   },
   qty_delta: { label: { ar: 'الكمية', en: 'Quantity' } },

@@ -422,6 +422,7 @@ function PosWorkspace({
                 onCreateProduct={inventory.createProduct}
                 onUpdateProduct={inventory.updateProduct}
                 onStockMovement={inventory.stockMovement}
+                onRecordWaste={inventory.recordWaste}
                 onSetProductActive={inventory.setProductActive}
                 onDeleteProduct={inventory.deleteProduct}
                 onLoadInactiveProducts={inventory.loadInactiveProducts}
@@ -482,7 +483,8 @@ function PosWorkspace({
                 roles={data.roles ?? []}
                 onCreateVoucher={settingsSaves.createVoucher}
                 onVoidVoucher={settingsSaves.voidVoucher}
-                onStockMovement={inventory.stockMovement}
+                onRecordWaste={inventory.recordWaste}
+                units={data.units ?? []}
                 onUpdateSettings={settingsSaves.updateSettings}
                 onCreateUser={accounts.createUser}
                 onUpdateUser={accounts.updateUser}

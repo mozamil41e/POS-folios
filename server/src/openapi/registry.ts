@@ -1,3 +1,4 @@
+import { WASTE_REASONS } from '../../../shared/constants.ts';
 import { ALL_PERMISSION_KEYS, type VisibleDataKey } from '../../../shared/permissions.ts';
 import { EMAIL_PATTERN, FULL_NAME_MAX_LENGTH, FULL_NAME_MIN_LENGTH, loginFields, newPasswordField, setupFields } from '../../../shared/schemas/auth.ts';
 import { INPUT_LIMITS } from '../../../shared/schemas/common.ts';
@@ -226,6 +227,16 @@ const movementBody = object(
   ['product_id', 'type', 'qty']
 );
 
+const wasteBody = object(
+  {
+    product_id: integer('An active product that holds stock (not a dish).'),
+    qty: number(`Above 0, in the base unit: whole for pieces and packages, up to 3 decimals for a weight or a volume; at most the balance.`),
+    reason: enumOf([...WASTE_REASONS], 'expired, spoiled, leftover (no longer fit to sell), broken (or spilt), other.'),
+    notes: string(`${len(INPUT_LIMITS.notes)} Required when the reason is other.`),
+  },
+  ['product_id', 'qty', 'reason']
+);
+
 const purchaseBody = fromZod(headerFields, {
   pick: ['supplier_id', 'supplier_invoice_no', 'payment_status', 'paid_amount', 'notes', 'prices_include_vat', 'items'],
   required: ['supplier_id', 'items'],
@@ -415,6 +426,7 @@ export const ROUTES: readonly RouteDoc[] = [
 
   // ------------------------------------------------------------------ stock
   { method: 'post', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Record a stock movement', summaryAr: 'تسجيل حركة مخزون', access: perm('inventory.adjust'), body: movementBody, success: { status: 201, data: 'StockMovement' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_STOCKED', 'INSUFFICIENT_STOCK'], example: { body: { product_id: 1, type: 'adjustment', qty: -2, notes: 'تالف' } } },
+  { method: 'post', path: '/api/v1/stock-movements/waste', tag: 'Stock', summary: "Throw stock away with its reason: one 'waste' movement numbered WST-, at the product's cost now (the loss); never more than the balance, never voided (a count adjustment puts a mistake right)", summaryAr: 'تسجيل تالف بسببه وتكلفته، برقم WST-', access: perm('inventory.adjust'), body: wasteBody, success: { status: 201, data: 'StockMovement' }, errors: [VALIDATION, 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_STOCKED', 'INSUFFICIENT_STOCK'], example: { body: { product_id: 1, qty: 3, reason: 'expired', notes: 'انتهت صلاحيته' } } },
   { method: 'get', path: '/api/v1/stock-movements', tag: 'Stock', summary: 'Stock movements, newest first', summaryAr: 'حركات المخزون، الأحدث أولاً', access: view('movements'), paged: true, success: { status: 200, data: 'StockMovement', list: true }, example: {} },
 
   // -------------------------------------------------------------- purchases
