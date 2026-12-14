@@ -28,7 +28,8 @@ export function StockMovementModal({ product, unit, onSubmit, onClose }: StockMo
   const isAr = lang === 'ar';
   const decimals = takesDecimals(unit);
   const [type, setType] = useState<MovementType>('purchase');
-  const [qty, setQty] = useState('10');
+  // Empty, to be typed: no sample quantity (owner, 2026-12-14).
+  const [qty, setQty] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 

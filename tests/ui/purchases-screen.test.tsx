@@ -175,19 +175,25 @@ describe('a new purchase invoice', () => {
     expect((within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('adds 10 of a product at its cost, and 10 more when added again', () => {
-    renderPurchases();
+  // Owner, 2026-12-14: no sample quantity of 10; the quantity is typed.
+  it('adds a product at its cost with its quantity empty, sends nothing empty, and adds one more when added again', () => {
+    const { onCreatePurchase, onNotify } = renderPurchases();
     open();
     addItem();
     const inputs = () => within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
-    expect(inputs()[0].value).toBe('10');
+    expect(inputs()[0].value).toBe('');
     // The cost 40 before VAT is offered with its VAT, as the prices include VAT by default (owner, 2026-12-12).
     expect(inputs()[1].value).toBe('46');
+    // The browser stops at the empty quantity; past it, the form itself refuses (it would go as 1).
+    fireEvent.submit(dialog().querySelector('form')!);
+    expect(onNotify).toHaveBeenCalledWith('اكتب كمية كل صنف في الفاتورة', 'error');
+    expect(onCreatePurchase).not.toHaveBeenCalled();
+    fireEvent.change(inputs()[0], { target: { value: '10' } });
     // 10 × 46 = 460.00
     expect(lineRow(RICE.name_ar).textContent).toContain('460.00');
     addItem();
-    expect(inputs()[0].value).toBe('20');
-    expect(dialog().textContent).toMatch(/920\.00/);
+    expect(inputs()[0].value).toBe('11');
+    expect(dialog().textContent).toMatch(/506\.00/);
   });
 
   it('sends the supplier, the payment state and every line as typed, then closes', async () => {
@@ -203,6 +209,7 @@ describe('a new purchase invoice', () => {
     const rice = within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
     fireEvent.change(rice[0], { target: { value: '3' } });
     fireEvent.change(rice[1], { target: { value: '38.5' } });
+    fireEvent.change(within(lineRow(WATER.name_ar)).getAllByRole('spinbutton')[0], { target: { value: '10' } });
     fireEvent.change(within(dialog()).getByPlaceholderText('ملاحظات التوريد (اختياري)...'), { target: { value: 'تسليم صباحي' } });
     // 3 × 38.5 = 115.50 and 10 × 1.25 = 12.50: net 128.00, VAT 17.33 (15% on the rice only), total 145.33
     expect(dialog().textContent).toMatch(/128\.00/);
@@ -252,6 +259,7 @@ describe('a new purchase invoice', () => {
     const { onCreatePurchase } = renderPurchases({ ok: false });
     open();
     addItem();
+    fireEvent.change(within(lineRow(RICE.name_ar)).getAllByRole('spinbutton')[0], { target: { value: '10' } });
     fireEvent.change(field('حالة السداد'), { target: { value: 'partial' } });
     const upFront = within(dialog()).getByText('المبلغ المدفوع مقدماً (ر.س):').parentElement!.querySelector('input')!;
     fireEvent.change(upFront, { target: { value: '100' } });
@@ -429,6 +437,7 @@ describe('a new supplier', () => {
     expect(invoiceField('المورد').value).toBe('7');
     expect(invoiceField('رقم فاتورة المورد').value).toBe('B-1');
     expect(within(dialog()).getByText(RICE.name_ar)).toBeTruthy();
+    fireEvent.change(within(within(dialog()).getByText(RICE.name_ar).closest('tr')!).getAllByRole('spinbutton')[0], { target: { value: '10' } });
     fireEvent.click(within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }));
     await waitFor(() => expect(onCreatePurchase).toHaveBeenCalledWith(expect.objectContaining({ supplier_id: 7, supplier_invoice_no: 'B-1' })));
   });

@@ -75,7 +75,7 @@ export function PurchaseLines({ lines, products = NONE, units = NONE, pricesIncl
                 <tr key={line.product_id}>
                   <td className="py-2.5 px-3">
                     <span className="block font-medium">{name}</span>
-                    {received && (
+                    {received && line.qty > 0 && (
                       <span className={`block mt-0.5 text-[11px] ${received.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}`}>
                         {received.ok
                           ? `${t.entersStock(String(received.value.baseQty), baseName)} · ${t.costPerBase(
@@ -95,7 +95,8 @@ export function PurchaseLines({ lines, products = NONE, units = NONE, pricesIncl
                         step={qtyStep(unit)}
                         onKeyDown={numberKeys({ decimal: decimals })}
                         aria-label={t.lineQty(name)}
-                        value={line.qty}
+                        required
+                        value={line.qty > 0 ? line.qty : ''}
                         onChange={(e) => onChange(line.product_id, { qty: decimals ? Math.max(0, Number(e.target.value)) : Math.max(1, Number(e.target.value)) })}
                         className={`${CELL_INPUT} w-20 text-center`}
                       />

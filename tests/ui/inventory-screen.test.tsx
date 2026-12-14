@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
 import type { AuthUser, Category, Language, PermissionKey, Product, StockMovement } from '../../shared/types.ts';
-import { CATEGORIES, PRODUCT, admin, makeUser, resolves } from './fixtures.ts';
+import { CATEGORIES, PRODUCT, admin, makeUser, resolves, typeProductNumbers } from './fixtures.ts';
 
 // jsdom draws no pictures: the crop and shrink (src/images.ts) answer as the browser would.
 const prepared = vi.hoisted(() => ({ result: { ok: true, dataUrl: 'data:image/jpeg;base64,/9j/4AAQ' } as { ok: true; dataUrl: string } | { ok: false; reason: 'NOT_AN_IMAGE' | 'TOO_LARGE' } }));
@@ -178,11 +178,21 @@ describe('the product form', () => {
   const openNew = () => fireEvent.click(screen.getByRole('button', { name: '+ إضافة صنف جديد' }));
   const save = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'حفظ الصنف' }));
 
-  it('adds a product with the defaults it offers, and closes', async () => {
+  // Owner, 2026-12-14: no sample prices or quantities; the barcode is still suggested and VAT starts at 15%.
+  it('starts a new product with its prices and quantities empty, saves none of them empty, and sends what was typed', async () => {
     const { onCreateProduct } = renderInventory();
     openNew();
     expect(screen.getByRole('dialog', { name: 'إضافة صنف جديد للمخزون' })).toBeTruthy();
+    for (const label of ['سعر التكلفة', 'سعر البيع (شامل الضريبة)', 'الرصيد الافتتاحي', 'حد التنبيه الأدنى']) expect(field(label).value).toBe('');
+    expect(field('نسبة الضريبة %').value).toBe('15');
+    expect(field('SKU / Barcode').value).toMatch(/^6281007\d{6}$/);
     fireEvent.change(field('الاسم بالعربية'), { target: { value: 'كبسة لحم' } });
+    // The browser stops at the first empty field; past it, the form itself refuses and says which.
+    fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+    expect(within(screen.getByRole('dialog')).getAllByText('اكتب الرقم (0 إن لم يكن)')).toHaveLength(4);
+    expect(onCreateProduct).not.toHaveBeenCalled();
+    typeProductNumbers();
+    expect(within(screen.getByRole('dialog')).queryByText('اكتب الرقم (0 إن لم يكن)')).toBeNull();
     save();
     await waitFor(() =>
       expect(onCreateProduct).toHaveBeenCalledWith({
@@ -217,6 +227,7 @@ describe('the product form', () => {
     expect(dialog.textContent).toContain('دون مسافات ودون حروف عربية');
     expect(dialog.textContent).toContain('بالحروف الإنجليزية فقط، دون حروف عربية');
     expect(dialog.textContent).not.toContain('يجب أن يحتوي على حروف عربية');
+    typeProductNumbers();
     save();
     expect(dialog.textContent).toContain('يجب أن يحتوي على حروف عربية');
     expect(onCreateProduct).not.toHaveBeenCalled();
@@ -236,6 +247,7 @@ describe('the product form', () => {
     fireEvent.change(field('الاسم بالعربية'), { target: { value: 'ماء' } });
     fireEvent.change(field('نسبة الضريبة %'), { target: { value: '0' } });
     fireEvent.change(field('تاريخ الانتهاء (اختياري)'), { target: { value: '2027-01-31' } });
+    typeProductNumbers();
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ tax_rate: 0, tax_category: 'Z', expiry_date: '2027-01-31' })));
   });
@@ -244,6 +256,7 @@ describe('the product form', () => {
     const { onCreateProduct } = renderInventory({ ok: false });
     openNew();
     fireEvent.change(field('الاسم بالعربية'), { target: { value: 'كبسة لحم' } });
+    typeProductNumbers();
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalled());
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -285,6 +298,7 @@ describe('the product form', () => {
     fireEvent.change(screen.getByLabelText('اسم تصنيف جديد'), { target: { value: 'مشروبات ساخنة' } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'إضافة' }));
     await waitFor(() => expect(onCreateCategory).toHaveBeenCalledWith({ name_ar: 'مشروبات ساخنة', name_en: '' }));
+    typeProductNumbers();
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ category_id: 9 })));
   });
@@ -309,6 +323,7 @@ describe("the product's picture", () => {
     pick('اختيار صورة');
     await waitFor(() => expect(preview()?.getAttribute('src')).toBe('data:image/jpeg;base64,/9j/4AAQ'));
     fireEvent.change(field('الاسم بالعربية'), { target: { value: 'برجر' } });
+    typeProductNumbers();
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ name_ar: 'برجر' }), 'data:image/jpeg;base64,/9j/4AAQ'));
   });
@@ -355,13 +370,14 @@ describe("the product's picture", () => {
 describe('a stock movement', () => {
   const openMovement = () => fireEvent.click(within(row(PRODUCT.sku)).getByRole('button', { name: /توريد \/ تعديل/ }));
 
-  it('starts as a purchase of 10 and shows the current balance', () => {
+  it('starts as a purchase with its quantity empty and shows the current balance', () => {
     renderInventory();
     openMovement();
     const dialog = screen.getByRole('dialog', { name: `تحديث مخزون: ${PRODUCT.name_ar}` });
     expect(dialog.textContent).toContain('الرصيد الحالي:20');
     expect(field('نوع العملية').value).toBe('purchase');
-    expect(field('الكمية').value).toBe('10');
+    // No sample quantity (owner, 2026-12-14).
+    expect(field('الكمية').value).toBe('');
   });
 
   it('sends an adjustment with its quantity and notes, then closes', async () => {

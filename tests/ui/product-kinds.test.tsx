@@ -6,7 +6,7 @@ import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { Product } from '../../shared/types.ts';
-import { CATEGORIES, CUSTOMER, PRODUCT, SETTINGS, admin, callback, cashier, fakeExport, fakeLedger, resolves, withQueries } from './fixtures.ts';
+import { CATEGORIES, CUSTOMER, PRODUCT, SETTINGS, admin, callback, cashier, fakeExport, fakeLedger, resolves, typeProductNumbers, withQueries } from './fixtures.ts';
 
 // Product kinds (owner, 2026-12-01): a dish is sold without stock, a raw
 // material is bought and counted but never shown for sale.
@@ -92,6 +92,7 @@ describe('the inventory screen', () => {
     expect(hasField('الرصيد الافتتاحي')).toBe(false);
     expect(hasField('حد التنبيه الأدنى')).toBe(false);
     expect(hasField('سعر البيع (شامل الضريبة)')).toBe(true);
+    typeProductNumbers();
     save();
     await waitFor(() =>
       expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ name_ar: 'كبسة', kind: 'dish', stock_qty: 0, min_stock_alert: 0, sell_price: 15 }))
@@ -104,6 +105,7 @@ describe('the inventory screen', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'مادة خام' }));
     expect(hasField('سعر البيع (شامل الضريبة)')).toBe(false);
     expect(hasField('الرصيد الافتتاحي')).toBe(true);
+    typeProductNumbers();
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalledWith(expect.objectContaining({ name_ar: 'رز', kind: 'raw', sell_price: 0, stock_qty: 25 })));
   });

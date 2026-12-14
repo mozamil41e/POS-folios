@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import type { Product, Supplier, Unit } from '../../shared/types.ts';
-import { CATEGORIES, PRODUCT, admin, callback, resolves } from './fixtures.ts';
+import { CATEGORIES, PRODUCT, admin, callback, resolves, typeProductNumbers } from './fixtures.ts';
 
 // Units of measure on the screens (owner, 2026-12-13, stage A): the product's
 // base unit and purchase units, the units tab, and a purchase line bought in
@@ -73,6 +73,7 @@ describe('the product form with units', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: '+ وحدة شراء' }));
     fireEvent.change(screen.getByLabelText('وحدة الشراء 1'), { target: { value: String(CARTON.id) } });
     fireEvent.change(screen.getByLabelText('كم حبة في وحدة الشراء 1'), { target: { value: '36' } });
+    typeProductNumbers();
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalled());
     const payload = onCreateProduct.mock.calls[0][0] as Record<string, unknown>;
@@ -93,6 +94,7 @@ describe('the product form with units', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: '+ وحدة شراء' }));
     fireEvent.change(screen.getByLabelText('وحدة الشراء 2'), { target: { value: String(CARTON.id) } });
     fireEvent.click(within(dialog()).getAllByRole('checkbox', { name: 'يُكتب الوزن الفعلي عند الاستلام' })[0]);
+    typeProductNumbers();
     save();
     await waitFor(() => expect(onCreateProduct).toHaveBeenCalled());
     expect((onCreateProduct.mock.calls[0][0] as Record<string, unknown>).purchase_units).toEqual([

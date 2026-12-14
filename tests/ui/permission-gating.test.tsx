@@ -6,7 +6,7 @@ import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.ts
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { AuthUser } from '../../shared/types.ts';
-import { admin, callback, cashier, fakeExport, fakeLedger, INVOICE, makeUser, PRODUCT, resolves, SETTINGS, withQueries } from './fixtures.ts';
+import { admin, callback, cashier, fakeExport, fakeLedger, INVOICE, makeUser, PRODUCT, resolves, SETTINGS, typeProductNumbers, withQueries } from './fixtures.ts';
 
 // The server already refuses these actions (requirePermission); these tests
 // cover the reported bug: a cashier was still shown the buttons.
@@ -87,6 +87,7 @@ describe('inventory buttons (R1.6)', () => {
   it('keeps the product form open when saving fails, and closes it on success', async () => {
     const failing = renderInventory(admin(), false);
     fireEvent.click(button('+ Add Product')!);
+    typeProductNumbers('en');
     fireEvent.submit(screen.getByRole('button', { name: 'Save Product' }).closest('form')!);
     await waitFor(() => expect(failing.onCreateProduct).toHaveBeenCalledTimes(1));
     expect(button('Save Product')).not.toBeNull();
@@ -95,6 +96,7 @@ describe('inventory buttons (R1.6)', () => {
   it('closes the product form after a successful save', async () => {
     const ok = renderInventory(admin(), true);
     fireEvent.click(button('+ Add Product')!);
+    typeProductNumbers('en');
     fireEvent.submit(screen.getByRole('button', { name: 'Save Product' }).closest('form')!);
     await waitFor(() => expect(button('Save Product')).toBeNull());
     expect(ok.onCreateProduct).toHaveBeenCalledTimes(1);

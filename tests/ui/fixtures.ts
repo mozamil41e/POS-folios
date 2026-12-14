@@ -1,6 +1,6 @@
 import { createElement, type ReactElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { riyadhDayOf } from '../../shared/dates.ts';
 import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
@@ -315,4 +315,20 @@ export function fakeReports(reports: Partial<ServerReports> = {}) {
     return all[name];
   };
   return Object.assign(load, { asked });
+}
+
+/**
+ * A new product's prices and quantities start empty (owner, 2026-12-14): a
+ * test types the numbers the form used to offer (cost 10.00, price 15.00,
+ * opening stock 25, alert at 10), in the fields the form shows for its kind.
+ */
+export function typeProductNumbers(lang: 'ar' | 'en' = 'ar', values = { cost: '10.00', price: '15.00', stock: '25', min: '10' }): void {
+  const labels =
+    lang === 'ar'
+      ? { cost: 'سعر التكلفة', price: 'سعر البيع (شامل الضريبة)', stock: 'الرصيد الافتتاحي', min: 'حد التنبيه الأدنى' }
+      : { cost: 'Cost Price', price: 'Sell Price (Incl. VAT)', stock: 'Initial Stock', min: 'Low Stock Alert' };
+  for (const key of ['cost', 'price', 'stock', 'min'] as const) {
+    const input = screen.queryByLabelText(labels[key], { selector: 'input' });
+    if (input) fireEvent.change(input, { target: { value: values[key] } });
+  }
 }

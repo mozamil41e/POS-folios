@@ -9,9 +9,6 @@ import type { DraftLine, PurchasePayload } from './types';
  * what it adds to stock, with the rule the server applies (shared/units.ts).
  */
 
-/** A product is added 10 at a time in its base unit, 1 at a time in a purchase unit. */
-const ADD_QTY = 10;
-
 export interface LineUnits {
   base: Unit | undefined;
   /** The base unit first, then its purchase units. */
@@ -54,7 +51,9 @@ export function startingLine(product: Product, units: readonly Unit[], pricesInc
     sku: product.sku,
     name_ar: product.name_ar,
     name_en: product.name_en,
-    qty: preferred ? 1 : ADD_QTY,
+    // One of its default purchase unit; in its base unit the quantity is left
+    // empty (0) to be typed, never a sample 10 (owner, 2026-12-14).
+    qty: preferred ? 1 : 0,
     unit_cost: offeredPrice(product, factorOf(unitId, base, purchaseUnits), pricesIncludeVat),
     tax_rate: product.tax_rate,
     unit_id: unitId,

@@ -64,11 +64,14 @@ function initialForm(product: Product | null, categories: Category[], units: rea
     base_unit_id: String(units.find((u) => u.code === 'piece')?.id ?? ''),
     unit_ar: 'عبوة',
     unit_en: 'Pack',
-    cost_price: '10.00',
-    sell_price: '15.00',
+    // Prices and quantities start empty, to be typed for this product: the
+    // template's sample numbers (10, 15, 25, 10) were saved unnoticed (owner,
+    // 2026-12-14). VAT starts at the usual 15%.
+    cost_price: '',
+    sell_price: '',
     tax_rate: '15',
-    stock_qty: '25',
-    min_stock_alert: '10',
+    stock_qty: '',
+    min_stock_alert: '',
     expiry_date: '',
     // Stocked, as every new product was before kinds (owner, 2026-12-01).
     kind: 'stocked',
@@ -153,7 +156,7 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!ok || saving) return;
+    if (!ok || numbersMissing || saving) return;
     setSaving(true);
     try {
       const payload = payloadOf(form, purchaseRows, units);
@@ -190,6 +193,17 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
       setAddingCategory(false);
     }
   };
+
+  // The numbers the form shows must be typed: an empty one is never saved as 0.
+  const emptyNumber = (key: 'cost_price' | 'sell_price' | 'stock_qty' | 'min_stock_alert', shown: boolean) => shown && form[key].trim() === '';
+  const missing = {
+    cost_price: emptyNumber('cost_price', true),
+    sell_price: emptyNumber('sell_price', form.kind !== 'raw'),
+    stock_qty: emptyNumber('stock_qty', !product && form.kind !== 'dish'),
+    min_stock_alert: emptyNumber('min_stock_alert', form.kind !== 'dish'),
+  };
+  const numbersMissing = Object.values(missing).some(Boolean);
+  const missingError = (key: keyof typeof missing) => (tried && missing[key] ? t.numberRequired : undefined);
 
   // What the customer pays includes VAT (D5): show what is inside it.
   const split = splitVatInclusive(Math.max(0, Number(form.sell_price) || 0), Number(form.tax_rate) || 0);
@@ -292,7 +306,7 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
             {(field) => <input {...field} type="text" maxLength={120} value={form.name_en} onChange={(e) => set('name_en', e.target.value)} className={FIELD_CLASS} />}
           </FormField>
 
-          <FormField label={t.costPrice}>
+          <FormField label={t.costPrice} error={missingError('cost_price')}>
             {(field) => (
               // 6 decimals as stored (DECIMAL(14,6)): an average cost per piece
               // (0.833333) must save as it is, not be refused by the browser.
@@ -300,7 +314,7 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
             )}
           </FormField>
           {form.kind !== 'raw' && (
-            <FormField label={t.sellPriceInclVat} hint={t.sellPriceSplit(formatMoney(split.net, lang), formatMoney(split.vat, lang))}>
+            <FormField label={t.sellPriceInclVat} error={missingError('sell_price')} hint={t.sellPriceSplit(formatMoney(split.net, lang), formatMoney(split.vat, lang))}>
               {(field) => (
                 <input {...field} required type="number" inputMode="decimal" step="0.01" min="0.01" onKeyDown={numberKeys()} value={form.sell_price} onChange={(e) => set('sell_price', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
@@ -308,14 +322,14 @@ export function ProductFormModal({ product, categories, units = NO_UNITS, onCrea
           )}
 
           {!product && form.kind !== 'dish' && (
-            <FormField label={t.initialStock}>
+            <FormField label={t.initialStock} error={missingError('stock_qty')}>
               {(field) => (
                 <input {...field} required type="number" inputMode={decimals ? 'decimal' : 'numeric'} min="0" step={qtyStep(base)} onKeyDown={numberKeys({ decimal: decimals })} value={form.stock_qty} onChange={(e) => set('stock_qty', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}
             </FormField>
           )}
           {form.kind !== 'dish' && (
-            <FormField label={t.minStock}>
+            <FormField label={t.minStock} error={missingError('min_stock_alert')}>
               {(field) => (
                 <input {...field} required type="number" inputMode={decimals ? 'decimal' : 'numeric'} min="0" step={qtyStep(base)} onKeyDown={numberKeys({ decimal: decimals })} value={form.min_stock_alert} onChange={(e) => set('min_stock_alert', e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               )}

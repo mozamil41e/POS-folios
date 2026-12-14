@@ -73,7 +73,7 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
     const fresh = startingLine(product, units, pricesIncludeVat);
     setLines((prev) =>
       prev.some((l) => l.product_id === product.id)
-        ? prev.map((l) => (l.product_id === product.id ? { ...l, qty: l.qty + (l.unit_id === null ? 10 : 1) } : l))
+        ? prev.map((l) => (l.product_id === product.id ? { ...l, qty: l.qty + 1 } : l))
         : [...prev, fresh]
     );
   };
@@ -82,6 +82,11 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
     e.preventDefault();
     if (!supplierId || lines.length === 0) {
       onNotify(t.needSupplierAndLine, 'error');
+      return;
+    }
+    // A line left empty is never sent (it would go as 1 of a whole unit).
+    if (lines.some((l) => !(l.qty > 0))) {
+      onNotify(t.needLineQty, 'error');
       return;
     }
     if (saving) return;

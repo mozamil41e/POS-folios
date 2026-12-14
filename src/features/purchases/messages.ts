@@ -87,6 +87,7 @@ const ar = {
   cancel: 'إلغاء',
   savePurchase: 'اعتماد فاتورة الشراء وتوريد المخزون',
   needSupplierAndLine: 'اختر المورد وأضف صنفاً واحداً على الأقل',
+  needLineQty: 'اكتب كمية كل صنف في الفاتورة',
   // An invoice's details
   colCost: 'التكلفة قبل الضريبة',
   paidSoFar: 'المدفوع:',
@@ -191,6 +192,7 @@ const en: typeof ar = {
   cancel: 'Cancel',
   savePurchase: 'Save Purchase & Restock Inventory',
   needSupplierAndLine: 'Select a supplier and add at least one item',
+  needLineQty: 'Type the quantity of every item on the invoice',
   colCost: 'Unit Cost excl. VAT',
   paidSoFar: 'Paid:',
   due: 'Due:',
