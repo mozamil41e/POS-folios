@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthUser, Language, OrganizationSettings, Product, Unit } from '../../../shared/types';
 import { holdsStock } from '../../../shared/constants';
 import { canViewCost, hasPermission } from '../../../shared/permissions';
-import { riyadhToday } from '../../../shared/dates';
+import { riyadhDateTime, riyadhToday } from '../../../shared/dates';
 import type { ReportQuery } from '../../../shared/schemas/reports';
 import { WasteModal } from '../inventory/WasteModal';
 import type { WastePayload } from '../inventory/types';
@@ -86,6 +86,8 @@ export function ReportsCenterView({
   const changeFilters = (change: Partial<ReportFilterState>) => setFilters((prev) => ({ ...prev, ...change }));
   const { fromDate, toDate, search, selectedProductId, expiryDaysFilter, kindFilter } = filters;
   const [showWastageModal, setShowWastageModal] = useState(false);
+  // When the print was asked: the paper of a report without a period is as of then.
+  const [printedAt, setPrintedAt] = useState('');
 
   // The sales, returns, purchases, vouchers and stock movement reports come
   // from the server, over every document of the period (R6.1b/c/d, owner
@@ -193,7 +195,10 @@ export function ReportsCenterView({
         onNewVoucher={voucher.open}
         onRecordWaste={() => setShowWastageModal(true)}
         onExport={handleExportCsv}
-        onPrint={reportSheet.print}
+        onPrint={() => {
+          setPrintedAt(riyadhDateTime(new Date().toISOString()));
+          reportSheet.print();
+        }}
       />
       <ReportFilters lang={lang} dataset={dataset} products={products} filters={filters} onChange={changeFilters} />
       <ReportTable
@@ -219,7 +224,7 @@ export function ReportsCenterView({
           onClose={() => setShowWastageModal(false)}
         />
       )}
-      <ReportPrintSheet control={reportSheet} lang={lang} settings={settings} dataset={dataset} rows={filteredRows} periodLabel={periodLabel} />
+      <ReportPrintSheet control={reportSheet} lang={lang} settings={settings} dataset={dataset} rows={filteredRows} periodLabel={periodLabel} printedAt={printedAt} />
     </div>
   );
 }

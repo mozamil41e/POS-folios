@@ -15,10 +15,16 @@ interface ReportPrintSheetProps {
   rows: ReportRow[];
   /** The period chosen, as the head writes it. */
   periodLabel: string;
+  /** When the print was asked, Riyadh's YYYY-MM-DD HH:mm: what a report without a period is as of. */
+  printedAt: string;
 }
 
-/** The report on paper (R4.6g): the store and the period, the indicators, then every row and the totals. */
-export function ReportPrintSheet({ control, lang, settings, dataset, rows, periodLabel }: ReportPrintSheetProps) {
+/**
+ * The report on paper (R4.6g): the store and the period, the indicators, then
+ * every row and the totals. A report without a period (the stock as it is now,
+ * the balance sheet) says when it was printed instead (owner, 2026-12-15).
+ */
+export function ReportPrintSheet({ control, lang, settings, dataset, rows, periodLabel, printedAt }: ReportPrintSheetProps) {
   const isAr = lang === 'ar';
   const w = reportsMessages[lang];
   return (
@@ -33,7 +39,15 @@ export function ReportPrintSheet({ control, lang, settings, dataset, rows, perio
         <div>
           <div className="report-title">{dataset.title}</div>
           <div>
-            {w.period} {periodLabel}
+            {dataset.supportsDateFilter ? (
+              <>
+                {w.period} {periodLabel}
+              </>
+            ) : (
+              <>
+                {w.asOf} {printedAt}
+              </>
+            )}
           </div>
         </div>
       </div>

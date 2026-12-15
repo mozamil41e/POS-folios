@@ -144,7 +144,9 @@ export function stockReportDataset(report: ReportId, products: Product[], filter
     }
 
     case 'low_stock': {
-      const lowItems = products.filter((p) => holdsStock(p) && p.stock_qty <= p.min_stock_alert);
+      // The share is of the products that hold stock: a dish has none to run short of (owner, 2026-12-15).
+      const stocked = products.filter(holdsStock);
+      const lowItems = stocked.filter((p) => p.stock_qty <= p.min_stock_alert);
       const outCount = lowItems.filter((p) => p.stock_qty <= 0).length;
       const reorderCost = lowItems.reduce((s, p) => s + Math.max(0, p.min_stock_alert * 2 - p.stock_qty) * (p.cost_price ?? 0), 0);
       return {
@@ -157,7 +159,7 @@ export function stockReportDataset(report: ReportId, products: Product[], filter
           { label: w.lowCount, value: String(lowItems.length), tone: 'amber' },
           { label: w.outCount, value: String(outCount), tone: 'red' },
           { label: w.restockCost, value: money(reorderCost), tone: 'slate' },
-          { label: w.alertRatio, value: `${products.length > 0 ? ((lowItems.length / products.length) * 100).toFixed(1) : '0'}%`, tone: 'amber' },
+          { label: w.alertRatio, value: `${stocked.length > 0 ? ((lowItems.length / stocked.length) * 100).toFixed(1) : '0'}%`, tone: 'amber' },
         ],
         columns: [
           { key: 'sku', label: w.sku, align: 'start', mono: true },

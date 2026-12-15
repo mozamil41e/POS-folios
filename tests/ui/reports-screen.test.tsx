@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReportsCenterView } from '../../src/features/reports/ReportsCenterView.tsx';
 import type { LoadReport } from '../../src/features/reports/server-reports.ts';
-import { riyadhDate, riyadhToday } from '../../shared/dates.ts';
+import { riyadhDate, riyadhDateTime, riyadhToday } from '../../shared/dates.ts';
 import type { Language, Product, ServerReports } from '../../shared/types.ts';
 import { PRODUCT, SETTINGS, admin, callback, catchFiles, fakeReports, makeUser, resolves, withQueries } from './fixtures.ts';
 
@@ -11,7 +11,10 @@ import { PRODUCT, SETTINGS, admin, callback, catchFiles, fakeReports, makeUser, 
 // the directory, the period, the search, the three reports about the stock as
 // it is now, the export, the voucher window and the print sheet, in Arabic
 // and English. The split moves the screen into src/features/reports/ and must
-// leave every line of this file true.
+// leave every line of this file true. Three things it showed were then put
+// right (owner, 2026-12-15): the void column is titled "إلغاء", a report
+// without a period prints when it was printed, and the low-stock share counts
+// only the products that hold stock.
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -216,16 +219,24 @@ describe('the stock as it is now', () => {
     expect(row('MEAT').querySelectorAll('td')[8].className).toContain('text-emerald-700');
   });
 
-  it('suggests twice the alert less the stock, and counts the shortages against every product', () => {
+  it('suggests twice the alert less the stock, and counts the shortages against the products that hold stock', () => {
     renderReports();
     openReport('تقرير النواقص');
     expect(row('WATER').textContent).toMatch(/70.*100.*130/);
     expect(row('SKEWER').textContent).toMatch(/12.*20.*28/);
     // 130 × 0.833333 + 28 × 3.395 = 203.39
     expect(kpi('تكلفة إعادة التعبئة المقدرة')).toContain('203.39');
-    // Two of the four products, the dish counted too.
-    expect(kpi('نسبة الأصناف الحرجة')).toContain('50.0%');
+    // Two of the three products that hold stock: the dish has none to run short of.
+    expect(kpi('نسبة الأصناف الحرجة')).toContain('66.7%');
     expect(kpi('أصناف تحت الحد الأدنى')).toContain('2');
+  });
+
+  it('gives no share when no product holds stock', () => {
+    renderReports({ products: [DISH] });
+    openReport('تقرير النواقص');
+    expect(kpi('نسبة الأصناف الحرجة')).toContain('0%');
+    expect(kpi('نسبة الأصناف الحرجة')).not.toContain('0.0%');
+    expect(kpi('أصناف تحت الحد الأدنى')).toContain('0');
   });
 
   it('lists the products expiring within the days chosen, the nearest first', () => {
@@ -379,7 +390,7 @@ describe('voiding a voucher', () => {
     const { onVoidVoucher, onNotify } = renderReports();
     openReport('تقرير سندات القبض والصرف');
     await screen.findByText('PAY-2026-00006');
-    expect(screen.getByRole('columnheader', { name: 'حذف' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'إلغاء' })).toBeTruthy();
     fireEvent.click(voidButton());
     expect(window.prompt).toHaveBeenCalledWith('سبب إلغاء السند (مطلوب). السند الملغى يبقى ظاهراً ولا يدخل في أي مجموع.');
     expect(onVoidVoucher).not.toHaveBeenCalled();
@@ -440,14 +451,18 @@ describe('the print sheet', () => {
     const print = stubPrint();
     renderReports();
     openReport('تقرير جرد المخازن');
+    const before = riyadhDateTime(new Date().toISOString());
     fireEvent.click(screen.getByRole('button', { name: /طباعة التقرير/ }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    const after = riyadhDateTime(new Date().toISOString());
     const paper = sheet()!;
     expect(paper.querySelector('.report-store')?.textContent).toBe(SETTINGS.name_ar);
     expect(paper.textContent).toContain(`الرقم الضريبي: ${SETTINGS.vat_number}`);
     expect(paper.querySelector('.report-title')?.textContent).toBe('تقرير جرد المخازن');
-    // The stocktake has no period, yet the paper writes the one chosen (as it always did).
-    expect(paper.textContent).toContain(`الفترة: ${month().from} → ${month().to}`);
+    // The stocktake has no period: the paper says when it was printed, Riyadh time (owner, 2026-12-15).
+    const stamp = /^كما في: (\d{4}-\d{2}-\d{2} \d{2}:\d{2})$/.exec(paper.querySelector('.report-title')?.nextElementSibling?.textContent ?? '')?.[1] ?? '';
+    expect(stamp >= before && stamp <= after).toBe(true);
+    expect(paper.textContent).not.toContain('الفترة:');
     const cells = [...paper.querySelectorAll('tbody tr:first-child td')];
     expect(cells.map((c) => c.className)).toEqual(['text-start num', 'text-start', 'text-start', 'text-center', 'text-center', 'text-center num', 'text-end num', 'text-end num', 'text-center num']);
     expect(paper.querySelector('tbody tr:last-child')?.textContent).toMatch(/إجمالي جرد المخازن/);
@@ -461,6 +476,25 @@ describe('the print sheet', () => {
     fireEvent.click(screen.getByRole('button', { name: /طباعة التقرير/ }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(sheet()?.textContent).toContain('الفترة: كامل الفترة');
+  });
+
+  it('says when it was printed for every report without a period, and the period for the others', async () => {
+    const print = stubPrint();
+    renderReports({ load: fakeReports() });
+    const reports = ['تقرير أصناف قرب انتهاء صلاحيتها', 'تقرير النواقص', 'تقرير الميزانية'];
+    for (const [index, name] of reports.entries()) {
+      openReport(name);
+      fireEvent.click(await screen.findByRole('button', { name: /طباعة التقرير/ }));
+      await waitFor(() => expect(print).toHaveBeenCalledTimes(index + 1));
+      expect(sheet()?.textContent).toMatch(/كما في: \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+      expect(sheet()?.textContent).not.toContain('الفترة:');
+      backToDirectory();
+    }
+    openReport('تقرير المبيعات اليومي');
+    fireEvent.click(screen.getByRole('button', { name: /طباعة التقرير/ }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(4));
+    expect(sheet()?.textContent).toContain(`الفترة: ${month().from} → ${month().to}`);
+    expect(sheet()?.textContent).not.toContain('كما في:');
   });
 });
 
@@ -485,7 +519,8 @@ describe('in English', () => {
     fireEvent.click(screen.getByRole('button', { name: /Print Report/ }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(sheet()?.textContent).toContain(`VAT: ${SETTINGS.vat_number}`);
-    expect(sheet()?.textContent).toContain('Period:');
+    expect(sheet()?.textContent).toMatch(/As of: \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+    expect(sheet()?.textContent).not.toContain('Period:');
     fireEvent.change(screen.getByPlaceholderText('Search report rows...'), { target: { value: 'zzz' } });
     expect(bodyRows()).toEqual(['No matching records found']);
 
@@ -521,7 +556,7 @@ describe('in English', () => {
     const { onNotify } = renderReports({ lang: 'en' });
     openReport('Receipt & Payment Vouchers Report');
     await screen.findByText('PAY-2026-00006');
-    expect(screen.getByRole('columnheader', { name: 'Delete' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Void' })).toBeTruthy();
     fireEvent.click(within(row('PAY-2026-00006')).getByTitle('Void Voucher'));
     expect(prompt).toHaveBeenCalledWith('Reason for voiding this voucher (required). It stays listed but is excluded from all totals.');
     expect(onNotify).toHaveBeenCalledWith('Please enter a reason (at least 3 characters)', 'error');

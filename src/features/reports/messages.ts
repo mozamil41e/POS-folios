@@ -78,7 +78,8 @@ const ar = {
   allExpiries: 'كل الصلاحيات',
   searchRows: 'بحث داخل التقرير...',
   // The table
-  voidColumn: 'حذف',
+  // The voucher is voided and stays listed, never deleted (owner, 2026-12-15).
+  voidColumn: 'إلغاء',
   voidVoucher: 'إلغاء السند',
   noRows: 'لا توجد بيانات مطابقة للفترة أو البحث',
   voidReasonPrompt: 'سبب إلغاء السند (مطلوب). السند الملغى يبقى ظاهراً ولا يدخل في أي مجموع.',
@@ -104,6 +105,7 @@ const ar = {
   vatNumber: 'الرقم الضريبي:',
   period: 'الفترة:',
   allDates: 'كامل الفترة',
+  asOf: 'كما في:',
 };
 
 const en: typeof ar = {
@@ -173,7 +175,7 @@ const en: typeof ar = {
   within90: 'Within 90d',
   allExpiries: 'All With Expiry',
   searchRows: 'Search report rows...',
-  voidColumn: 'Delete',
+  voidColumn: 'Void',
   voidVoucher: 'Void Voucher',
   noRows: 'No matching records found',
   voidReasonPrompt: 'Reason for voiding this voucher (required). It stays listed but is excluded from all totals.',
@@ -197,6 +199,7 @@ const en: typeof ar = {
   vatNumber: 'VAT:',
   period: 'Period:',
   allDates: 'All Dates',
+  asOf: 'As of:',
 };
 
 export const reportsMessages = { ar, en };
