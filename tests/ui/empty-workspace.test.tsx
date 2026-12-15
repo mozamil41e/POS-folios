@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PosTerminalView } from '../../src/features/pos/PosTerminalView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
-import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
+import { ReportsCenterView } from '../../src/features/reports/ReportsCenterView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { OrganizationSettings } from '../../shared/types.ts';
 import { SETTINGS, admin, callback, fakeExport, fakeLedger, fakeReports, resolves, withQueries } from './fixtures.ts';

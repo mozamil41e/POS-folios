@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.tsx';
-import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
+import { ReportsCenterView } from '../../src/features/reports/ReportsCenterView.tsx';
 import type { Invoice, OrganizationSettings, RawConsumptionRow } from '../../shared/types.ts';
 import { INVOICE, SETTINGS, admin, callback, fakeReports, resolves, withQueries } from './fixtures.ts';
 

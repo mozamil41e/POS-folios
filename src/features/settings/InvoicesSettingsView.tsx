@@ -15,7 +15,7 @@ import type {
   Voucher,
 } from '../../../shared/types';
 import { hasPermission } from '../../../shared/permissions';
-import { ReportsCenterView } from '../../components/ReportsCenterView';
+import { ReportsCenterView } from '../reports/ReportsCenterView';
 import type { BackupStatus } from '../../../shared/types';
 import type { LoadReport } from '../reports/server-reports';
 import { LanguageContext } from '../../i18n-context';

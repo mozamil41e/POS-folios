@@ -1,10 +1,11 @@
 import { toCsv } from '../../../shared/csv';
 
 /**
- * The shape every report of the reports screen takes (moved out of
- * src/components/ReportsCenterView.tsx in R6.1b, 2026-12-05): the reports
- * computed by the server are built into it by src/features/reports/sales-reports.ts,
- * the others still in the screen. Words and formatting only: the figures come in.
+ * The shape every report of the reports screen takes (moved out of the
+ * screen in R6.1b, 2026-12-05): the reports computed by the server are built
+ * into it by the *-report-tables.ts files beside this one, the three about the
+ * stock as it is now by stock-report-tables.ts (R6.3b). Words and formatting
+ * only: the figures come in.
  */
 export type ReportCategoryId =
   | 'financial'

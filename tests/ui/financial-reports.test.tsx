@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
+import { ReportsCenterView } from '../../src/features/reports/ReportsCenterView.tsx';
 import type { ServerReports } from '../../shared/types.ts';
 import { parseCsv } from '../../shared/csv.ts';
 import { datasetCsv, type ReportDataset } from '../../src/features/reports/dataset.ts';

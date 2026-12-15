@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ReportsCenterView } from '../../src/components/ReportsCenterView.tsx';
+import { ReportsCenterView } from '../../src/features/reports/ReportsCenterView.tsx';
 import type { LoadReport } from '../../src/features/reports/server-reports.ts';
 import { riyadhDate, riyadhToday } from '../../shared/dates.ts';
 import type { Language, Product, ServerReports } from '../../shared/types.ts';
@@ -44,7 +44,7 @@ interface Options {
 
 function renderReports(options: Options = {}) {
   const handlers = {
-    onCreateVoucher: vi.fn(options.createVoucher ?? (async () => true)),
+    onCreateVoucher: vi.fn<(...args: unknown[]) => Promise<boolean>>(options.createVoucher ?? (async () => true)),
     onVoidVoucher: resolves(options.voidOk ?? true),
     onNotify: callback(),
   };
