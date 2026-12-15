@@ -67,14 +67,18 @@ export const REPORT_GROUPS: readonly ReportGroup[] = [
   },
 ];
 
-/** The groups open when the screen opens. */
+/**
+ * The groups open when the screen opens: none (owner, 2026-12-15; until then
+ * the financial, items and inventory & production groups opened by
+ * themselves). A group opens when it is tapped.
+ */
 export const OPEN_FROM_START: Record<ReportCategoryId, boolean> = {
-  financial: true,
+  financial: false,
   expenses_revenues: false,
-  items: true,
+  items: false,
   customers_suppliers: false,
   sales: false,
   returns: false,
   purchases: false,
-  inventory_production: true,
+  inventory_production: false,
 };

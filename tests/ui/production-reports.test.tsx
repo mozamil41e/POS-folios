@@ -113,7 +113,7 @@ const headings = () => screen.getAllByRole('columnheader').map((h) => h.textCont
 const month = () => ({ from: `${riyadhToday().slice(0, 7)}-01`, to: riyadhToday() });
 
 describe('the inventory and production section', () => {
-  it('lists its five reports, open from the start', () => {
+  it('starts closed and lists its five reports once opened', () => {
     render(
       withQueries()(
         <ReportsCenterView
@@ -131,6 +131,11 @@ describe('the inventory and production section', () => {
     );
     const section = screen.getByText('تقارير المخزون والإنتاج').closest('section');
     expect(section).not.toBeNull();
+    // Every group starts closed (owner, 2026-12-15).
+    const header = within(section as HTMLElement).getAllByRole('button')[0];
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(within(section as HTMLElement).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(header);
     const names = within(section as HTMLElement)
       .getAllByRole('button')
       .map((b) => b.textContent);

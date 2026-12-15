@@ -83,20 +83,24 @@ const stubPrint = () => vi.spyOn(window, 'print').mockImplementation(() => {});
 const sheet = () => document.querySelector<HTMLElement>('body > .print-sheet');
 
 describe('the directory', () => {
-  it('lists eight groups with their counts, three of them open from the start', () => {
+  // Owner, 2026-12-15: every group starts closed (the financial, items and
+  // inventory & production groups opened by themselves before).
+  it('lists eight groups with their counts, every one closed from the start', () => {
     renderReports({ openAll: false });
     expect(groupHeaders().map((h) => [h.textContent, h.getAttribute('aria-expanded')])).toEqual([
-      ['التقارير المالية8 تقارير', 'true'],
+      ['التقارير المالية8 تقارير', 'false'],
       ['تقارير المصروفات والإيرادات2 تقارير', 'false'],
-      ['تقارير الأصناف7 تقارير', 'true'],
+      ['تقارير الأصناف7 تقارير', 'false'],
       ['تقارير العملاء والموردين2 تقارير', 'false'],
       ['تقارير المبيعات2 تقارير', 'false'],
       ['تقارير المرتجعات2 تقارير', 'false'],
       ['تقارير المشتريات2 تقارير', 'false'],
-      ['تقارير المخزون والإنتاج5 تقارير', 'true'],
+      ['تقارير المخزون والإنتاج5 تقارير', 'false'],
     ]);
     expect(screen.queryByRole('button', { name: 'تقرير المبيعات اليومي' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'تقرير ميزان المراجعة' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'تقرير ميزان المراجعة' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تقرير النواقص' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تقرير تكلفة الإنتاج' })).toBeNull();
   });
 
   it('opens and closes a group, and keeps it so after a report', () => {
@@ -105,7 +109,10 @@ describe('the directory', () => {
     expect(groupHeaders()[4].getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('button', { name: 'تقرير المبيعات اليومي' })).toBeTruthy();
     fireEvent.click(groupHeaders()[0]);
+    expect(screen.getByRole('button', { name: 'تقرير ميزان المراجعة' })).toBeTruthy();
+    fireEvent.click(groupHeaders()[0]);
     expect(screen.queryByRole('button', { name: 'تقرير ميزان المراجعة' })).toBeNull();
+    fireEvent.click(groupHeaders()[2]);
 
     openReport('تقرير النواقص');
     expect(screen.getByRole('heading', { name: 'تقرير النواقص' })).toBeTruthy();
