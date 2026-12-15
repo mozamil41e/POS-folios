@@ -3,6 +3,7 @@ import { toCsv } from '../../../shared/csv';
 import { riyadhDateTime, riyadhDayOf } from '../../../shared/dates';
 import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
 import { roundMoney } from '../../../shared/money';
+import { periodRange, type Period } from '../../periods';
 
 /**
  * The sales screen's figures (R4.6d, moved from SalesView unchanged). They
@@ -11,7 +12,7 @@ import { roundMoney } from '../../../shared/money';
  * ledger itself is searched by the server (owner, 2026-12-05): ledgerFilter.
  */
 
-export type PeriodFilter = 'all' | 'today' | '7d' | 'month';
+export type PeriodFilter = Period;
 export type TypeFilter = 'all' | '388' | '381';
 
 export interface LedgerFilters {
@@ -68,27 +69,16 @@ export function salesMetrics(invoices: Invoice[], costOf: (productId: number) =>
 
 export type SalesMetrics = ReturnType<typeof salesMetrics>;
 
-const DAY_MS = 86_400_000;
-const addDays = (isoDate: string, days: number) => new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-
 /**
  * The ledger's choices as the server's filters (owner, 2026-12-05): the
  * period as Riyadh business days ending today (the last 7 days are today and
  * the 6 before it), the search as typed, trimmed.
  */
 export function ledgerFilter(filters: LedgerFilters, search: string, today: string): InvoiceFilter {
-  const period =
-    filters.period === 'today'
-      ? { from: today, to: today }
-      : filters.period === '7d'
-        ? { from: addDays(today, -6), to: today }
-        : filters.period === 'month'
-          ? { from: `${today.slice(0, 8)}01`, to: today }
-          : {};
   const q = search.trim();
   return {
     ...(q ? { q } : {}),
-    ...period,
+    ...periodRange(filters.period, today),
     ...(filters.type !== 'all' ? { type: filters.type } : {}),
     ...(filters.payment !== 'all' ? { payment: filters.payment } : {}),
   };

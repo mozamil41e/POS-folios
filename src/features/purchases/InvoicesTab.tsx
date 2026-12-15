@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react';
 import { Eye } from 'lucide-react';
 import type { Purchase, PurchasePaymentStatus } from '../../../shared/types';
 import { roundMoney } from '../../../shared/money';
 import { formatDateTime, formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
-import { DataTable, ICON_BUTTON, SearchInput, type Column } from '../../ui';
+import { isPeriod } from '../../periods';
+import { DataTable, FIELD_CLASS, ICON_BUTTON, SearchInput, type Column } from '../../ui';
 import { usePurchasesWords } from './messages';
-import { PAYMENT_STATUSES } from './types';
+import { PAYMENT_STATUSES, type PurchaseListFilters } from './types';
 
-type StatusFilter = 'all' | PurchasePaymentStatus | 'void';
+type StatusFilter = PurchaseListFilters['status'];
 
 const STATUS_TONE: Record<PurchasePaymentStatus, string> = {
   paid: 'text-emerald-700 dark:text-emerald-400',
@@ -19,24 +19,31 @@ const STATUS_TONE: Record<PurchasePaymentStatus, string> = {
 /** What is still owed on an invoice: nothing on a void one (owner, 2026-12-12). */
 export const dueOf = (p: Purchase) => (p.status === 'void' ? 0 : Math.max(0, roundMoney(p.grand_total - p.paid_amount)));
 
-/** The purchase invoices: search, the payment filter, and one row per invoice. */
-export function InvoicesTab({ purchases, pageSize, onDetails }: { purchases: Purchase[]; pageSize: number; onDetails: (purchase: Purchase) => void }) {
+export interface InvoicesTabProps {
+  /** The page from the server (usePurchaseList), and how many invoices the filters keep in all. */
+  rows: Purchase[];
+  page: number;
+  total: number;
+  onPage: (page: number) => void;
+  loading: boolean;
+  failed: boolean;
+  filters: PurchaseListFilters;
+  onFilters: (filters: PurchaseListFilters) => void;
+  pageSize: number;
+  onDetails: (purchase: Purchase) => void;
+}
+
+/**
+ * The purchase invoices, searched and paged by the server (owner,
+ * 2026-12-15): the search, the payment filter (a void invoice shows under
+ * "all" and "void" only, never as paid or owed), the period, and one row per invoice.
+ */
+export function InvoicesTab({ rows, page, total, onPage, loading, failed, filters, onFilters, pageSize, onDetails }: InvoicesTabProps) {
   const t = usePurchasesWords();
   const common = useT();
   const lang = useLang();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const statusFilter = filters.status;
   const statusLabel = { paid: t.paid, credit: t.credit, partial: t.partial };
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return purchases.filter((p) => {
-      // A void invoice shows under "all" and "void" only, never as paid or owed.
-      if (statusFilter === 'void' ? p.status !== 'void' : statusFilter !== 'all' && (p.status === 'void' || p.payment_status !== statusFilter)) return false;
-      if (!q) return true;
-      return [p.purchase_number, p.supplier_name, p.supplier_invoice_no].some((text) => text.toLowerCase().includes(q));
-    });
-  }, [purchases, search, statusFilter]);
 
   const columns: Column<Purchase>[] = [
     {
@@ -98,30 +105,46 @@ export function InvoicesTab({ purchases, pageSize, onDetails }: { purchases: Pur
     },
   ];
 
-  const filters: Array<{ key: StatusFilter; label: string }> = [
+  const statuses: Array<{ key: StatusFilter; label: string }> = [
     { key: 'all', label: common.filterAll },
     ...PAYMENT_STATUSES.map((key) => ({ key, label: statusLabel[key] })),
     { key: 'void', label: t.voided },
   ];
   const toolbar = (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-      <SearchInput value={search} onChange={setSearch} placeholder={t.search} className="flex-1 max-w-sm" />
-      <div role="group" aria-label={t.statusFilter} className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg self-start">
-        {filters.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            aria-pressed={statusFilter === f.key}
-            onClick={() => setStatusFilter(f.key)}
-            className={`min-h-9 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-              statusFilter === f.key
-                ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 active:bg-white/60 dark:active:bg-slate-950/60'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <SearchInput value={filters.search} onChange={(search) => onFilters({ ...filters, search })} placeholder={t.search} className="flex-1 max-w-sm" />
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label={t.periodFilter}
+          value={filters.period}
+          onChange={(e) => {
+            const period = e.target.value;
+            if (isPeriod(period)) onFilters({ ...filters, period });
+          }}
+          className={`${FIELD_CLASS} sm:w-40`}
+        >
+          <option value="all">{t.allPeriods}</option>
+          <option value="today">{t.today}</option>
+          <option value="7d">{t.last7Days}</option>
+          <option value="month">{t.thisMonth}</option>
+        </select>
+        <div role="group" aria-label={t.statusFilter} className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+          {statuses.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              aria-pressed={statusFilter === f.key}
+              onClick={() => onFilters({ ...filters, status: f.key })}
+              className={`min-h-9 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                statusFilter === f.key
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 active:bg-white/60 dark:active:bg-slate-950/60'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -132,9 +155,9 @@ export function InvoicesTab({ purchases, pageSize, onDetails }: { purchases: Pur
       columns={columns}
       rows={rows}
       rowKey={(p) => p.id}
-      emptyText={t.noMatches}
+      emptyText={loading ? t.loadingPurchases : failed ? t.purchasesFailed : t.noMatches}
       pageSize={pageSize}
-      resetKey={`${search}|${statusFilter}`}
+      paging={{ page, total, onPage }}
       caption={t.purchasesTab}
       toolbar={toolbar}
     />

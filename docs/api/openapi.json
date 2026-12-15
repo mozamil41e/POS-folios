@@ -6456,7 +6456,7 @@
         "tags": [
           "Purchases"
         ],
-        "summary": "Purchases with lines, newest first",
+        "summary": "Purchases with lines, newest first; filters: q (a part of the purchase number, the supplier's name or the supplier's invoice number), from, to (Riyadh business dates), status (paid, credit, partial: active invoices only; void)",
         "description": "Read rule \"purchases\" (DATA_VISIBILITY in shared/permissions.ts).",
         "operationId": "getApiV1Purchases",
         "parameters": [
@@ -6499,6 +6499,135 @@
                       "items": {
                         "type": "object",
                         "description": "Purchase (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases/summary": {
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "summary": "The purchases screen's figures: what the list's filters (q, from, to, status) keep, added up over every invoice: active invoices, total, VAT, still owed (a void invoice counts in none)",
+        "description": "Read rule \"purchases\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1PurchasesSummary",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "PurchaseSummary (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases/by-supplier": {
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "summary": "Each supplier's active purchase invoices, all of them: how many, their total, what is still owed (suppliers without any are left out)",
+        "description": "Read rule \"purchases\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1PurchasesBySupplier",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "SupplierPurchaseTotals (see shared/types.ts)"
                       }
                     },
                     "meta": {

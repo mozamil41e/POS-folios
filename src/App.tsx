@@ -435,8 +435,10 @@ function PosWorkspace({
                 products={data.products ?? []}
                 units={data.units ?? []}
                 suppliers={data.suppliers ?? []}
-                purchases={data.purchases ?? []}
                 pageSize={data.settings.table_page_size || 10}
+                onLoadPurchases={purchases.loadPurchases}
+                onLoadPurchaseSummary={purchases.loadPurchaseSummary}
+                onLoadSupplierTotals={purchases.loadSupplierTotals}
                 onCreatePurchase={purchases.createPurchase}
                 onPayPurchase={purchases.payPurchase}
                 onVoidPurchase={purchases.voidPurchase}

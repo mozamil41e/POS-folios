@@ -1,7 +1,10 @@
+import { sql, type SelectQueryBuilder } from 'kysely';
 import { WORKSPACE_LIST_LIMIT } from '../../../../shared/constants.ts';
+import type { PurchaseFilter } from '../../../../shared/schemas/purchase-list.ts';
 import { PAYMENT_STATUSES } from '../../../../shared/schemas/purchases.ts';
-import type { Purchase, PurchaseItem, PurchasePaymentStatus } from '../../../../shared/types.ts';
+import type { Purchase, PurchaseItem, PurchasePaymentStatus, PurchaseSummary, SupplierPurchaseTotals } from '../../../../shared/types.ts';
 import type { Executor } from '../../db/kysely.ts';
+import type { Database } from '../../db/schema.ts';
 
 /**
  * Purchases data access (R2.4b), moved from src/server/db.ts. Named columns,
@@ -74,6 +77,34 @@ function shaped<T extends { payment_status: string; status: string; voided_by: n
   };
 }
 
+/** LIKE's own characters taken literally (the backslash is MySQL's and MariaDB's escape). */
+const likeText = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * The purchases a list filter keeps (owner, 2026-12-15). The search is a part
+ * of the purchase number, the supplier's name (as copied on the invoice) or
+ * the supplier's own invoice number. The number is stored case-sensitive in
+ * capitals (utf8mb4_bin), so the search is put in capitals for it; the names
+ * compare without case. A payment status keeps active invoices only, as the
+ * screen's filter always did: a void one shows under "void" and "all".
+ */
+function matching<O>(purchases: SelectQueryBuilder<Database, 'purchases', O>, filter: PurchaseFilter): SelectQueryBuilder<Database, 'purchases', O> {
+  let qb = purchases;
+  if (filter.from) qb = qb.where('business_date', '>=', filter.from);
+  if (filter.to) qb = qb.where('business_date', '<=', filter.to);
+  if (filter.status === 'void') qb = qb.where('status', '=', 'void');
+  else if (filter.status) qb = qb.where('status', '=', 'active').where('payment_status', '=', filter.status);
+  if (filter.q) {
+    const typed = `%${likeText(filter.q)}%`;
+    const number = `%${likeText(filter.q.toUpperCase())}%`;
+    qb = qb.where((eb) => eb.or([eb('purchase_number', 'like', number), eb('supplier_name', 'like', typed), eb('supplier_invoice_no', 'like', typed)]));
+  }
+  return qb;
+}
+
+/** What is still owed on an invoice, never below 0. */
+const DUE = sql<number>`SUM(GREATEST(grand_total - paid_amount, 0))`;
+
 export interface NewPurchase {
   purchase_number: string;
   supplier_id: number;
@@ -102,9 +133,21 @@ export interface ReadOptions {
 export type NewPurchaseItem = Omit<PurchaseItem, 'id'> & { purchase_id: number };
 
 export const purchases = {
-  /** The latest purchases with their lines, newest first (the limit goes with server-side reports in R6). */
-  async list(q: Executor, limit = WORKSPACE_LIST_LIMIT, offset = 0): Promise<Purchase[]> {
-    const rows = await q.selectFrom('purchases').select(PURCHASE_COLUMNS).orderBy('id', 'desc').limit(limit).offset(offset).execute();
+  /**
+   * Purchases with their lines, newest first: the latest for the workspace,
+   * or a page of those a filter keeps (GET /api/v1/purchases, owner
+   * 2026-12-15). With dates, the page goes by business day, then id (the same
+   * order, along the business_date index), as the invoice list does.
+   */
+  async list(q: Executor, limit = WORKSPACE_LIST_LIMIT, offset = 0, filter: PurchaseFilter = {}): Promise<Purchase[]> {
+    const byDay = filter.from !== undefined || filter.to !== undefined;
+    const rows = await matching(q.selectFrom('purchases'), filter)
+      .select(PURCHASE_COLUMNS)
+      .$if(byDay, (qb) => qb.orderBy('business_date', 'desc'))
+      .orderBy('id', 'desc')
+      .limit(limit)
+      .offset(offset)
+      .execute();
     if (rows.length === 0) return [];
     const items = await q
       .selectFrom('purchase_items')
@@ -126,9 +169,37 @@ export const purchases = {
     return rows.map((r) => ({ ...shaped(r, voiders), items: byPurchase.get(r.id) ?? [] }));
   },
 
-  async count(q: Executor): Promise<number> {
-    const row = await q.selectFrom('purchases').select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst();
+  async count(q: Executor, filter: PurchaseFilter = {}): Promise<number> {
+    const row = await matching(q.selectFrom('purchases'), filter)
+      .select((eb) => eb.fn.countAll<number>().as('n'))
+      .executeTakeFirst();
     return Number(row?.n ?? 0);
+  },
+
+  /** The active invoices a filter keeps, added up (the purchases screen's figures); a void one counts nowhere. */
+  async summary(q: Executor, filter: PurchaseFilter = {}): Promise<PurchaseSummary> {
+    const row = await matching(q.selectFrom('purchases'), filter)
+      .where('status', '=', 'active')
+      .select((eb) => [
+        eb.fn.countAll<number>().as('invoices'),
+        eb.fn.sum<number>('grand_total').as('total'),
+        eb.fn.sum<number>('vat_total').as('vat'),
+        DUE.as('due'),
+      ])
+      .executeTakeFirst();
+    return { invoices: Number(row?.invoices ?? 0), total: Number(row?.total ?? 0), vat: Number(row?.vat ?? 0), due: Number(row?.due ?? 0) };
+  },
+
+  /** Each supplier's active invoices, all of them (the suppliers tab); suppliers without any are left out. */
+  async totalsBySupplier(q: Executor): Promise<SupplierPurchaseTotals[]> {
+    const rows = await q
+      .selectFrom('purchases')
+      .where('status', '=', 'active')
+      .select((eb) => ['supplier_id', eb.fn.countAll<number>().as('invoices'), eb.fn.sum<number>('grand_total').as('total'), DUE.as('due')])
+      .groupBy('supplier_id')
+      .orderBy('supplier_id')
+      .execute();
+    return rows.map((r) => ({ supplier_id: r.supplier_id, invoices: Number(r.invoices), total: Number(r.total ?? 0), due: Number(r.due ?? 0) }));
   },
 
   /** One purchase with its lines (v1 reads). */

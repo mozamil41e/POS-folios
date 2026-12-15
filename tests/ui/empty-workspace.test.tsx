@@ -7,7 +7,7 @@ import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { ReportsCenterView } from '../../src/features/reports/ReportsCenterView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { OrganizationSettings } from '../../shared/types.ts';
-import { SETTINGS, admin, callback, fakeExport, fakeLedger, fakeReports, resolves, withQueries } from './fixtures.ts';
+import { SETTINGS, admin, callback, fakeExport, fakeLedger, fakePurchases, fakeReports, resolves, withQueries } from './fixtures.ts';
 
 // R1.7: production now starts with no products, customers, invoices or
 // suppliers. Every screen must open on that empty workspace without errors.
@@ -89,18 +89,18 @@ describe('screens on an empty workspace (R1.7)', () => {
     expect(screen.getByRole('button', { name: 'Save Product' })).toBeTruthy();
 
     render(
-      <PurchasesView
+      withQueries()(<PurchasesView
         lang="en"
         currentUser={admin()}
         products={[]}
         suppliers={[]}
-        purchases={[]}
+        {...fakePurchases([])}
         onCreatePurchase={resolves(true)}
         onPayPurchase={resolves(true)}
         onVoidPurchase={resolves(true)}
         onCreateSupplier={resolves(0)}
         onNotify={callback()}
-      />
+      />)
     );
     fireEvent.click(screen.getByRole('button', { name: '+ New Purchase Invoice' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Supplier' }));

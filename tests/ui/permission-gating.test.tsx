@@ -6,7 +6,7 @@ import { InvoiceReceiptModal } from '../../src/components/InvoiceReceiptModal.ts
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { AuthUser } from '../../shared/types.ts';
-import { admin, callback, cashier, fakeExport, fakeLedger, INVOICE, makeUser, PRODUCT, resolves, SETTINGS, typeProductNumbers, withQueries } from './fixtures.ts';
+import { admin, callback, cashier, fakeExport, fakeLedger, fakePurchases, INVOICE, makeUser, PRODUCT, resolves, SETTINGS, typeProductNumbers, withQueries } from './fixtures.ts';
 
 // The server already refuses these actions (requirePermission); these tests
 // cover the reported bug: a cashier was still shown the buttons.
@@ -140,18 +140,20 @@ describe('sales buttons (R1.6)', () => {
 describe('purchases buttons (R1.6)', () => {
   it('hides new purchase and new supplier from a purchases.view user', () => {
     render(
-      <PurchasesView
-        lang="en"
-        currentUser={makeUser(['purchases.view'])}
-        products={[PRODUCT]}
-        suppliers={[]}
-        purchases={[]}
-        onCreatePurchase={resolves(true)}
-        onPayPurchase={resolves(true)}
-        onVoidPurchase={resolves(true)}
-        onCreateSupplier={resolves(1)}
-        onNotify={callback()}
-      />
+      withQueries()(
+        <PurchasesView
+          lang="en"
+          currentUser={makeUser(['purchases.view'])}
+          products={[PRODUCT]}
+          suppliers={[]}
+          {...fakePurchases([])}
+          onCreatePurchase={resolves(true)}
+          onPayPurchase={resolves(true)}
+          onVoidPurchase={resolves(true)}
+          onCreateSupplier={resolves(1)}
+          onNotify={callback()}
+        />
+      )
     );
     expect(button('+ New Purchase Invoice')).toBeNull();
     expect(button('+ Add Supplier')).toBeNull();
@@ -159,18 +161,20 @@ describe('purchases buttons (R1.6)', () => {
 
   it('shows them with purchases.manage', () => {
     render(
-      <PurchasesView
-        lang="en"
-        currentUser={makeUser(['purchases.view', 'purchases.manage'])}
-        products={[PRODUCT]}
-        suppliers={[]}
-        purchases={[]}
-        onCreatePurchase={resolves(true)}
-        onPayPurchase={resolves(true)}
-        onVoidPurchase={resolves(true)}
-        onCreateSupplier={resolves(1)}
-        onNotify={callback()}
-      />
+      withQueries()(
+        <PurchasesView
+          lang="en"
+          currentUser={makeUser(['purchases.view', 'purchases.manage'])}
+          products={[PRODUCT]}
+          suppliers={[]}
+          {...fakePurchases([])}
+          onCreatePurchase={resolves(true)}
+          onPayPurchase={resolves(true)}
+          onVoidPurchase={resolves(true)}
+          onCreateSupplier={resolves(1)}
+          onNotify={callback()}
+        />
+      )
     );
     expect(button('+ New Purchase Invoice')).not.toBeNull();
     expect(button('+ Add Supplier')).not.toBeNull();

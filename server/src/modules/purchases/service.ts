@@ -14,8 +14,9 @@ import {
   type PurchaseLineInput,
 } from '../../../../shared/schemas/purchases.ts';
 import { parseVoidReason } from '../../../../shared/schemas/vouchers.ts';
-import type { Product } from '../../../../shared/types.ts';
+import type { Product, Purchase, PurchaseSummary, SupplierPurchaseTotals } from '../../../../shared/types.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
+import type { PurchaseFilter } from '../../../../shared/schemas/purchase-list.ts';
 import { kysely } from '../../db/kysely.ts';
 import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
@@ -278,9 +279,27 @@ export async function voidPurchase(id: number, raw: Raw, actor: Actor): Promise<
   });
 }
 
-/** API v1 reads (R2.5b): one page of a list, its total, one item. */
+/** API v1 reads (R2.5b): one page of a list, its total, one item; the purchases screen's figures (2026-12-15). */
 export const reads = {
-  page: (page: PageRequest) => repo.purchases.list(kysely, page.pageSize, page.offset),
-  count: () => repo.purchases.count(kysely),
+  /**
+   * A page of the invoices a filter keeps, and how many it keeps (owner,
+   * 2026-12-15: the purchases screen finds any invoice, as the sales ledger
+   * does). A page that is not full tells the total by itself.
+   */
+  page: async (page: PageRequest, filter: PurchaseFilter = {}): Promise<{ rows: Purchase[]; total: number }> => {
+    const rows = await repo.purchases.list(kysely, page.pageSize, page.offset, filter);
+    const partial = rows.length > 0 && rows.length < page.pageSize;
+    const empty = rows.length === 0 && page.offset === 0;
+    const total = partial ? page.offset + rows.length : empty ? 0 : await repo.purchases.count(kysely, filter);
+    return { rows, total };
+  },
   one: (id: number) => repo.purchases.findWithItems(kysely, id),
+  /** What the filter keeps, added up over every invoice, rounded once. */
+  summary: async (filter: PurchaseFilter = {}): Promise<PurchaseSummary> => {
+    const sums = await repo.purchases.summary(kysely, filter);
+    return { invoices: sums.invoices, total: roundMoney(sums.total), vat: roundMoney(sums.vat), due: roundMoney(sums.due) };
+  },
+  /** Each supplier's active invoices, all of them. */
+  bySupplier: async (): Promise<SupplierPurchaseTotals[]> =>
+    (await repo.purchases.totalsBySupplier(kysely)).map((s) => ({ ...s, total: roundMoney(s.total), due: roundMoney(s.due) })),
 };

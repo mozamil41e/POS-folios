@@ -1,4 +1,6 @@
-import type { PurchasePaymentStatus } from '../../../shared/types';
+import type { Purchase, PurchasePaymentStatus } from '../../../shared/types';
+import type { PurchaseFilter, PurchaseListStatus } from '../../../shared/schemas/purchase-list';
+import type { Period } from '../../periods';
 
 /** What the purchase form sends (App's onCreatePurchase; the same fields as before R4.6c). */
 export interface PurchasePayload {
@@ -42,6 +44,29 @@ export interface DraftLine {
   /** A unit received by weight: the actual weight as typed, and its unit (null: the base unit). */
   actual_qty: string;
   actual_unit_id: number | null;
+}
+
+/**
+ * The invoice list's choices on screen (owner, 2026-12-15): the search as
+ * typed, a payment status or void, and the period. The server filters every
+ * invoice by them (GET /api/v1/purchases), and the figures add up what they keep.
+ */
+export interface PurchaseListFilters {
+  search: string;
+  status: 'all' | PurchaseListStatus;
+  period: Period;
+}
+
+/** A page of the invoice list, as asked from the server. */
+export interface PurchaseListQuery extends PurchaseFilter {
+  page: number;
+  pageSize: number;
+}
+
+/** The invoices of that page and how many the filters keep in all. */
+export interface PurchaseListPage {
+  rows: Purchase[];
+  total: number;
 }
 
 export const PAYMENT_STATUSES: readonly PurchasePaymentStatus[] = ['paid', 'credit', 'partial'];

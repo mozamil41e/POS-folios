@@ -197,10 +197,16 @@ const cases: Case[] = [
   { name: 'records waste from the reports screen', screen: 'settings', handler: 'onRecordWaste', args: [{ product_id: 11, qty: 1, reason: 'spoiled', notes: '' }], route: 'POST /api/inventory/waste', reply: { status: 200, body: { products: RESTOCKED, movements: [{ id: 3 }] } }, sends: { product_id: 11, qty: 1, reason: 'spoiled', notes: '' }, returns: true, message: 'تم تسجيل التالف', after: { prop: 'movements', equals: [{ id: 3 }] } },
   // Purchases
   { name: 'adds a supplier', screen: 'purchases', handler: 'onCreateSupplier', args: [{ name_ar: 'مورد', name_en: '', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '' }], route: 'POST /api/suppliers', reply: { status: 201, body: { supplierId: 4, suppliers: [{ id: 4 }] } }, sends: { name_ar: 'مورد', name_en: '', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '' }, returns: 4, message: 'تمت إضافة المورد بنجاح', after: { prop: 'suppliers', equals: [{ id: 4 }] } },
-  { name: 'records a purchase', screen: 'purchases', handler: 'onCreatePurchase', args: [{ supplier_id: 4, supplier_invoice_no: '', payment_status: 'paid', paid_amount: 0, notes: '', items: [{ product_id: 11, qty: 10, unit_cost: 12, tax_rate: 15 }] }], route: 'POST /api/purchases', reply: { status: 201, body: { purchase: { purchase_number: 'PO-2026-00009' }, purchases: [{ id: 9 }], products: RESTOCKED, movements: [] } }, sends: { supplier_id: 4, supplier_invoice_no: '', payment_status: 'paid', paid_amount: 0, notes: '', items: [{ product_id: 11, qty: 10, unit_cost: 12, tax_rate: 15 }] }, returns: true, message: 'تم تسجيل فاتورة المشتريات PO-2026-00009 وتحديث المخزون', after: { prop: 'purchases', equals: [{ id: 9 }] } },
-  // Voided with a reason (owner, 2026-12-12): the purchase, the stock and the movements come back.
-  { name: 'voids a purchase', screen: 'purchases', handler: 'onVoidPurchase', args: [9, 'فاتورة مكررة'], route: 'POST /api/purchases/9/void', reply: { status: 200, body: { purchases: [{ id: 9, purchase_number: 'PO-2026-00009', status: 'void' }], products: RESTOCKED, movements: [{ id: 3 }] } }, sends: { reason: 'فاتورة مكررة' }, returns: true, message: 'تم إلغاء فاتورة المشتريات PO-2026-00009 وإخراج كمياتها من المخزون', after: { prop: 'purchases', equals: [{ id: 9, purchase_number: 'PO-2026-00009', status: 'void' }] } },
-  { name: 'pays a supplier', screen: 'purchases', handler: 'onPayPurchase', args: [9, 50], route: 'POST /api/purchases/9/pay', reply: { status: 200, body: { purchases: [{ id: 9, paid_amount: 50 }] } }, sends: { amount: 50 }, returns: true, message: 'تم تسجيل دفعة السداد للمورد', after: { prop: 'purchases', equals: [{ id: 9, paid_amount: 50 }] } },
+  { name: 'records a purchase', screen: 'purchases', handler: 'onCreatePurchase', args: [{ supplier_id: 4, supplier_invoice_no: '', payment_status: 'paid', paid_amount: 0, notes: '', items: [{ product_id: 11, qty: 10, unit_cost: 12, tax_rate: 15 }] }], route: 'POST /api/purchases', reply: { status: 201, body: { purchase: { purchase_number: 'PO-2026-00009' }, purchases: [{ id: 9 }], products: RESTOCKED, movements: [] } }, sends: { supplier_id: 4, supplier_invoice_no: '', payment_status: 'paid', paid_amount: 0, notes: '', items: [{ product_id: 11, qty: 10, unit_cost: 12, tax_rate: 15 }] }, returns: true, message: 'تم تسجيل فاتورة المشتريات PO-2026-00009 وتحديث المخزون', after: { prop: 'products', equals: RESTOCKED } },
+  // Voided with a reason (owner, 2026-12-12): the purchase, the stock and the movements come back. The purchases
+  // screen reads its invoices from the server since 2026-12-15 (it asks them again after a save), so it is
+  // checked on the stock; the workspace still keeps the purchases an answer carries.
+  { name: 'voids a purchase', screen: 'purchases', handler: 'onVoidPurchase', args: [9, 'فاتورة مكررة'], route: 'POST /api/purchases/9/void', reply: { status: 200, body: { purchases: [{ id: 9, purchase_number: 'PO-2026-00009', status: 'void' }], products: RESTOCKED, movements: [{ id: 3 }] } }, sends: { reason: 'فاتورة مكررة' }, returns: true, message: 'تم إلغاء فاتورة المشتريات PO-2026-00009 وإخراج كمياتها من المخزون', after: { prop: 'products', equals: RESTOCKED } },
+  // The screen's reads from the server (owner, 2026-12-15): a page of the invoices, their figures, each supplier's totals.
+  { name: 'reads a page of the purchase invoices', screen: 'purchases', handler: 'onLoadPurchases', args: [{ page: 2, pageSize: 10, q: 'PO', status: 'credit' }], route: 'GET /api/v1/purchases', reply: { status: 200, body: { data: [{ id: 9 }], meta: { page: 2, pageSize: 10, total: 11 } } }, returns: { rows: [{ id: 9 }], total: 11 } },
+  { name: 'reads the purchases figures', screen: 'purchases', handler: 'onLoadPurchaseSummary', args: [{ from: '2026-12-01', to: '2026-12-15' }], route: 'GET /api/v1/purchases/summary', reply: { status: 200, body: { data: { invoices: 2, total: 230, vat: 30, due: 130 } } }, returns: { invoices: 2, total: 230, vat: 30, due: 130 } },
+  { name: "reads each supplier's totals", screen: 'purchases', handler: 'onLoadSupplierTotals', args: [], route: 'GET /api/v1/purchases/by-supplier', reply: { status: 200, body: { data: [{ supplier_id: 4, invoices: 2, total: 230, due: 130 }], meta: { page: 1, pageSize: 1, total: 1 } } }, returns: [{ supplier_id: 4, invoices: 2, total: 230, due: 130 }] },
+  { name: 'pays a supplier', screen: 'purchases', handler: 'onPayPurchase', args: [9, 50], route: 'POST /api/purchases/9/pay', reply: { status: 200, body: { purchases: [{ id: 9, paid_amount: 50 }] } }, sends: { amount: 50 }, returns: true, message: 'تم تسجيل دفعة السداد للمورد' },
   // Production (owner, 2026-12-13, stage B): a batch and its void bring back the stock they changed.
   { name: 'records a production batch', screen: 'production', handler: 'createBatch', args: [{ product_id: 12, qty: 20, notes: '' }], route: 'POST /api/production-batches', reply: { status: 201, body: { batch: { id: 1, batch_number: 'PRD-2026-00001' }, products: RESTOCKED, movements: [{ id: 4 }] } }, sends: { product_id: 12, qty: 20, notes: '' }, returns: { id: 1, batch_number: 'PRD-2026-00001' }, message: 'تم تسجيل دفعة الإنتاج PRD-2026-00001: خُصمت المواد وأُضيف الناتج للمخزون', after: { prop: 'products', equals: RESTOCKED } },
   { name: 'voids a production batch', screen: 'production', handler: 'voidBatch', args: [1, 'سُجّلت بالخطأ'], route: 'POST /api/production-batches/1/void', reply: { status: 200, body: { batch: { id: 1, batch_number: 'PRD-2026-00001', status: 'void' }, products: RESTOCKED, movements: [] } }, sends: { reason: 'سُجّلت بالخطأ' }, returns: { id: 1, batch_number: 'PRD-2026-00001', status: 'void' }, message: 'تم إلغاء دفعة الإنتاج PRD-2026-00001: أُعيدت المواد وسُحب الناتج من المخزون', after: { prop: 'products', equals: RESTOCKED } },
@@ -239,6 +245,20 @@ describe('each save sends, answers, says and updates as before R4.6e', () => {
     await open(c.screen);
     await save(c.screen, c.handler, ...c.args);
     await waitFor(() => expect(seen[c.screen][c.after.prop]).toEqual(c.after.equals));
+  });
+
+  it('sends the purchase list and figures their filters, the empty ones left out', async () => {
+    routes['GET /api/v1/purchases'] = () => ({ status: 200, body: { data: [], meta: { page: 1, pageSize: 10, total: 0 } } });
+    routes['GET /api/v1/purchases/summary'] = () => ({ status: 200, body: { data: { invoices: 0, total: 0, vat: 0, due: 0 } } });
+    await open('purchases');
+    await save('purchases', 'onLoadPurchases', { page: 2, pageSize: 10, q: 'مزرعة', status: 'credit', from: '2026-12-01', to: '2026-12-15' });
+    expect(new URLSearchParams(lastSent().query).toString()).toBe(
+      new URLSearchParams({ page: '2', pageSize: '10', q: 'مزرعة', status: 'credit', from: '2026-12-01', to: '2026-12-15' }).toString()
+    );
+    await save('purchases', 'onLoadPurchaseSummary', { status: 'void' });
+    expect(lastSent().query).toBe('?status=void');
+    await save('purchases', 'onLoadPurchaseSummary', {});
+    expect(lastSent().query).toBe('');
   });
 
   it.each(cases.filter((c) => c.handler !== 'onPreviewImport'))('$name: a refusal is said, and nothing is kept', async (c) => {

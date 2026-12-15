@@ -1,21 +1,9 @@
-import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { riyadhToday } from '../../../shared/dates';
 import { INVOICE_SEARCH_MAX } from '../../../shared/schemas/invoice-list';
+import { SEARCH_DELAY_MS, useSettled } from '../../app/useSettled';
 import { ledgerFilter, type LedgerFilters } from './figures';
 import type { LedgerPage, LedgerQuery } from './types';
-
-/** How long the typing must stop before the search is sent: one request per search, not per letter. */
-export const SEARCH_DELAY_MS = 350;
-
-function useSettled(value: string, delay: number): string {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
-}
 
 /**
  * A page of the ledger from the server (owner, 2026-12-05): any document,

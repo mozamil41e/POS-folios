@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Building2, FilePlus2, ReceiptText, Users } from 'lucide-react';
-import type { AuthUser, Language, Product, Purchase, Supplier, Unit } from '../../../shared/types';
+import type { PurchaseFilter } from '../../../shared/schemas/purchase-list';
+import type { AuthUser, Language, Product, Purchase, PurchaseSummary, Supplier, SupplierPurchaseTotals, Unit } from '../../../shared/types';
 import { isPurchasable } from '../../../shared/constants';
 import { hasPermission } from '../../../shared/permissions';
 import { formatMoney } from '../../i18n';
@@ -12,7 +14,8 @@ import { PurchaseDetailsModal } from './PurchaseDetailsModal';
 import { PurchaseFormModal } from './PurchaseFormModal';
 import { SupplierFormModal } from './SupplierFormModal';
 import { SuppliersTab } from './SuppliersTab';
-import type { PurchasePayload, SupplierPayload } from './types';
+import type { PurchaseListFilters, PurchaseListPage, PurchaseListQuery, PurchasePayload, SupplierPayload } from './types';
+import { PURCHASE_KEYS, usePurchaseList } from './usePurchaseList';
 import { productUnitName } from '../../units';
 
 export interface PurchasesViewProps {
@@ -23,8 +26,14 @@ export interface PurchasesViewProps {
   /** Units of measure (owner, 2026-12-13). */
   units?: Unit[];
   suppliers: Supplier[];
-  purchases: Purchase[];
   pageSize?: number;
+  /**
+   * The server's reads (owner, 2026-12-15): a page of the invoices the
+   * filters keep, their figures, each supplier's totals; null after a failure.
+   */
+  onLoadPurchases: (query: PurchaseListQuery) => Promise<PurchaseListPage | null>;
+  onLoadPurchaseSummary: (filter: PurchaseFilter) => Promise<PurchaseSummary | null>;
+  onLoadSupplierTotals: () => Promise<SupplierPurchaseTotals[] | null>;
   onCreatePurchase: (payload: PurchasePayload) => Promise<boolean>;
   onPayPurchase: (purchaseId: number, amount: number) => Promise<boolean>;
   onVoidPurchase: (purchaseId: number, reason: string) => Promise<boolean>;
@@ -34,10 +43,14 @@ export interface PurchasesViewProps {
 
 type Section = 'invoices' | 'suppliers';
 
+const NO_FILTERS: PurchaseListFilters = { search: '', status: 'all', period: 'all' };
+
 /**
  * Purchases (R4.6c, split from src/components): the suppliers' invoices,
  * their payments, and the suppliers. The screen gives its parts the language
  * it is shown in; their words are purchasesMessages (usePurchasesWords()).
+ * The invoices and the figures come from the server (owner, 2026-12-15),
+ * over every invoice; a save from here asks them again.
  */
 export function PurchasesView({
   lang,
@@ -45,8 +58,10 @@ export function PurchasesView({
   products,
   units,
   suppliers,
-  purchases,
   pageSize = 10,
+  onLoadPurchases,
+  onLoadPurchaseSummary,
+  onLoadSupplierTotals,
   onCreatePurchase,
   onPayPurchase,
   onVoidPurchase,
@@ -56,6 +71,7 @@ export function PurchasesView({
   const t = purchasesMessages[lang];
   // purchases.view can browse; every write route needs purchases.manage.
   const canManage = hasPermission(currentUser, 'purchases.manage');
+  const queryClient = useQueryClient();
 
   const [section, setSection] = useState<Section>('invoices');
   const [purchaseFormOpen, setPurchaseFormOpen] = useState(false);
@@ -70,11 +86,38 @@ export function PurchasesView({
     setPurchaseFormOpen(true);
   };
 
-  // A void invoice counts in no figure (owner, 2026-12-12), as in the reports.
-  const active = purchases.filter((p) => p.status !== 'void');
-  const total = active.reduce((sum, p) => sum + p.grand_total, 0);
-  const inputVat = active.reduce((sum, p) => sum + p.vat_total, 0);
-  const payables = active.reduce((sum, p) => sum + Math.max(0, p.grand_total - p.paid_amount), 0);
+  const [filters, setFilters] = useState<PurchaseListFilters>(NO_FILTERS);
+  const [page, setPage] = useState(1);
+  const list = usePurchaseList({ filters, page, pageSize, onLoad: onLoadPurchases, onLoadSummary: onLoadPurchaseSummary });
+  const changeFilters = (next: PurchaseListFilters) => {
+    setFilters(next);
+    setPage(1);
+  };
+  // The figures add up every active invoice the filters keep: a void one counts in none (owner, 2026-12-12), as in the reports.
+  const figures = list.summary;
+  const money = (value: number | undefined) => (value === undefined ? '—' : formatMoney(value, lang));
+
+  // A save changes the invoices, their figures and the suppliers' totals: all are asked again.
+  const refresh = () => queryClient.invalidateQueries({ queryKey: PURCHASE_KEYS.all });
+  const createPurchase = async (payload: PurchasePayload) => {
+    const saved = await onCreatePurchase(payload);
+    if (saved) {
+      // The new invoice is the newest: the first page shows it.
+      setPage(1);
+      await refresh();
+    }
+    return saved;
+  };
+  const payPurchase = async (purchaseId: number, amount: number) => {
+    const paid = await onPayPurchase(purchaseId, amount);
+    if (paid) await refresh();
+    return paid;
+  };
+  const voidPurchase = async (purchaseId: number, reason: string) => {
+    const voided = await onVoidPurchase(purchaseId, reason);
+    if (voided) await refresh();
+    return voided;
+  };
 
   return (
     <LanguageContext.Provider value={lang}>
@@ -99,9 +142,9 @@ export function PurchasesView({
         </div>
 
         <KpiStrip>
-          <KpiCard label={t.totalPurchases} value={formatMoney(total, lang)} />
-          <KpiCard label={t.inputVat} value={formatMoney(inputVat, lang)} tone="good" />
-          <KpiCard label={t.payables} value={formatMoney(payables, lang)} tone="warn" />
+          <KpiCard label={t.totalPurchases} value={money(figures?.total)} sub={figures ? t.invoicesCount(figures.invoices) : undefined} />
+          <KpiCard label={t.inputVat} value={money(figures?.vat)} tone="good" />
+          <KpiCard label={t.payables} value={money(figures?.due)} tone="warn" />
           <KpiCard label={t.suppliersCount} value={String(suppliers.length)} />
         </KpiStrip>
 
@@ -116,9 +159,20 @@ export function PurchasesView({
         />
 
         {section === 'invoices' ? (
-          <InvoicesTab purchases={purchases} pageSize={pageSize} onDetails={setDetails} />
+          <InvoicesTab
+            rows={list.rows}
+            page={page}
+            total={list.total}
+            onPage={setPage}
+            loading={list.loading}
+            failed={list.failed}
+            filters={filters}
+            onFilters={changeFilters}
+            pageSize={pageSize}
+            onDetails={setDetails}
+          />
         ) : (
-          <SuppliersTab suppliers={suppliers} purchases={active} pageSize={pageSize} />
+          <SuppliersTab suppliers={suppliers} pageSize={pageSize} onLoadTotals={onLoadSupplierTotals} />
         )}
 
         {purchaseFormOpen && (
@@ -130,7 +184,7 @@ export function PurchasesView({
             supplierId={purchaseSupplierId}
             onSupplierId={setPurchaseSupplierId}
             onAddSupplier={() => setSupplierFormOpen(true)}
-            onCreate={onCreatePurchase}
+            onCreate={createPurchase}
             onNotify={onNotify}
             onClose={() => setPurchaseFormOpen(false)}
           />
@@ -144,8 +198,8 @@ export function PurchasesView({
               const product = products.find((p) => p.id === productId);
               return product ? productUnitName(product, units ?? [], lang) : '';
             }}
-            onPay={onPayPurchase}
-            onVoid={onVoidPurchase}
+            onPay={payPurchase}
+            onVoid={voidPurchase}
             onClose={() => setDetails(null)}
           />
         )}

@@ -1,15 +1,36 @@
-import type { Purchase, Supplier } from '../../../shared/types';
+import { useQuery } from '@tanstack/react-query';
+import type { Supplier, SupplierPurchaseTotals } from '../../../shared/types';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
 import { DataTable, type Column } from '../../ui';
 import { usePurchasesWords } from './messages';
+import { PURCHASE_KEYS } from './usePurchaseList';
 
-/** The suppliers, each with what it supplied in all. */
-export function SuppliersTab({ suppliers, purchases, pageSize }: { suppliers: Supplier[]; purchases: Purchase[]; pageSize: number }) {
+/**
+ * The suppliers, each with what it supplied in all and what is still owed to
+ * it, over every active invoice (owner, 2026-12-15: computed by the server,
+ * not from the latest 100 the workspace holds). A supplier without invoices
+ * shows 0; until the totals come (or when they failed) a dash.
+ */
+export function SuppliersTab({
+  suppliers,
+  pageSize,
+  onLoadTotals,
+}: {
+  suppliers: Supplier[];
+  pageSize: number;
+  onLoadTotals: () => Promise<SupplierPurchaseTotals[] | null>;
+}) {
   const t = usePurchasesWords();
   const lang = useLang();
   const isAr = lang === 'ar';
-  const supplied = (s: Supplier) => purchases.filter((p) => p.supplier_id === s.id).reduce((sum, p) => sum + p.grand_total, 0);
+  const totals = useQuery({ queryKey: PURCHASE_KEYS.bySupplier, queryFn: onLoadTotals });
+  const bySupplier = totals.data ? new Map(totals.data.map((s) => [s.supplier_id, s])) : null;
+  const amount = (s: Supplier, pick: (row: SupplierPurchaseTotals) => number) => {
+    if (!bySupplier) return '—';
+    const row = bySupplier.get(s.id);
+    return formatMoney(row ? pick(row) : 0, lang);
+  };
 
   const columns: Column<Supplier>[] = [
     {
@@ -31,7 +52,14 @@ export function SuppliersTab({ suppliers, purchases, pageSize }: { suppliers: Su
       header: t.colSupplied,
       align: 'end',
       className: 'font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400',
-      cell: (s) => formatMoney(supplied(s), lang),
+      cell: (s) => amount(s, (row) => row.total),
+    },
+    {
+      key: 'due',
+      header: t.colSupplierDue,
+      align: 'end',
+      className: 'font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400',
+      cell: (s) => amount(s, (row) => row.due),
     },
   ];
 

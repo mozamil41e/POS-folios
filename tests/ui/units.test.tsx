@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import type { Product, Supplier, Unit } from '../../shared/types.ts';
-import { CATEGORIES, PRODUCT, admin, callback, resolves, typeProductNumbers } from './fixtures.ts';
+import { CATEGORIES, PRODUCT, admin, callback, fakePurchases, resolves, typeProductNumbers, withQueries } from './fixtures.ts';
 
 // Units of measure on the screens (owner, 2026-12-13, stage A): the product's
 // base unit and purchase units, the units tab, and a purchase line bought in
@@ -174,7 +174,7 @@ describe('a purchase line in units', () => {
   const SUPPLIER: Supplier = { id: 1, name_ar: 'مورد', name_en: 'Supplier', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '', created_at: at };
   const renderPurchase = () => {
     const handlers = { onCreatePurchase: resolves(true), onPayPurchase: resolves(true), onVoidPurchase: resolves(true), onCreateSupplier: resolves(7), onNotify: callback() };
-    render(<PurchasesView lang="ar" currentUser={admin()} products={[WATER, MEAT]} units={UNITS} suppliers={[SUPPLIER]} purchases={[]} {...handlers} />);
+    render(withQueries()(<PurchasesView lang="ar" currentUser={admin()} products={[WATER, MEAT]} units={UNITS} suppliers={[SUPPLIER]} {...fakePurchases([])} {...handlers} />));
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
     return handlers;
   };

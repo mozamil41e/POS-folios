@@ -366,6 +366,28 @@ export interface Purchase {
   items?: PurchaseItem[];
 }
 
+/**
+ * What the purchase list's filters keep, added up by the server over every
+ * invoice (owner, 2026-12-15): the purchases screen's figures. A void invoice
+ * counts in none of them, as in the reports.
+ */
+export interface PurchaseSummary {
+  /** Active invoices kept. */
+  invoices: number;
+  total: number;
+  vat: number;
+  /** What is still owed on them; with no filter, everything owed to suppliers now. */
+  due: number;
+}
+
+/** A supplier's active purchase invoices, all of them: how many, their total, what is still owed. */
+export interface SupplierPurchaseTotals {
+  supplier_id: number;
+  invoices: number;
+  total: number;
+  due: number;
+}
+
 /** One ingredient of a prepared product's recipe (owner, 2026-12-13, stage B). */
 export interface RecipeLine {
   component_id: number;

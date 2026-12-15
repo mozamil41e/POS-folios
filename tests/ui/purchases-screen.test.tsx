@@ -3,10 +3,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import type { AuthUser, Language, Product, Purchase, Supplier } from '../../shared/types.ts';
-import { PRODUCT, admin, callback, makeUser, resolves } from './fixtures.ts';
+import { riyadhToday } from '../../shared/dates.ts';
+import { PRODUCT, admin, callback, fakePurchases, makeUser, resolves, withQueries } from './fixtures.ts';
 
 // R4.6c: what the purchases screen does, written before it was split into
-// src/features/purchases and kept green after.
+// src/features/purchases and kept green after. Owner, 2026-12-15: the
+// invoices, their figures and the suppliers' totals come from the server
+// (onLoadPurchases, onLoadPurchaseSummary, onLoadSupplierTotals, played here
+// by fakePurchases over the purchases given); the tests of the search, the
+// filters and the suppliers changed with it, the rest only wait for the page.
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -73,9 +78,13 @@ const VOIDED = purchase(4, {
   voided_by_name: 'مدير المطعم',
 });
 
-function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boolean; suppliers?: Supplier[]; purchases?: Purchase[]; products?: Product[] } = {}) {
+async function renderPurchases(
+  options: { user?: AuthUser; lang?: Language; ok?: boolean; suppliers?: Supplier[]; purchases?: Purchase[]; products?: Product[]; pageSize?: number } = {}
+) {
   const ok = options.ok ?? true;
   const handlers = {
+    // What the server holds.
+    ...fakePurchases(options.purchases ?? PURCHASES),
     onCreatePurchase: resolves(ok),
     onPayPurchase: resolves(ok),
     onVoidPurchase: resolves(ok),
@@ -83,15 +92,23 @@ function renderPurchases(options: { user?: AuthUser; lang?: Language; ok?: boole
     onNotify: callback(),
   };
   render(
-    <PurchasesView
-      lang={options.lang ?? 'ar'}
-      currentUser={options.user ?? admin()}
-      products={options.products ?? PRODUCTS}
-      suppliers={options.suppliers ?? SUPPLIERS}
-      purchases={options.purchases ?? PURCHASES}
-      {...handlers}
-    />
+    withQueries()(
+      <PurchasesView
+        lang={options.lang ?? 'ar'}
+        currentUser={options.user ?? admin()}
+        products={options.products ?? PRODUCTS}
+        suppliers={options.suppliers ?? SUPPLIERS}
+        pageSize={options.pageSize}
+        {...handlers}
+      />
+    )
   );
+  // The first page and the figures have come.
+  const loading = options.lang === 'en' ? 'Searching the purchase invoices...' : 'جاري البحث في فواتير المشتريات...';
+  await waitFor(() => {
+    expect(screen.queryByText(loading)).toBeNull();
+    expect(screen.getByText(options.lang === 'en' ? /^Invoices: / : /^عدد الفواتير: /)).toBeTruthy();
+  });
   return handlers;
 }
 
@@ -104,17 +121,21 @@ const figure = (label: string) => screen.getByText(label).parentElement!.textCon
 const dialog = () => screen.getByRole('dialog');
 
 describe('the summary and the invoices', () => {
-  it('adds up the purchases, the input VAT, what is still owed, and the suppliers', () => {
-    renderPurchases();
+  it('adds up the purchases, the input VAT, what is still owed, and the suppliers', async () => {
+    const { onLoadPurchases, onLoadPurchaseSummary } = await renderPurchases();
+    // Every invoice, the first page: nothing filtered.
+    expect(onLoadPurchases).toHaveBeenCalledWith({ page: 1, pageSize: 10 });
+    expect(onLoadPurchaseSummary).toHaveBeenCalledWith({});
     // 115 + 230 + 92 = 437; VAT 15 + 30 + 12 = 57; owed 0 + 230 + 42 = 272
     expect(figure('إجمالي المشتريات')).toMatch(/437\.00/);
+    expect(figure('إجمالي المشتريات')).toContain('عدد الفواتير: 3');
     expect(figure('ضريبة المدخلات (15%)')).toMatch(/57\.00/);
     expect(figure('ذمم الموردين المستحقة')).toMatch(/272\.00/);
     expect(figure('الموردون المسجلون')).toContain('2');
   });
 
-  it('shows each invoice with its supplier, totals, what is due and its state', () => {
-    renderPurchases();
+  it('shows each invoice with its supplier, totals, what is due and its state', async () => {
+    await renderPurchases();
     const partial = row(PARTIAL.purchase_number).textContent ?? '';
     expect(partial).toContain(MEAT.name_ar);
     expect(partial).toContain('S-3');
@@ -126,38 +147,102 @@ describe('the summary and the invoices', () => {
     expect(row(PAID.purchase_number).textContent).toContain('مدفوعة');
   });
 
-  it('searches by PO number, supplier or supplier invoice, and filters by payment state', () => {
-    renderPurchases();
+  it('searches by PO number, supplier or supplier invoice, and filters by payment state', async () => {
+    const { onLoadPurchases, onLoadPurchaseSummary } = await renderPurchases();
     const search = screen.getByPlaceholderText('ابحث برقم أمر الشراء أو المورد...');
+    fireEvent.change(search, { target: { value: 'خ' } });
     fireEvent.change(search, { target: { value: 'خضار' } });
+    await waitFor(() => expect(screen.queryByText(PAID.purchase_number)).toBeNull());
     expect(screen.getByText(CREDIT.purchase_number)).toBeTruthy();
-    expect(screen.queryByText(PAID.purchase_number)).toBeNull();
+    // Sent once the typing stopped, never letter by letter; the figures follow the same search.
+    expect(onLoadPurchases).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, q: 'خضار' });
+    expect(onLoadPurchases).not.toHaveBeenCalledWith(expect.objectContaining({ q: 'خ' }));
+    await waitFor(() => expect(onLoadPurchaseSummary).toHaveBeenLastCalledWith({ q: 'خضار' }));
+    await waitFor(() => expect(figure('إجمالي المشتريات')).toMatch(/230\.00/));
     fireEvent.change(search, { target: { value: 'لا شيء' } });
-    expect(screen.getByText('لا توجد فواتير مشتريات مطابقة')).toBeTruthy();
+    expect(await screen.findByText('لا توجد فواتير مشتريات مطابقة')).toBeTruthy();
     fireEvent.change(search, { target: { value: '' } });
+    expect(await screen.findByText(PAID.purchase_number)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'آجل' }));
+    await waitFor(() => expect(screen.queryByText(PARTIAL.purchase_number)).toBeNull());
     expect(screen.getByText(CREDIT.purchase_number)).toBeTruthy();
-    expect(screen.queryByText(PARTIAL.purchase_number)).toBeNull();
+    expect(onLoadPurchases).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, status: 'credit' });
     fireEvent.click(screen.getByRole('button', { name: 'جزئي' }));
+    await waitFor(() => expect(screen.queryByText(CREDIT.purchase_number)).toBeNull());
     expect(screen.getByText(PARTIAL.purchase_number)).toBeTruthy();
-    expect(screen.queryByText(CREDIT.purchase_number)).toBeNull();
+    await waitFor(() => expect(figure('ذمم الموردين المستحقة')).toMatch(/42\.00/));
   });
 
-  it('lists the suppliers with what each supplied', () => {
-    renderPurchases();
+  it('asks for the period as business days ending today, with the figures', async () => {
+    const { onLoadPurchases, onLoadPurchaseSummary } = await renderPurchases();
+    const today = riyadhToday();
+    const period = screen.getByRole('combobox', { name: 'الفترة' });
+    fireEvent.change(period, { target: { value: 'today' } });
+    await waitFor(() => expect(onLoadPurchases).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, from: today, to: today }));
+    await waitFor(() => expect(onLoadPurchaseSummary).toHaveBeenLastCalledWith({ from: today, to: today }));
+    fireEvent.change(period, { target: { value: 'month' } });
+    await waitFor(() => expect(onLoadPurchases).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, from: `${today.slice(0, 8)}01`, to: today }));
+    fireEvent.change(period, { target: { value: 'all' } });
+    await waitFor(() => expect(onLoadPurchases).toHaveBeenLastCalledWith({ page: 1, pageSize: 10 }));
+  });
+
+  it('pages through the server, and goes back to the first page when a filter changes', async () => {
+    const many = Array.from({ length: 5 }, (_, i) => purchase(10 + i, {}));
+    const { onLoadPurchases } = await renderPurchases({ purchases: many, pageSize: 2 });
+    expect(screen.getByText(many[4].purchase_number)).toBeTruthy();
+    expect(screen.queryByText(many[2].purchase_number)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(await screen.findByText(many[2].purchase_number)).toBeTruthy();
+    expect(onLoadPurchases).toHaveBeenLastCalledWith({ page: 2, pageSize: 2 });
+    fireEvent.click(screen.getByRole('button', { name: 'مدفوعة' }));
+    await waitFor(() => expect(onLoadPurchases).toHaveBeenLastCalledWith({ page: 1, pageSize: 2, status: 'paid' }));
+  });
+
+  it('says when the invoices could not be loaded', async () => {
+    render(
+      withQueries()(
+        <PurchasesView
+          lang="ar"
+          currentUser={admin()}
+          products={PRODUCTS}
+          suppliers={SUPPLIERS}
+          onLoadPurchases={resolves(null)}
+          onLoadPurchaseSummary={resolves(null)}
+          onLoadSupplierTotals={resolves(null)}
+          onCreatePurchase={resolves(true)}
+          onPayPurchase={resolves(true)}
+          onVoidPurchase={resolves(true)}
+          onCreateSupplier={resolves(0)}
+          onNotify={callback()}
+        />
+      )
+    );
+    expect(await screen.findByText('تعذّر تحميل فواتير المشتريات، حاول مرة أخرى')).toBeTruthy();
+    expect(figure('إجمالي المشتريات')).toContain('—');
+  });
+
+  it('lists the suppliers with what each supplied and is still owed, from every invoice', async () => {
+    const { onLoadSupplierTotals } = await renderPurchases({ purchases: [...PURCHASES, VOIDED], suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
     fireEvent.click(tab('دليل الموردين'));
+    await waitFor(() => expect(row(MEAT.name_ar).textContent).toMatch(/207\.00/)); // 115 + 92, the void 1,150 left out
+    expect(onLoadSupplierTotals).toHaveBeenCalledTimes(1);
     const meat = row(MEAT.name_ar).textContent ?? '';
     expect(meat).toContain(MEAT.vat_number);
     expect(meat).toContain(MEAT.email);
-    expect(meat).toMatch(/207\.00/); // 115 + 92
-    expect(row(VEG.name_ar).textContent).toContain('—');
+    expect(meat).toMatch(/42\.00/); // still owed: 0 + 42
+    const veg = row(VEG.name_ar).textContent ?? '';
+    expect(veg).toContain('—'); // no VAT number
+    expect(veg.match(/230\.00/g)).toHaveLength(2); // supplied 230, all of it owed
+    // A supplier without an invoice has supplied nothing.
+    expect(row('مخبز الحي').textContent?.match(/0\.00/g)).toHaveLength(2);
+    expect(screen.getByRole('columnheader', { name: 'المستحق' })).toBeTruthy();
   });
 });
 
 describe('the buttons follow the permissions', () => {
-  it('lets purchases.view look at an invoice but not pay it', () => {
-    renderPurchases({ user: makeUser(['purchases.view']) });
+  it('lets purchases.view look at an invoice but not pay it', async () => {
+    await renderPurchases({ user: makeUser(['purchases.view']) });
     expect(screen.queryByRole('button', { name: '+ فاتورة شراء جديدة' })).toBeNull();
     expect(screen.queryByRole('button', { name: '+ إضافة مورد' })).toBeNull();
     fireEvent.click(within(row(CREDIT.purchase_number)).getByRole('button', { name: /التفاصيل/ }));
@@ -172,8 +257,8 @@ describe('a new purchase invoice', () => {
   const save = () => fireEvent.click(within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }));
   const lineRow = (name: string) => within(dialog()).getByText(name).closest('tr')!;
 
-  it('cannot be saved without a line', () => {
-    renderPurchases();
+  it('cannot be saved without a line', async () => {
+    await renderPurchases();
     open();
     expect(within(dialog()).getByText('أضف الأصناف المستلمة لتسجيل فاتورة الشراء')).toBeTruthy();
     expect((within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }) as HTMLButtonElement).disabled).toBe(true);
@@ -181,8 +266,8 @@ describe('a new purchase invoice', () => {
 
   // Owner, 2026-12-14: no sample quantity of 10; the quantity is typed. Owner,
   // 2026-12-15: the price starts at 0 too, never the product's cost.
-  it('adds a product priced 0 with its quantity empty, sends nothing empty, and adds one more when added again', () => {
-    const { onCreatePurchase, onNotify } = renderPurchases();
+  it('adds a product priced 0 with its quantity empty, sends nothing empty, and adds one more when added again', async () => {
+    const { onCreatePurchase, onNotify } = await renderPurchases();
     open();
     addItem();
     const inputs = () => within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
@@ -201,8 +286,9 @@ describe('a new purchase invoice', () => {
     expect(dialog().textContent).toMatch(/506\.00/);
   });
 
-  it('sends the supplier, the payment state and every line as typed, then closes', async () => {
-    const { onCreatePurchase } = renderPurchases();
+  it('sends the supplier, the payment state and every line as typed, then closes and asks the invoices again', async () => {
+    const { onCreatePurchase, onLoadPurchases } = await renderPurchases();
+    const pages = onLoadPurchases.mock.calls.length;
     open();
     // A supplier's tax invoice with its prices before VAT: the switch is turned off.
     fireEvent.click(within(dialog()).getByRole('checkbox', { name: /الأسعار شاملة الضريبة/ }));
@@ -238,11 +324,12 @@ describe('a new purchase invoice', () => {
       })
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(onLoadPurchases.mock.calls.length).toBeGreaterThan(pages));
   });
 
   // Owner, 2026-12-12 (option 1b): prices as the supplier's invoice shows them, VAT included by default.
   it('takes the prices with VAT by default and takes the VAT out of them', async () => {
-    const { onCreatePurchase } = renderPurchases();
+    const { onCreatePurchase } = await renderPurchases();
     open();
     expect((within(dialog()).getByRole('checkbox', { name: /الأسعار شاملة الضريبة/ }) as HTMLInputElement).checked).toBe(true);
     expect(within(dialog()).getByText('سعر الوحدة شامل الضريبة')).toBeTruthy();
@@ -263,7 +350,7 @@ describe('a new purchase invoice', () => {
   });
 
   it('sends the amount paid up front for a partial payment, and stays open when refused', async () => {
-    const { onCreatePurchase } = renderPurchases({ ok: false });
+    const { onCreatePurchase } = await renderPurchases({ ok: false });
     open();
     addItem();
     fireEvent.change(within(lineRow(RICE.name_ar)).getAllByRole('spinbutton')[0], { target: { value: '10' } });
@@ -280,7 +367,7 @@ describe('a new purchase invoice', () => {
   // cost down and owe the supplier nothing, so it is saved only as a free item.
   it('asks before saving a line still priced 0, stays to edit on No and saves it as free on Yes', async () => {
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const { onCreatePurchase } = renderPurchases();
+    const { onCreatePurchase } = await renderPurchases();
     open();
     addItem(); // rice
     fireEvent.change(within(dialog()).getByLabelText('الصنف المستلم'), { target: { value: String(WATER.id) } });
@@ -315,7 +402,7 @@ describe('a new purchase invoice', () => {
 
   it('asks nothing when every line has its price', async () => {
     const ask = vi.spyOn(window, 'confirm');
-    const { onCreatePurchase } = renderPurchases();
+    const { onCreatePurchase } = await renderPurchases();
     open();
     // Prices before VAT: the line starts at 0 there too.
     fireEvent.click(within(dialog()).getByRole('checkbox', { name: /الأسعار شاملة الضريبة/ }));
@@ -329,8 +416,8 @@ describe('a new purchase invoice', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
-  it('removes a line', () => {
-    renderPurchases();
+  it('removes a line', async () => {
+    await renderPurchases();
     open();
     addItem();
     fireEvent.click(within(lineRow(RICE.name_ar)).getByRole('button'));
@@ -345,16 +432,16 @@ describe('a new purchase invoice', () => {
     // Rice is a stocked product, water a raw material here.
     const products = [RICE, { ...WATER, kind: 'raw' as const }];
 
-    it('lists every product at first, with how many of each kind', () => {
-      renderPurchases({ products });
+    it('lists every product at first, with how many of each kind', async () => {
+      await renderPurchases({ products });
       open();
       expect([...kindSelect().querySelectorAll('option')].map((o) => o.textContent)).toEqual(['الكل (2)', 'صنف مخزني (1)', 'مادة خام (1)']);
       expect(kindSelect().value).toBe('all');
       expect(listed()).toHaveLength(2);
     });
 
-    it('lists only the kind chosen, offers its first product, and keeps the lines already added', () => {
-      renderPurchases({ products });
+    it('lists only the kind chosen, offers its first product, and keeps the lines already added', async () => {
+      await renderPurchases({ products });
       open();
       addItem();
       expect(lineRow(RICE.name_ar)).toBeTruthy();
@@ -369,8 +456,8 @@ describe('a new purchase invoice', () => {
       expect(listed()).toHaveLength(2);
     });
 
-    it('says when there is no product of that kind, and adds nothing', () => {
-      renderPurchases({ products: [RICE] });
+    it('says when there is no product of that kind, and adds nothing', async () => {
+      await renderPurchases({ products: [RICE] });
       open();
       fireEvent.change(kindSelect(), { target: { value: 'raw' } });
       expect(listed()).toEqual(['لا توجد أصناف من هذا النوع']);
@@ -385,8 +472,8 @@ describe('a new purchase invoice', () => {
 describe('paying a supplier', () => {
   const openDetails = (po: Purchase) => fireEvent.click(within(row(po.purchase_number)).getByRole('button', { name: /التفاصيل/ }));
 
-  it('shows the lines and the totals, and offers what is still due', () => {
-    renderPurchases();
+  it('shows the lines and the totals, and offers what is still due', async () => {
+    await renderPurchases();
     openDetails(PARTIAL);
     expect(dialog().textContent).toContain(PARTIAL.purchase_number);
     expect(dialog().textContent).toContain(RICE.name_ar);
@@ -395,17 +482,31 @@ describe('paying a supplier', () => {
     expect((within(dialog()).getByRole('spinbutton') as HTMLInputElement).value).toBe('42.00');
   });
 
-  it('records the payment and closes', async () => {
-    const { onPayPurchase } = renderPurchases();
+  it('records the payment, closes, and asks the invoices and the figures again', async () => {
+    const { onPayPurchase, onLoadPurchases, onLoadPurchaseSummary } = await renderPurchases();
+    const [pages, figures] = [onLoadPurchases.mock.calls.length, onLoadPurchaseSummary.mock.calls.length];
     openDetails(CREDIT);
     fireEvent.change(within(dialog()).getByRole('spinbutton'), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد السداد' }));
     await waitFor(() => expect(onPayPurchase).toHaveBeenCalledWith(CREDIT.id, 100));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(onLoadPurchases.mock.calls.length).toBeGreaterThan(pages));
+    await waitFor(() => expect(onLoadPurchaseSummary.mock.calls.length).toBeGreaterThan(figures));
   });
 
-  it('offers no payment on a paid invoice', () => {
-    renderPurchases();
+  it('asks nothing again when the payment is refused', async () => {
+    const { onPayPurchase, onLoadPurchases } = await renderPurchases({ ok: false });
+    const pages = onLoadPurchases.mock.calls.length;
+    openDetails(CREDIT);
+    fireEvent.change(within(dialog()).getByRole('spinbutton'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد السداد' }));
+    await waitFor(() => expect(onPayPurchase).toHaveBeenCalled());
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(onLoadPurchases.mock.calls.length).toBe(pages);
+  });
+
+  it('offers no payment on a paid invoice', async () => {
+    await renderPurchases();
     openDetails(PAID);
     expect(screen.queryByRole('button', { name: 'تأكيد السداد' })).toBeNull();
   });
@@ -413,7 +514,7 @@ describe('paying a supplier', () => {
 
 describe('a new supplier', () => {
   it('sends the supplier as typed, then the next purchase starts with it', async () => {
-    const { onCreateSupplier } = renderPurchases({ suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
+    const { onCreateSupplier } = await renderPurchases({ suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
     fireEvent.click(screen.getByRole('button', { name: '+ إضافة مورد' }));
     fireEvent.change(field('اسم المورد (عربي)'), { target: { value: 'مخبز الحي' } });
     fireEvent.change(field('الرقم الضريبي'), { target: { value: '300000000000093' } });
@@ -438,7 +539,7 @@ describe('a new supplier', () => {
 
   // The owner's formats (2026-12-06; the server refuses the same).
   it('shows Arabic in the English name at once, the other formats once saved, and sends nothing wrong', async () => {
-    const { onCreateSupplier } = renderPurchases();
+    const { onCreateSupplier } = await renderPurchases();
     fireEvent.click(screen.getByRole('button', { name: '+ إضافة مورد' }));
     const errorOf = (label: string) => {
       const note = field(label).getAttribute('aria-describedby');
@@ -481,7 +582,7 @@ describe('a new supplier', () => {
     within(windows()[0]).getByText(label, { selector: 'label' }).parentElement!.querySelector('input, select') as HTMLInputElement;
 
   it('is added from inside a purchase invoice, chosen for it, and what was typed stays', async () => {
-    const { onCreateSupplier, onCreatePurchase } = renderPurchases({ suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
+    const { onCreateSupplier, onCreatePurchase } = await renderPurchases({ suppliers: [...SUPPLIERS, supplier(7, 'مخبز الحي')] });
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
     fireEvent.change(field('رقم فاتورة المورد'), { target: { value: 'B-1' } });
     fireEvent.click(within(dialog()).getByRole('button', { name: /إضافة صنف/ }));
@@ -505,8 +606,8 @@ describe('a new supplier', () => {
     await waitFor(() => expect(onCreatePurchase).toHaveBeenCalledWith(expect.objectContaining({ supplier_id: 7, supplier_invoice_no: 'B-1' })));
   });
 
-  it('leaves the purchase invoice as it was when the new supplier window is closed', () => {
-    const { onCreateSupplier } = renderPurchases();
+  it('leaves the purchase invoice as it was when the new supplier window is closed', async () => {
+    const { onCreateSupplier } = await renderPurchases();
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
     fireEvent.change(field('المورد'), { target: { value: String(VEG.id) } });
     fireEvent.click(within(dialog()).getByRole('button', { name: '+ مورد جديد' }));
@@ -519,8 +620,8 @@ describe('a new supplier', () => {
 });
 
 describe('in English', () => {
-  it('shows the same screen in English', () => {
-    renderPurchases({ lang: 'en' });
+  it('shows the same screen in English', async () => {
+    await renderPurchases({ lang: 'en' });
     expect(screen.getByText('Total Purchases')).toBeTruthy();
     expect(row(CREDIT.purchase_number).textContent).toContain('Credit');
     fireEvent.click(tab('Suppliers Directory'));
@@ -531,8 +632,8 @@ describe('in English', () => {
 describe('voiding an invoice (owner, 2026-12-12)', () => {
   const openDetails = (po: Purchase) => fireEvent.click(within(row(po.purchase_number)).getByRole('button', { name: /التفاصيل/ }));
 
-  it('marks a void invoice, owes nothing on it, and leaves it out of every figure', () => {
-    renderPurchases({ purchases: [...PURCHASES, VOIDED] });
+  it('marks a void invoice, owes nothing on it, and leaves it out of every figure', async () => {
+    await renderPurchases({ purchases: [...PURCHASES, VOIDED] });
     // The same figures as without it: 437, 57 and 272.
     expect(figure('إجمالي المشتريات')).toMatch(/437\.00/);
     expect(figure('ضريبة المدخلات (15%)')).toMatch(/57\.00/);
@@ -542,14 +643,16 @@ describe('voiding an invoice (owner, 2026-12-12)', () => {
     expect(voided).not.toContain('آجل');
 
     fireEvent.click(screen.getByRole('button', { name: 'آجل' }));
-    expect(screen.queryByText(VOIDED.purchase_number)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(VOIDED.purchase_number)).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'ملغاة' }));
-    expect(screen.getByText(VOIDED.purchase_number)).toBeTruthy();
+    expect(await screen.findByText(VOIDED.purchase_number)).toBeTruthy();
     expect(screen.queryByText(CREDIT.purchase_number)).toBeNull();
+    // Under "void" the figures count nothing.
+    await waitFor(() => expect(figure('إجمالي المشتريات')).toContain('عدد الفواتير: 0'));
   });
 
-  it('shows why, who and when on a void invoice, with no payment and no second void', () => {
-    renderPurchases({ purchases: [VOIDED] });
+  it('shows why, who and when on a void invoice, with no payment and no second void', async () => {
+    await renderPurchases({ purchases: [VOIDED] });
     openDetails(VOIDED);
     expect(dialog().textContent).toContain('فاتورة ملغاة');
     expect(dialog().textContent).toContain('أُدخلت مرتين');
@@ -558,8 +661,9 @@ describe('voiding an invoice (owner, 2026-12-12)', () => {
     expect(screen.queryByRole('button', { name: 'إلغاء الفاتورة' })).toBeNull();
   });
 
-  it('asks for a reason, says what a void does, then voids and closes', async () => {
-    const { onVoidPurchase } = renderPurchases();
+  it('asks for a reason, says what a void does, then voids, closes and asks the invoices again', async () => {
+    const { onVoidPurchase, onLoadPurchases } = await renderPurchases();
+    const pages = onLoadPurchases.mock.calls.length;
     openDetails(CREDIT);
     fireEvent.click(within(dialog()).getByRole('button', { name: 'إلغاء الفاتورة' }));
     expect(dialog().textContent).toContain('تخرج كمياتها من المخزون');
@@ -570,10 +674,11 @@ describe('voiding an invoice (owner, 2026-12-12)', () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(onVoidPurchase).toHaveBeenCalledWith(CREDIT.id, 'مورد خاطئ'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(onLoadPurchases.mock.calls.length).toBeGreaterThan(pages));
   });
 
   it('stays open when the void is refused', async () => {
-    const { onVoidPurchase } = renderPurchases({ ok: false });
+    const { onVoidPurchase } = await renderPurchases({ ok: false });
     openDetails(PAID);
     fireEvent.click(within(dialog()).getByRole('button', { name: 'إلغاء الفاتورة' }));
     fireEvent.change(within(dialog()).getByLabelText('سبب الإلغاء (3 أحرف على الأقل)'), { target: { value: 'كمية خاطئة' } });
@@ -582,8 +687,8 @@ describe('voiding an invoice (owner, 2026-12-12)', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('offers no void to purchases.view', () => {
-    renderPurchases({ user: makeUser(['purchases.view']) });
+  it('offers no void to purchases.view', async () => {
+    await renderPurchases({ user: makeUser(['purchases.view']) });
     openDetails(CREDIT);
     expect(screen.queryByRole('button', { name: 'إلغاء الفاتورة' })).toBeNull();
   });

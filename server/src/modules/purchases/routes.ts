@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
+import { parsePurchaseFilter } from '../../../../shared/schemas/purchase-list.ts';
 import { NotFoundError } from '../../shared/errors.ts';
-import { pageFrom, sendData, sendList, sendScoped } from '../../shared/respond.ts';
+import { pageFrom, sendAll, sendData, sendList, sendScoped } from '../../shared/respond.ts';
+import { valueOrThrow } from '../../shared/validation.ts';
 import { lists as inventoryLists } from '../inventory/service.ts';
 import * as service from './service.ts';
 
@@ -46,9 +48,23 @@ export function createPurchasesRouter(): Router {
   // ------------------------------------------------ API v1 reads (R2.5b)
   const view = [requireAuth(), requireCanView('purchases')];
 
+  // Filters (owner, 2026-12-15): q, from, to, status; the purchases screen pages through them.
   router.get('/api/v1/purchases', ...view, async (req, res) => {
     const page = pageFrom(req);
-    sendList(res, await service.reads.page(page), pageMeta(page, await service.reads.count()));
+    const filter = valueOrThrow(parsePurchaseFilter(req.query as Record<string, unknown>));
+    const { rows, total } = await service.reads.page(page, filter);
+    sendList(res, rows, pageMeta(page, total));
+  });
+
+  // The screen's figures: what the same filters keep, added up. Before /:id, which would take "summary" for an id.
+  router.get('/api/v1/purchases/summary', ...view, async (req, res) => {
+    const filter = valueOrThrow(parsePurchaseFilter(req.query as Record<string, unknown>));
+    sendData(res, await service.reads.summary(filter));
+  });
+
+  // The suppliers tab: each supplier's invoices, all of them.
+  router.get('/api/v1/purchases/by-supplier', ...view, async (_req, res) => {
+    sendAll(res, await service.reads.bySupplier());
   });
 
   router.get('/api/v1/purchases/:id', ...view, async (req, res) => {

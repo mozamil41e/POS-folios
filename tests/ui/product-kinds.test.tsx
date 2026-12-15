@@ -6,7 +6,7 @@ import { InventoryView } from '../../src/features/inventory/InventoryView.tsx';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { Product } from '../../shared/types.ts';
-import { CATEGORIES, CUSTOMER, PRODUCT, SETTINGS, admin, callback, cashier, fakeExport, fakeLedger, resolves, typeProductNumbers, withQueries } from './fixtures.ts';
+import { CATEGORIES, CUSTOMER, PRODUCT, SETTINGS, admin, callback, cashier, fakeExport, fakeLedger, fakePurchases, resolves, typeProductNumbers, withQueries } from './fixtures.ts';
 
 // Product kinds (owner, 2026-12-01): a dish is sold without stock, a raw
 // material is bought and counted but never shown for sale.
@@ -132,7 +132,9 @@ describe('the inventory screen', () => {
 describe('purchases and back-office sales', () => {
   it('buys raw materials and stocked items, never a dish', () => {
     render(
-      <PurchasesView lang="ar" currentUser={admin()} products={PRODUCTS} suppliers={[{ id: 4, name_ar: 'مورد', name_en: 'Supplier', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '', created_at: '2026-11-01T08:00:00.000Z' }]} purchases={[]} onCreatePurchase={resolves(true)} onPayPurchase={resolves(true)} onVoidPurchase={resolves(true)} onCreateSupplier={resolves(0)} onNotify={callback()} />
+      withQueries()(
+        <PurchasesView lang="ar" currentUser={admin()} products={PRODUCTS} suppliers={[{ id: 4, name_ar: 'مورد', name_en: 'Supplier', vat_number: '', cr_number: '', phone: '', email: '', address_ar: '', created_at: '2026-11-01T08:00:00.000Z' }]} {...fakePurchases([])} onCreatePurchase={resolves(true)} onPayPurchase={resolves(true)} onVoidPurchase={resolves(true)} onCreateSupplier={resolves(0)} onNotify={callback()} />
+      )
     );
     fireEvent.click(screen.getByRole('button', { name: '+ فاتورة شراء جديدة' }));
     const options = [...within(screen.getByRole('dialog')).getByRole('combobox', { name: 'الصنف المستلم' }).querySelectorAll('option')].map((o) => o.textContent ?? '');

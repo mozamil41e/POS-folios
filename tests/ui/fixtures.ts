@@ -6,6 +6,9 @@ import { riyadhDayOf } from '../../shared/dates.ts';
 import { ALL_PERMISSION_KEYS } from '../../shared/permissions.ts';
 import type { LoadReport } from '../../src/features/reports/server-reports.ts';
 import type { LedgerPage, LedgerQuery } from '../../src/features/sales/types.ts';
+import type { PurchaseListPage, PurchaseListQuery } from '../../src/features/purchases/types.ts';
+import type { PurchaseFilter } from '../../shared/schemas/purchase-list.ts';
+import { roundMoney } from '../../shared/money.ts';
 import type {
   AuthUser,
   Category,
@@ -15,8 +18,11 @@ import type {
   OrganizationSettings,
   PermissionKey,
   Product,
+  Purchase,
+  PurchaseSummary,
   ServerReportName,
   ServerReports,
+  SupplierPurchaseTotals,
 } from '../../shared/types.ts';
 import type { ReportQuery } from '../../shared/schemas/reports.ts';
 import type { InvoiceFilter } from '../../shared/schemas/invoice-list.ts';
@@ -255,6 +261,46 @@ function keptBy(invoices: Invoice[], filter: InvoiceFilter): Invoice[] {
     .filter((i) => !filter.to || riyadhDayOf(i.created_at) <= filter.to)
     .filter((i) => !filter.type || i.invoice_type_code === filter.type)
     .filter((i) => !filter.payment || i.payment_method === filter.payment);
+}
+
+/** GET /api/v1/purchases's filters over these purchases (2026-12-15), as the server applies them. */
+function purchasesKeptBy(purchases: Purchase[], filter: PurchaseFilter): Purchase[] {
+  const q = filter.q?.toLowerCase();
+  return purchases
+    .filter((p) => !q || [p.purchase_number, p.supplier_name, p.supplier_invoice_no].some((text) => text.toLowerCase().includes(q)))
+    .filter((p) => !filter.from || riyadhDayOf(p.created_at) >= filter.from)
+    .filter((p) => !filter.to || riyadhDayOf(p.created_at) <= filter.to)
+    .filter((p) => !filter.status || (filter.status === 'void' ? p.status === 'void' : p.status !== 'void' && p.payment_status === filter.status));
+}
+
+const dueOf = (p: Purchase) => Math.max(0, p.grand_total - p.paid_amount);
+
+/**
+ * The purchases screen's server reads played over these purchases
+ * (2026-12-15): a page of what the filters keep, newest first; the figures of
+ * the active ones the same filters keep; each supplier's active invoices.
+ */
+export function fakePurchases(purchases: Purchase[]) {
+  return {
+    onLoadPurchases: vi.fn<(query: PurchaseListQuery) => Promise<PurchaseListPage | null>>(async (query) => {
+      const kept = purchasesKeptBy(purchases, query).sort((a, b) => b.id - a.id);
+      const start = (query.page - 1) * query.pageSize;
+      return { rows: kept.slice(start, start + query.pageSize), total: kept.length };
+    }),
+    onLoadPurchaseSummary: vi.fn<(filter: PurchaseFilter) => Promise<PurchaseSummary | null>>(async (filter) => {
+      const active = purchasesKeptBy(purchases, filter).filter((p) => p.status !== 'void');
+      const sum = (pick: (p: Purchase) => number) => roundMoney(active.reduce((total, p) => total + pick(p), 0));
+      return { invoices: active.length, total: sum((p) => p.grand_total), vat: sum((p) => p.vat_total), due: sum(dueOf) };
+    }),
+    onLoadSupplierTotals: vi.fn<() => Promise<SupplierPurchaseTotals[] | null>>(async () => {
+      const bySupplier = new Map<number, SupplierPurchaseTotals>();
+      for (const p of purchases.filter((row) => row.status !== 'void')) {
+        const row = bySupplier.get(p.supplier_id) ?? { supplier_id: p.supplier_id, invoices: 0, total: 0, due: 0 };
+        bySupplier.set(p.supplier_id, { ...row, invoices: row.invoices + 1, total: roundMoney(row.total + p.grand_total), due: roundMoney(row.due + dueOf(p)) });
+      }
+      return [...bySupplier.values()].sort((a, b) => a.supplier_id - b.supplier_id);
+    }),
+  };
 }
 
 /**
