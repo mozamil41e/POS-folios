@@ -123,7 +123,7 @@ export function SalesView(props: SalesViewProps) {
         return;
       }
       const csv = ledgerCsv(file.rows, { ...t, payment: { cash: common.cash, card: common.card, split: common.split } });
-      saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `mizan-sales-${riyadhToday()}.csv`);
+      saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `rahmapoint-sales-${riyadhToday()}.csv`);
       onNotify(file.row_count > file.rows.length ? t.exportCut(file.rows.length, file.row_count) : t.exported(file.rows.length));
     } finally {
       setExporting(false);

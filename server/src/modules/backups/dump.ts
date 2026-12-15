@@ -205,7 +205,7 @@ export async function dumpDatabase(database: DatabaseConfig, options: DumpOption
     const out = new GzipText();
     await out.write(
       [
-        '-- Mizan POS backup (R8.6).',
+        '-- RahmaPoint backup (R8.6).',
         `-- Made ${new Date().toISOString()} (UTC) from ${version ?? 'an unknown server'}.`,
         '-- Restore: phpMyAdmin > the database > Import (docs/BACKUP_RESTORE.md).',
         '-- Every table below is dropped and created again. The last line says the backup is complete.',
@@ -227,7 +227,7 @@ export async function dumpDatabase(database: DatabaseConfig, options: DumpOption
     }
     await query(connection, 'COMMIT');
 
-    await out.write(`\nSET FOREIGN_KEY_CHECKS = 1;\n-- Mizan POS backup complete: ${tables.length} tables, ${rows} rows.\n`);
+    await out.write(`\nSET FOREIGN_KEY_CHECKS = 1;\n-- RahmaPoint backup complete: ${tables.length} tables, ${rows} rows.\n`);
     const dump = { gzip: await out.end(), tables: tables.length, rows };
     connection.end();
     return dump;

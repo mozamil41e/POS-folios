@@ -76,8 +76,8 @@ async function seedDemoSettings(trx: Executor): Promise<void> {
   await trx
     .updateTable('organization_settings')
     .set({
-      name_ar: 'مطعم ميزان التجريبي',
-      name_en: 'Mizan Demo Restaurant',
+      name_ar: 'مطعم رحمة التجريبي',
+      name_en: 'Rahma Demo Restaurant',
       vat_number: '300000000000003',
       cr_number: '1010648291',
       street_ar: 'طريق تجريبي - حي تجريبي',

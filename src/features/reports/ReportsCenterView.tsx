@@ -147,7 +147,7 @@ export function ReportsCenterView({
     if (!dataset) return;
     // The shared writer (R6.4): safe from formulas, amounts and dates raw.
     const blob = new Blob([datasetCsv(dataset, filteredRows)], { type: 'text/csv;charset=utf-8' });
-    saveFile(blob, `mizan-${activeReport ?? 'report'}-${riyadhToday()}.csv`);
+    saveFile(blob, `rahmapoint-${activeReport ?? 'report'}-${riyadhToday()}.csv`);
     onNotify(w.exported);
   };
 

@@ -18,7 +18,7 @@ function readConfig(): AppConfig {
     return loadConfig(process.env, { compiledEntry });
   } catch (err) {
     if (err instanceof ConfigError) {
-      console.error(`Mizan POS cannot start.\n${err.message}`);
+      console.error(`RahmaPoint cannot start.\n${err.message}`);
       process.exit(1);
     }
     throw err;
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
     await prepareDatabase(kysely, { logger });
   } catch (err) {
     logger.fatal({ err }, 'database not ready');
-    console.error(`Mizan POS cannot start: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`RahmaPoint cannot start: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
 
@@ -66,7 +66,7 @@ async function main(): Promise<void> {
       logger.fatal({ err: error, port: config.port }, 'cannot listen');
       process.exit(1);
     }
-    logger.info({ port: config.port, production: config.isProduction }, 'Mizan POS server running');
+    logger.info({ port: config.port, production: config.isProduction }, 'RahmaPoint server running');
   });
 }
 

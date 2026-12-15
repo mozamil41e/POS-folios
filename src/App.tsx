@@ -16,6 +16,7 @@ import { allowedRoutes, allowedSections, pathForSection, pathForTab, routeFor } 
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmProvider } from './ui/ConfirmDialog';
 import { Toast, type ToastMessage } from './ui/controls';
+import { BrandLoader } from './ui/BrandLoader';
 import { LanguageContext } from './i18n-context';
 import { lazyScreen } from './stale-build';
 import { useWorkspace } from './app/workspace';
@@ -119,11 +120,7 @@ function AppShell() {
   }, [darkMode]);
 
   if (checkingSession) {
-    return (
-      <div role="status" className="min-h-full flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
-        {translations[lang].loading}
-      </div>
-    );
+    return <BrandLoader label={translations[lang].loading} />;
   }
 
   if (!authUser) {
@@ -360,13 +357,7 @@ function PosWorkspace({
             lang={lang}
             onGoHome={section !== 'pos' && pathForSection(authUser, 'pos') ? () => setSection('pos') : undefined}
           >
-          <Suspense
-            fallback={
-              <div role="status" className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
-                {t.loading}
-              </div>
-            }
-          >
+          <Suspense fallback={<BrandLoader size="inline" label={t.loading} />}>
             {section === 'dashboard' && <DashboardView pageSize={data.settings.table_page_size || 10} onLoad={settingsSaves.loadSalesSummary} />}
 
             {section === 'pos' && (

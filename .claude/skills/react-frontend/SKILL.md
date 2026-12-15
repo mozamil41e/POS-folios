@@ -1,9 +1,9 @@
 ---
 name: react-frontend
-description: Use for any Mizan POS UI work - React components, pages, hooks, server-state with TanStack Query, the API client, forms and validation, i18n (Arabic RTL / English), money/date formatting, permission-gated UI, modals, tables, receipt printing, error boundaries, and frontend performance. Also use when editing src/App.tsx or src/components/*.tsx.
+description: Use for any RahmaPoint UI work - React components, pages, hooks, server-state with TanStack Query, the API client, forms and validation, i18n (Arabic RTL / English), money/date formatting, permission-gated UI, modals, tables, receipt printing, error boundaries, and frontend performance. Also use when editing src/App.tsx or src/components/*.tsx.
 ---
 
-# React Frontend — Mizan POS
+# React Frontend — RahmaPoint
 
 Rules for moving the UI toward `docs/ARCHITECTURE.md` §8. Follow the approval workflow in `CLAUDE.md` §2 before changing code.
 

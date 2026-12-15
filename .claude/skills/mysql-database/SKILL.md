@@ -1,9 +1,9 @@
 ---
 name: mysql-database
-description: Use for Mizan POS database work - schema design, normalization, relationships, foreign keys, indexes, CHECK constraints, Kysely migrations, query optimization, transactions and row locking, document numbering, data integrity, and backups. The app runs on MySQL / MariaDB since R3.3 (Hostinger's MariaDB 12.3.3; the owner's MySQL locally): SQL common to both engines only.
+description: Use for RahmaPoint database work - schema design, normalization, relationships, foreign keys, indexes, CHECK constraints, Kysely migrations, query optimization, transactions and row locking, document numbering, data integrity, and backups. The app runs on MySQL / MariaDB since R3.3 (Hostinger's MariaDB 12.3.3; the owner's MySQL locally): SQL common to both engines only.
 ---
 
-# MySQL / MariaDB Database — Mizan POS
+# MySQL / MariaDB Database — RahmaPoint
 
 Engine: **MariaDB 12.3.3 on Hostinger Business** (`SELECT VERSION()`, 2026-11-28) and the owner's MySQL locally; CI tests MySQL 8.4 and MariaDB 12.3.3. Write SQL in the **portable MySQL/MariaDB subset**. The full target schema is in `docs/DATABASE_AUDIT.md` §11.
 

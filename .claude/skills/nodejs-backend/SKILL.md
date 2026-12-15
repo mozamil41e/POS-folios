@@ -1,9 +1,9 @@
 ---
 name: nodejs-backend
-description: Use for any Mizan POS server-side work - adding or migrating Express routes, services, repositories, zod validation, auth/session/permission middleware, error handling, transactions, money/VAT math, logging, or backend performance. Also use when touching server.ts or src/server/*.ts in this repo.
+description: Use for any RahmaPoint server-side work - adding or migrating Express routes, services, repositories, zod validation, auth/session/permission middleware, error handling, transactions, money/VAT math, logging, or backend performance. Also use when touching server.ts or src/server/*.ts in this repo.
 ---
 
-# Node.js Backend — Mizan POS
+# Node.js Backend — RahmaPoint
 
 Practical rules for building the Express backend described in `docs/ARCHITECTURE.md`. Follow the owner's **approval workflow** (`CLAUDE.md` §2) before any code change.
 

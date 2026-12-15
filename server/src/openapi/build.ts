@@ -136,10 +136,10 @@ export function buildOpenApi(routes: readonly RouteDoc[] = ROUTES): JsonSchema {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Mizan POS API',
+      title: 'RahmaPoint API',
       version: '1.0.0',
       description:
-        'API v1 of Mizan POS (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. ' +
+        'API v1 of RahmaPoint (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. ' +
         'Sessions (R2.6): a Bearer token, or the session cookie set at sign-in; with the cookie every write also needs X-CSRF-Token, ' +
         'and a write sent from another site is refused. ' +
         'Generated from server/src/openapi by `npm run api:docs`; do not edit by hand.',

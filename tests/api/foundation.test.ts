@@ -71,7 +71,7 @@ describe('configuration (R2.1)', () => {
       timeout: 60_000,
     });
     expect(res.status).toBe(1);
-    expect(res.stderr).toContain('Mizan POS cannot start');
+    expect(res.stderr).toContain('RahmaPoint cannot start');
     expect(res.stderr).toContain('SETUP_TOKEN');
     expect(res.stderr).not.toContain('database not ready');
   });

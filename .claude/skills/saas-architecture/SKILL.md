@@ -1,9 +1,9 @@
 ---
 name: saas-architecture
-description: FUTURE-PHASE skill for turning Mizan POS into a multi-tenant SaaS (tenancy model, tenant isolation, registration, roles, plans and limits, subscription lifecycle, billing, super-admin and tenant dashboards, audit, SaaS security, backup). Do NOT use it to add tenant code now - in the current single-restaurant project use it only to review that a change does not block SaaS later, or once the owner explicitly starts the SaaS project after delivery.
+description: FUTURE-PHASE skill for turning RahmaPoint into a multi-tenant SaaS (tenancy model, tenant isolation, registration, roles, plans and limits, subscription lifecycle, billing, super-admin and tenant dashboards, audit, SaaS security, backup). Do NOT use it to add tenant code now - in the current single-restaurant project use it only to review that a change does not block SaaS later, or once the owner explicitly starts the SaaS project after delivery.
 ---
 
-# SaaS Architecture — Mizan POS (future phase)
+# SaaS Architecture — RahmaPoint (future phase)
 
 > ⛔ **Status: deferred by the owner.** The current project delivers a **single-restaurant** product. SaaS is a **separate project that starts after delivery**. While this banner stands:
 > - do **not** add `tenant_id`, tenant context, plans, subscriptions, billing, a super-admin or self-service signup;

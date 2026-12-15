@@ -10,7 +10,7 @@ import './fixtures.ts';
 // shows exactly the list it is given.
 function renderRail(overrides: Partial<AppNavRailProps> = {}) {
   const props: AppNavRailProps = {
-    brand: 'Mizan POS',
+    brand: 'RahmaPoint',
     navLabel: 'Main navigation',
     items: [
       ['pos', 'POS Terminal'],
@@ -60,7 +60,7 @@ describe('side navigation', () => {
     expect(props.onSelect).toHaveBeenLastCalledWith('pos');
     fireEvent.click(screen.getByRole('button', { name: 'Sales' }));
     expect(props.onSelect).toHaveBeenLastCalledWith('sales');
-    fireEvent.click(screen.getByRole('link', { name: 'Mizan POS' }));
+    fireEvent.click(screen.getByRole('link', { name: 'RahmaPoint' }));
     expect(props.onSelect).toHaveBeenLastCalledWith('pos');
   });
 });

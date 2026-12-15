@@ -297,3 +297,147 @@
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
+
+/* The RahmaPoint loader (owner, 2026-12-15; src/ui/BrandLoader.tsx, and the same
+   markup in index.html before the code has loaded): the mark floating gently,
+   a soft halo of the brand's cyan growing and fading behind it, a light passing
+   over it, cut to its shape, and a bar in the brand's colours sweeping back and
+   forth. Plain transforms and rgba colours: the SUNMI till runs Chrome 99. */
+.brand-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.75rem;
+}
+.brand-loader--page {
+  min-height: 100%;
+}
+.brand-loader--inline {
+  gap: 1.25rem;
+  padding: 4rem 1rem;
+}
+.brand-loader__mark {
+  position: relative;
+  width: 6rem;
+  height: 6rem;
+  animation: brand-loader-float 2.4s ease-in-out infinite;
+}
+.brand-loader--inline .brand-loader__mark {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.brand-loader__mark img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.brand-loader__mark::before {
+  content: '';
+  position: absolute;
+  top: -22%;
+  right: -22%;
+  bottom: -22%;
+  left: -22%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(34, 181, 230, 0.32) 0%, rgba(34, 181, 230, 0) 70%);
+  animation: brand-loader-halo 2.4s ease-out infinite;
+}
+.brand-loader__mark::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0.7) 50%, rgba(255, 255, 255, 0) 60%) no-repeat;
+  background-size: 300% 100%;
+  -webkit-mask: url('./assets/brand/mark.webp') center / contain no-repeat;
+  mask: url('./assets/brand/mark.webp') center / contain no-repeat;
+  animation: brand-loader-shine 2.4s ease-in-out infinite;
+}
+.brand-loader__bar {
+  position: relative;
+  overflow: hidden;
+  width: 10rem;
+  height: 0.3125rem;
+  border-radius: 9999px;
+  background: #e2e8f0;
+}
+.dark .brand-loader__bar {
+  background: #1e293b;
+}
+.brand-loader--inline .brand-loader__bar {
+  width: 7.5rem;
+  height: 0.25rem;
+}
+.brand-loader__bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #1d4f91, #22b5e6 60%, #f59e3b);
+  animation: brand-loader-sweep 1.2s ease-in-out infinite alternate;
+}
+@keyframes brand-loader-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6%);
+  }
+}
+@keyframes brand-loader-halo {
+  0% {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+}
+@keyframes brand-loader-shine {
+  0%,
+  25% {
+    background-position: 100% 0;
+  }
+  75%,
+  100% {
+    background-position: 0% 0;
+  }
+}
+@keyframes brand-loader-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(150%);
+  }
+}
+@keyframes brand-loader-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* Less movement asked for: the mark stays still and the bar only fades. */
+@media (prefers-reduced-motion: reduce) {
+  .brand-loader__mark {
+    animation: none;
+  }
+  .brand-loader__mark::before,
+  .brand-loader__mark::after {
+    display: none;
+  }
+  .brand-loader__bar span {
+    left: 30%;
+    animation: brand-loader-fade 1.2s ease-in-out infinite alternate;
+  }
+}

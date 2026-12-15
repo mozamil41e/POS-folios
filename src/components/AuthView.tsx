@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Eye, EyeOff, Globe, KeyRound, Lock, Mail, Moon, Sun, User } from 'lucide-react';
 import type { AuthUser, Language } from '../../shared/types';
 import { translations } from '../i18n';
+import logoUrl from '../assets/brand/logo.webp';
+import logoDarkUrl from '../assets/brand/logo-dark.webp';
 import { EMAIL_PATTERN, PASSWORD_MIN_LENGTH } from '../../shared/validation';
 
 /** A pause imposed by the server (R1.9): 'account' = this email, 'network' = this IP. */
@@ -259,12 +261,20 @@ export function AuthView({
         <div className="w-full max-w-md my-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-7 space-y-6">
           {/* Heading & Mode Switch */}
           <div className="space-y-4">
+            {/* The RahmaPoint logo (owner, 2026-12-15); its navy words turn light in dark mode. */}
+            <img
+              src={darkMode ? logoDarkUrl : logoUrl}
+              alt={t.brand}
+              width={480}
+              height={397}
+              className="mx-auto h-auto w-44 sm:w-52"
+            />
             <div className="space-y-1 text-center">
               <h1 className="text-xl font-bold text-slate-900 dark:text-white">
                 {mode === 'login'
                   ? isAr
-                    ? 'تسجيل الدخول إلى ميزان POS'
-                    : 'Sign in to Mizan POS'
+                    ? `تسجيل الدخول إلى ${t.brand}`
+                    : `Sign in to ${t.brand}`
                   : isAr
                   ? 'إعداد النظام — إنشاء حساب المدير'
                   : 'System setup — create the administrator'}

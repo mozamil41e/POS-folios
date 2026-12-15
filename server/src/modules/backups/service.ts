@@ -24,10 +24,10 @@ export interface Backup {
 /** One backup at a time: a second click waits for the first instead of reading the database twice. */
 let inProgress = false;
 
-/** mizan-backup-2026-12-06-2215.sql.gz: the Riyadh day and time it was made. */
+/** rahmapoint-backup-2026-12-06-2215.sql.gz: the Riyadh day and time it was made. */
 export function backupFileName(at: Date): string {
   const riyadh = new Date(at.getTime() + RIYADH_UTC_OFFSET_MS).toISOString();
-  return `mizan-backup-${riyadh.slice(0, 10)}-${riyadh.slice(11, 13)}${riyadh.slice(14, 16)}.sql.gz`;
+  return `rahmapoint-backup-${riyadh.slice(0, 10)}-${riyadh.slice(11, 13)}${riyadh.slice(14, 16)}.sql.gz`;
 }
 
 export async function createBackup(actor: Actor, options: DumpOptions = {}): Promise<Backup> {

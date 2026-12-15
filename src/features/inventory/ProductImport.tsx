@@ -30,7 +30,7 @@ export function downloadImportTemplate(): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'mizan-products-template.csv';
+  link.download = 'rahmapoint-products-template.csv';
   document.body.appendChild(link);
   link.click();
   link.remove();

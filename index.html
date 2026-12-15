@@ -3,15 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mizan POS — نظام ميزان للكاشير والفوترة الإلكترونية</title>
+    <title>RahmaPoint — نظام رحمة Point للكاشير والفوترة الإلكترونية</title>
     <meta name="description" content="نظام كاشير متكامل لإدارة المبيعات والمشتريات والمخزون وإصدار الفواتير والطباعة الحرارية مع رمز QR يفتح الفاتورة على هاتف العميل." />
-    <meta property="og:title" content="Mizan POS — نظام ميزان للكاشير والفوترة الإلكترونية" />
+    <meta property="og:title" content="RahmaPoint — نظام رحمة Point للكاشير والفوترة الإلكترونية" />
     <meta property="og:description" content="نظام كاشير متكامل لإدارة المبيعات والمشتريات والمخزون وإصدار الفواتير والطباعة الحرارية مع رمز QR يفتح الفاتورة على هاتف العميل." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/src/assets/brand/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/src/assets/brand/icon-192.png" />
+    <link rel="apple-touch-icon" href="/src/assets/brand/apple-touch-icon.png" />
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-emerald-700/15 selection:text-emerald-900 dark:selection:bg-emerald-500/20 dark:selection:text-emerald-200">
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown from the first moment, before the code has loaded; React then draws
+           the same loader (src/ui/BrandLoader.tsx) and replaces it with the page. -->
+      <div role="status" class="brand-loader brand-loader--page">
+        <div class="brand-loader__mark" aria-hidden="true"><img src="/src/assets/brand/mark.webp" alt="" width="96" height="96" /></div>
+        <div class="brand-loader__bar" aria-hidden="true"><span></span></div>
+        <span class="sr-only">جاري التحميل...</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

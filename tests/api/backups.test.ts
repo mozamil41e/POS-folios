@@ -116,11 +116,11 @@ describe('downloading a backup', () => {
     const res = await download();
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('application/gzip');
-    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="?mizan-backup-\d{4}-\d{2}-\d{2}-\d{4}\.sql\.gz"?$/);
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="?rahmapoint-backup-\d{4}-\d{2}-\d{2}-\d{4}\.sql\.gz"?$/);
     expect(res.headers['cache-control']).toBe('no-store');
     const sql = sqlOf(res.body as Buffer);
-    expect(sql.startsWith('-- Mizan POS backup (R8.6).\n')).toBe(true);
-    expect(sql).toMatch(/\n-- Mizan POS backup complete: \d+ tables, \d+ rows\.\n$/);
+    expect(sql.startsWith('-- RahmaPoint backup (R8.6).\n')).toBe(true);
+    expect(sql).toMatch(/\n-- RahmaPoint backup complete: \d+ tables, \d+ rows\.\n$/);
     // Sessions, sign-in attempts and idempotency keys: their tables, never their rows.
     for (const table of ['user_sessions', 'login_attempts', 'idempotency_keys']) {
       expect(sql).toContain(`CREATE TABLE \`${table}\``);
@@ -133,7 +133,7 @@ describe('downloading a backup', () => {
       "SELECT action, entity_ref, details FROM audit_logs WHERE action = 'backup.download' ORDER BY id DESC LIMIT 1"
     );
     const details = JSON.parse(row?.details ?? '{}') as { tables: number; rows: number; bytes: number };
-    expect(row?.entity_ref).toMatch(/^mizan-backup-.*\.sql\.gz$/);
+    expect(row?.entity_ref).toMatch(/^rahmapoint-backup-.*\.sql\.gz$/);
     expect(details.tables).toBeGreaterThan(15);
     expect(details.rows).toBeGreaterThan(50);
     const status = await request(t.app).get('/api/v1/backups/status').set(bearer(token));

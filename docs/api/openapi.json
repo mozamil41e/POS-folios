@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Mizan POS API",
+    "title": "RahmaPoint API",
     "version": "1.0.0",
-    "description": "API v1 of Mizan POS (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. Sessions (R2.6): a Bearer token, or the session cookie set at sign-in; with the cookie every write also needs X-CSRF-Token, and a write sent from another site is refused. Generated from server/src/openapi by `npm run api:docs`; do not edit by hand."
+    "description": "API v1 of RahmaPoint (R2.5). Success: { data }; lists: { data, meta }; errors: { error: { code, message, details } }. Sessions (R2.6): a Bearer token, or the session cookie set at sign-in; with the cookie every write also needs X-CSRF-Token, and a write sent from another site is refused. Generated from server/src/openapi by `npm run api:docs`; do not edit by hand."
   },
   "servers": [
     {
@@ -726,7 +726,7 @@
         "tags": [
           "Backups"
         ],
-        "summary": "A backup of the whole database, to save: one SQL file, gzipped, named mizan-backup-<Riyadh date and time>.sql.gz (Content-Disposition), read at one moment without stopping sales; every table is dropped and created again on restore; sessions, sign-in attempts and idempotency keys keep their tables, not their rows. Recorded in the audit log; one at a time, 5 per 10 minutes",
+        "summary": "A backup of the whole database, to save: one SQL file, gzipped, named rahmapoint-backup-<Riyadh date and time>.sql.gz (Content-Disposition), read at one moment without stopping sales; every table is dropped and created again on restore; sessions, sign-in attempts and idempotency keys keep their tables, not their rows. Recorded in the audit log; one at a time, 5 per 10 minutes",
         "description": "Permission settings.manage.",
         "operationId": "postApiV1Backups",
         "x-permission": "settings.manage",

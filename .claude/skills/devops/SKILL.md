@@ -1,9 +1,9 @@
 ---
 name: devops
-description: Use for Mizan POS deployment and operations on Hostinger Business shared hosting - environment variables and config validation, GitHub Actions CI/CD, the production branch auto-deploy, local MariaDB for development, migrations at boot, hPanel cron jobs, logging and monitoring, backups and disaster recovery, release/rollback runbooks, and security hardening.
+description: Use for RahmaPoint deployment and operations on Hostinger Business shared hosting - environment variables and config validation, GitHub Actions CI/CD, the production branch auto-deploy, local MariaDB for development, migrations at boot, hPanel cron jobs, logging and monitoring, backups and disaster recovery, release/rollback runbooks, and security hardening.
 ---
 
-# DevOps — Mizan POS on Hostinger Business
+# DevOps — RahmaPoint on Hostinger Business
 
 The production target is a **Hostinger Business (Unlimited) Node.js app plus MariaDB**. This is shared hosting: no root access, no Docker, no system services. Design for the platform as it is, and follow the approval workflow in `CLAUDE.md` §2 for any change to pipelines, environments or production.
 
