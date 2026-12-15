@@ -281,7 +281,7 @@ describe('the export', () => {
     fireEvent.click(screen.getByRole('button', { name: 'تصدير CSV' }));
     expect(onNotify).toHaveBeenCalledWith('تم تصدير التقرير بصيغة CSV');
     const link = vi.mocked(HTMLAnchorElement.prototype.click).mock.contexts.at(-1) as HTMLAnchorElement;
-    expect(link.download).toBe(`mizan-low_stock-${riyadhToday()}.csv`);
+    expect(link.download).toBe(`rahmapoint-low_stock-${riyadhToday()}.csv`);
     const text = await files[0].text();
     expect(text).toContain('الكمية المقترحة');
     expect(text).toContain('WATER');
