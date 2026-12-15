@@ -154,6 +154,8 @@ export function PurchaseLines({ lines, products = NONE, units = NONE, pricesIncl
                       step="0.01"
                       onKeyDown={numberKeys()}
                       aria-label={t.lineCost(name)}
+                      // The 0 a line starts with is selected on a tap, so the price typed replaces it.
+                      onFocus={(e) => e.currentTarget.select()}
                       value={line.unit_cost}
                       onChange={(e) => onChange(line.product_id, { unit_cost: Math.max(0, Number(e.target.value)) })}
                       className={`${CELL_INPUT} w-24 text-end`}

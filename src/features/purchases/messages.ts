@@ -88,6 +88,12 @@ const ar = {
   savePurchase: 'اعتماد فاتورة الشراء وتوريد المخزون',
   needSupplierAndLine: 'اختر المورد وأضف صنفاً واحداً على الأقل',
   needLineQty: 'اكتب كمية كل صنف في الفاتورة',
+  // A line still priced 0 when saving (owner, 2026-12-15)
+  zeroPriceTitle: 'يوجد صنف سعره 0: هل هو مجاني من المورد؟',
+  zeroPriceMessage: (names: string[]) =>
+    `سعر الوحدة 0 في: ${names.map((n) => `⁨${n}⁩`).join('، ')}. احفظ إن كان مجانياً (بونص)، أو ارجع واكتب سعره.`,
+  zeroPriceSave: 'حفظ',
+  zeroPriceBack: 'رجوع للتعديل',
   // An invoice's details
   colCost: 'التكلفة قبل الضريبة',
   paidSoFar: 'المدفوع:',
@@ -193,6 +199,10 @@ const en: typeof ar = {
   savePurchase: 'Save Purchase & Restock Inventory',
   needSupplierAndLine: 'Select a supplier and add at least one item',
   needLineQty: 'Type the quantity of every item on the invoice',
+  zeroPriceTitle: 'An item is priced 0: is it free from the supplier?',
+  zeroPriceMessage: (names) => `Unit price 0 for: ${names.join(', ')}. Save if it is free (a bonus), or go back and type its price.`,
+  zeroPriceSave: 'Save',
+  zeroPriceBack: 'Back to edit',
   colCost: 'Unit Cost excl. VAT',
   paidSoFar: 'Paid:',
   due: 'Due:',

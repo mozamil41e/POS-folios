@@ -188,8 +188,8 @@ describe('a purchase line in units', () => {
     addItem(); // water
     const row = lineRow('ماء');
     expect((within(row).getByLabelText('وحدة شراء ماء') as HTMLSelectElement).value).toBe(String(CARTON.id));
-    // A carton offered at its cost: 36 × 0.5 = 18.00.
-    expect((within(row).getByLabelText('سعر ماء') as HTMLInputElement).value).toBe('18');
+    // Priced 0, to be typed from the supplier's invoice (owner, 2026-12-15).
+    expect((within(row).getByLabelText('سعر ماء') as HTMLInputElement).value).toBe('0');
     fireEvent.change(within(row).getByLabelText('كمية ماء'), { target: { value: '2' } });
     fireEvent.change(within(row).getByLabelText('سعر ماء'), { target: { value: '30' } });
     // 2 cartons of 36 at 30.00 before VAT: 72 pieces at 60 / 72 = 0.833333.
@@ -200,13 +200,16 @@ describe('a purchase line in units', () => {
     expect((onCreatePurchase.mock.calls[0][0] as { items: unknown[] }).items).toEqual([{ product_id: WATER.id, qty: 2, unit_cost: 30, tax_rate: 15, unit_id: CARTON.id }]);
   });
 
-  it('switches back to pieces with the price of one piece, and sends no unit then', async () => {
+  // Owner, 2026-12-15 (option 2a): the price typed was for the other unit, so it goes back to 0.
+  it('switches back to pieces with the price back to 0, and sends no unit then', async () => {
     const { onCreatePurchase } = renderPurchase();
     fireEvent.click(within(dialog()).getByRole('checkbox', { name: /الأسعار شاملة الضريبة/ }));
     addItem();
     const row = lineRow('ماء');
+    fireEvent.change(within(row).getByLabelText('سعر ماء'), { target: { value: '18' } });
     fireEvent.change(within(row).getByLabelText('وحدة شراء ماء'), { target: { value: String(PIECE.id) } });
-    expect((within(row).getByLabelText('سعر ماء') as HTMLInputElement).value).toBe('0.5');
+    expect((within(row).getByLabelText('سعر ماء') as HTMLInputElement).value).toBe('0');
+    fireEvent.change(within(row).getByLabelText('سعر ماء'), { target: { value: '0.5' } });
     save();
     await waitFor(() => expect(onCreatePurchase).toHaveBeenCalled());
     expect((onCreatePurchase.mock.calls[0][0] as { items: unknown[] }).items).toEqual([{ product_id: WATER.id, qty: 1, unit_cost: 0.5, tax_rate: 15 }]);

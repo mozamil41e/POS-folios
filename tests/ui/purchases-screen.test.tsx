@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import type { AuthUser, Language, Product, Purchase, Supplier } from '../../shared/types.ts';
 import { PRODUCT, admin, callback, makeUser, resolves } from './fixtures.ts';
 
 // R4.6c: what the purchases screen does, written before it was split into
 // src/features/purchases and kept green after.
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const supplier = (id: number, name_ar: string, extra: Partial<Supplier> = {}): Supplier => ({
   id,
@@ -175,19 +179,20 @@ describe('a new purchase invoice', () => {
     expect((within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  // Owner, 2026-12-14: no sample quantity of 10; the quantity is typed.
-  it('adds a product at its cost with its quantity empty, sends nothing empty, and adds one more when added again', () => {
+  // Owner, 2026-12-14: no sample quantity of 10; the quantity is typed. Owner,
+  // 2026-12-15: the price starts at 0 too, never the product's cost.
+  it('adds a product priced 0 with its quantity empty, sends nothing empty, and adds one more when added again', () => {
     const { onCreatePurchase, onNotify } = renderPurchases();
     open();
     addItem();
     const inputs = () => within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
     expect(inputs()[0].value).toBe('');
-    // The cost 40 before VAT is offered with its VAT, as the prices include VAT by default (owner, 2026-12-12).
-    expect(inputs()[1].value).toBe('46');
+    expect(inputs()[1].value).toBe('0');
     // The browser stops at the empty quantity; past it, the form itself refuses (it would go as 1).
     fireEvent.submit(dialog().querySelector('form')!);
     expect(onNotify).toHaveBeenCalledWith('اكتب كمية كل صنف في الفاتورة', 'error');
     expect(onCreatePurchase).not.toHaveBeenCalled();
+    fireEvent.change(inputs()[1], { target: { value: '46' } });
     fireEvent.change(inputs()[0], { target: { value: '10' } });
     // 10 × 46 = 460.00
     expect(lineRow(RICE.name_ar).textContent).toContain('460.00');
@@ -209,7 +214,9 @@ describe('a new purchase invoice', () => {
     const rice = within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
     fireEvent.change(rice[0], { target: { value: '3' } });
     fireEvent.change(rice[1], { target: { value: '38.5' } });
-    fireEvent.change(within(lineRow(WATER.name_ar)).getAllByRole('spinbutton')[0], { target: { value: '10' } });
+    const water = within(lineRow(WATER.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
+    fireEvent.change(water[0], { target: { value: '10' } });
+    fireEvent.change(water[1], { target: { value: '1.25' } });
     fireEvent.change(within(dialog()).getByPlaceholderText('ملاحظات التوريد (اختياري)...'), { target: { value: 'تسليم صباحي' } });
     // 3 × 38.5 = 115.50 and 10 × 1.25 = 12.50: net 128.00, VAT 17.33 (15% on the rice only), total 145.33
     expect(dialog().textContent).toMatch(/128\.00/);
@@ -260,12 +267,66 @@ describe('a new purchase invoice', () => {
     open();
     addItem();
     fireEvent.change(within(lineRow(RICE.name_ar)).getAllByRole('spinbutton')[0], { target: { value: '10' } });
+    fireEvent.change(within(lineRow(RICE.name_ar)).getAllByRole('spinbutton')[1], { target: { value: '46' } });
     fireEvent.change(field('حالة السداد'), { target: { value: 'partial' } });
     const upFront = within(dialog()).getByText('المبلغ المدفوع مقدماً (ر.س):').parentElement!.querySelector('input')!;
     fireEvent.change(upFront, { target: { value: '100' } });
     save();
     await waitFor(() => expect(onCreatePurchase).toHaveBeenCalledWith(expect.objectContaining({ payment_status: 'partial', paid_amount: 100 })));
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  // Owner, 2026-12-15 (option 1a): a price left at 0 would bring the average
+  // cost down and owe the supplier nothing, so it is saved only as a free item.
+  it('asks before saving a line still priced 0, stays to edit on No and saves it as free on Yes', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { onCreatePurchase } = renderPurchases();
+    open();
+    addItem(); // rice
+    fireEvent.change(within(dialog()).getByLabelText('الصنف المستلم'), { target: { value: String(WATER.id) } });
+    addItem(); // water
+    fireEvent.change(within(lineRow(RICE.name_ar)).getAllByRole('spinbutton')[0], { target: { value: '2' } });
+    fireEvent.change(within(lineRow(RICE.name_ar)).getAllByRole('spinbutton')[1], { target: { value: '46' } });
+    fireEvent.change(within(lineRow(WATER.name_ar)).getAllByRole('spinbutton')[0], { target: { value: '5' } });
+    save();
+    await waitFor(() =>
+      expect(ask).toHaveBeenCalledWith(
+        `يوجد صنف سعره 0: هل هو مجاني من المورد؟\n\nسعر الوحدة 0 في: ⁨${WATER.name_ar}⁩. احفظ إن كان مجانياً (بونص)، أو ارجع واكتب سعره.`
+      )
+    );
+    expect(onCreatePurchase).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect((within(lineRow(WATER.name_ar)).getAllByRole('spinbutton')[0] as HTMLInputElement).value).toBe('5');
+
+    ask.mockReturnValue(true);
+    save();
+    await waitFor(() =>
+      expect(onCreatePurchase).toHaveBeenCalledWith(
+        expect.objectContaining({
+          items: [
+            { product_id: RICE.id, qty: 2, unit_cost: 46, tax_rate: 15 },
+            { product_id: WATER.id, qty: 5, unit_cost: 0, tax_rate: 0 },
+          ],
+        })
+      )
+    );
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing when every line has its price', async () => {
+    const ask = vi.spyOn(window, 'confirm');
+    const { onCreatePurchase } = renderPurchases();
+    open();
+    // Prices before VAT: the line starts at 0 there too.
+    fireEvent.click(within(dialog()).getByRole('checkbox', { name: /الأسعار شاملة الضريبة/ }));
+    addItem();
+    const rice = within(lineRow(RICE.name_ar)).getAllByRole('spinbutton') as HTMLInputElement[];
+    expect(rice[1].value).toBe('0');
+    fireEvent.change(rice[0], { target: { value: '1' } });
+    fireEvent.change(rice[1], { target: { value: '40' } });
+    save();
+    await waitFor(() => expect(onCreatePurchase).toHaveBeenCalledTimes(1));
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it('removes a line', () => {
@@ -437,7 +498,9 @@ describe('a new supplier', () => {
     expect(invoiceField('المورد').value).toBe('7');
     expect(invoiceField('رقم فاتورة المورد').value).toBe('B-1');
     expect(within(dialog()).getByText(RICE.name_ar)).toBeTruthy();
-    fireEvent.change(within(within(dialog()).getByText(RICE.name_ar).closest('tr')!).getAllByRole('spinbutton')[0], { target: { value: '10' } });
+    const rice = within(within(dialog()).getByText(RICE.name_ar).closest('tr')!).getAllByRole('spinbutton');
+    fireEvent.change(rice[0], { target: { value: '10' } });
+    fireEvent.change(rice[1], { target: { value: '46' } });
     fireEvent.click(within(dialog()).getByRole('button', { name: 'اعتماد فاتورة الشراء وتوريد المخزون' }));
     await waitFor(() => expect(onCreatePurchase).toHaveBeenCalledWith(expect.objectContaining({ supplier_id: 7, supplier_invoice_no: 'B-1' })));
   });

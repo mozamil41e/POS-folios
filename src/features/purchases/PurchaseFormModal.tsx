@@ -4,7 +4,7 @@ import type { Product, PurchasePaymentStatus, Supplier, Unit } from '../../../sh
 import { purchaseLineAmounts, roundMoney, sumMoney } from '../../../shared/money';
 import { formatMoney } from '../../i18n';
 import { useLang } from '../../i18n-context';
-import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
+import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON, useConfirm } from '../../ui';
 import { usePurchasesWords } from './messages';
 import { PurchaseLines } from './PurchaseLines';
 import { isPaymentStatus, type DraftLine, type PurchasePayload } from './types';
@@ -42,6 +42,7 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
   const t = usePurchasesWords();
   const lang = useLang();
   const isAr = lang === 'ar';
+  const confirm = useConfirm();
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<PurchasePaymentStatus>('paid');
   const [paidUpFront, setPaidUpFront] = useState('0');
@@ -69,8 +70,8 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
   const addLine = () => {
     const product = shown.find((p) => p.id === pickedProductId);
     if (!product) return;
-    // The product's cost is before VAT and per base unit: offered for the line's unit, with its VAT when the prices include it.
-    const fresh = startingLine(product, units, pricesIncludeVat);
+    // Priced 0, to be typed from the supplier's invoice (owner, 2026-12-15).
+    const fresh = startingLine(product, units);
     setLines((prev) =>
       prev.some((l) => l.product_id === product.id)
         ? prev.map((l) => (l.product_id === product.id ? { ...l, qty: l.qty + 1 } : l))
@@ -90,6 +91,22 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
       return;
     }
     if (saving) return;
+    // A price left at 0 would bring the product's average cost down and owe
+    // the supplier nothing for it: saved only when it came free (a bonus;
+    // owner, 2026-12-15, option 1a).
+    const free = lines.filter((l) => !(l.unit_cost > 0));
+    if (
+      free.length > 0 &&
+      !(await confirm({
+        title: t.zeroPriceTitle,
+        message: t.zeroPriceMessage(free.map((l) => (isAr ? l.name_ar : l.name_en))),
+        confirmLabel: t.zeroPriceSave,
+        cancelLabel: t.zeroPriceBack,
+        tone: 'primary',
+      }))
+    ) {
+      return;
+    }
     setSaving(true);
     try {
       const ok = await onCreate({
@@ -239,8 +256,7 @@ export function PurchaseFormModal({ suppliers, products, units = NO_UNITS, suppl
                       l,
                       products.find((p) => p.id === productId),
                       units,
-                      unitId,
-                      pricesIncludeVat
+                      unitId
                     )
                   : l
               )

@@ -1,12 +1,14 @@
 import type { Product, ProductUnit, Unit } from '../../../shared/types';
-import { roundMoney, roundQty } from '../../../shared/money';
+import { roundQty } from '../../../shared/money';
 import { allowsFraction, receivedQuantity, type ReceivedProblem, type ReceivedQuantity } from '../../../shared/units';
 import type { DraftLine, PurchasePayload } from './types';
 
 /**
  * A purchase line's units (owner, 2026-12-13, stage A): the product's base
- * unit and the units it is bought in, the line's starting unit and price, and
- * what it adds to stock, with the rule the server applies (shared/units.ts).
+ * unit and the units it is bought in, the line's starting unit, and what it
+ * adds to stock, with the rule the server applies (shared/units.ts). Its
+ * price starts at 0, to be typed from the supplier's invoice (owner,
+ * 2026-12-15; before, the product's cost was offered).
  */
 
 export interface LineUnits {
@@ -24,25 +26,8 @@ export function lineUnits(product: Product | undefined, units: readonly Unit[]):
   return { base, choices: [base, ...bought], purchaseUnits };
 }
 
-/**
- * The price offered for one of the unit: the product's cost (before VAT, per
- * base unit) times the unit's factor, with its VAT when the prices include it.
- * A unit received by weight has no fixed factor: nothing is offered.
- */
-export function offeredPrice(product: Product, factor: number | null, pricesIncludeVat: boolean): number {
-  if (factor === null) return 0;
-  const net = (product.cost_price ?? 0) * factor;
-  return roundMoney(pricesIncludeVat ? net * (1 + product.tax_rate / 100) : net);
-}
-
-const factorOf = (unitId: number | null, base: Unit | undefined, purchaseUnits: readonly ProductUnit[]): number | null => {
-  if (unitId === null || unitId === base?.id) return 1;
-  const bought = purchaseUnits.find((u) => u.unit_id === unitId);
-  return bought && bought.weighed !== 1 ? bought.factor : null;
-};
-
-/** A new line: in the product's default purchase unit when it has one, else its base unit. */
-export function startingLine(product: Product, units: readonly Unit[], pricesIncludeVat: boolean): DraftLine {
+/** A new line: in the product's default purchase unit when it has one, else its base unit, priced 0. */
+export function startingLine(product: Product, units: readonly Unit[]): DraftLine {
   const { base, purchaseUnits } = lineUnits(product, units);
   const preferred = base ? purchaseUnits.find((u) => u.is_default === 1 && units.some((x) => x.id === u.unit_id)) : undefined;
   const unitId = preferred ? preferred.unit_id : null;
@@ -54,7 +39,9 @@ export function startingLine(product: Product, units: readonly Unit[], pricesInc
     // One of its default purchase unit; in its base unit the quantity is left
     // empty (0) to be typed, never a sample 10 (owner, 2026-12-14).
     qty: preferred ? 1 : 0,
-    unit_cost: offeredPrice(product, factorOf(unitId, base, purchaseUnits), pricesIncludeVat),
+    // Typed from the supplier's invoice (owner, 2026-12-15): saving a line
+    // still at 0 asks whether it came free (PurchaseFormModal).
+    unit_cost: 0,
     tax_rate: product.tax_rate,
     unit_id: unitId,
     actual_qty: '',
@@ -62,15 +49,13 @@ export function startingLine(product: Product, units: readonly Unit[], pricesInc
   };
 }
 
-/** The line in another unit: its price offered again for that unit (kept for a unit received by weight). */
-export function inUnit(line: DraftLine, product: Product | undefined, units: readonly Unit[], unitId: number, pricesIncludeVat: boolean): DraftLine {
-  const { base, purchaseUnits } = lineUnits(product, units);
-  const next = unitId === base?.id ? null : unitId;
-  const factor = factorOf(next, base, purchaseUnits);
+/** The line in another unit: its price back to 0, since the one typed was for the other unit (owner, 2026-12-15, option 2a). */
+export function inUnit(line: DraftLine, product: Product | undefined, units: readonly Unit[], unitId: number): DraftLine {
+  const { base } = lineUnits(product, units);
   return {
     ...line,
-    unit_id: next,
-    unit_cost: product && factor !== null ? offeredPrice(product, factor, pricesIncludeVat) : line.unit_cost,
+    unit_id: unitId === base?.id ? null : unitId,
+    unit_cost: 0,
     actual_qty: '',
     actual_unit_id: null,
   };
