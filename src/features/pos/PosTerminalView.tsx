@@ -232,7 +232,11 @@ export function PosTerminalView({
         holding={sale.holding}
         submitting={sale.submitting}
         totals={sale.totals}
-        onCheckout={sale.checkout}
+        orderType={sale.orderType}
+        onOrderType={sale.chooseOrderType}
+        orderTypeMissing={sale.orderTypeMissing}
+        payingWith={sale.payingWith}
+        onPay={sale.checkout}
       >
         <HeldCarts
           lang={lang}
@@ -261,8 +265,6 @@ export function PosTerminalView({
           canDiscount={canDiscount}
           discountInput={sale.discountInput}
           onDiscount={sale.setDiscountInput}
-          paymentMethod={sale.paymentMethod}
-          onPaymentMethod={sale.setPaymentMethod}
           cashTendered={sale.cashTendered}
           onCashTendered={sale.setCashTendered}
           grandTotal={sale.totals.grandTotal}

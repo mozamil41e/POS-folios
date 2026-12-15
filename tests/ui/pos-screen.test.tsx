@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PosTerminalView } from '../../src/features/pos/PosTerminalView.tsx';
 import type { AuthUser, Customer, HeldCart, Language, Product } from '../../shared/types.ts';
@@ -52,7 +52,17 @@ function renderPos(
 }
 
 const card = (name: RegExp) => screen.getByRole('button', { name });
-const checkout = () => fireEvent.click(screen.getByRole('button', { name: 'Complete Sale & Print Receipt' }));
+// Since 2026-12-15 (owner) every sale is dine-in or takeaway, chosen first,
+// and the payment button pressed completes it: there is no method chosen in
+// advance.
+const chooseType = (name: 'Dine-in' | 'Takeaway' = 'Takeaway') => fireEvent.click(screen.getByRole('button', { name }));
+const pay = (name: 'Pay Cash' | 'Pay Card' | 'Split') => fireEvent.click(screen.getByRole('button', { name }));
+const typeButton = (name: 'Dine-in' | 'Takeaway') => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+/** A cash sale of what is in the cart, as takeaway. */
+const checkout = () => {
+  chooseType();
+  pay('Pay Cash');
+};
 const barcodeField = () => screen.getByPlaceholderText('Scan barcode or enter SKU then press Enter...') as HTMLInputElement;
 const scan = (code: string) => {
   fireEvent.change(barcodeField(), { target: { value: code } });
@@ -76,6 +86,7 @@ const held = (overrides: Partial<HeldCart> = {}): HeldCart => ({
   discount: 0,
   customer_id: null,
   invoice_subtype: '0200000',
+  order_type: null,
   created_at: '2026-12-14T08:00:00.000Z',
   ...overrides,
 });
@@ -162,43 +173,86 @@ describe('the till: what a sale sends', () => {
       invoice_subtype: '0200000',
       payment_method: 'cash',
       cash_amount: 46,
+      order_type: 'takeaway',
       discount_total: 0,
       customer_id: null,
     });
   });
 
-  it('shows the change due on cash, and sends nothing paid in cash by card', async () => {
+  it('refuses to pay before dine-in or takeaway is chosen, says so in red and keeps the cart', async () => {
+    const { onCheckout, onNotify } = renderPos();
+    fireEvent.click(card(/Grilled Chicken/));
+    expect(typeButton('Dine-in')).toBe('false');
+    expect(typeButton('Takeaway')).toBe('false');
+    for (const method of ['Pay Cash', 'Pay Card', 'Split'] as const) {
+      pay(method);
+      expect(screen.getByRole('alert').textContent).toBe('Choose the order type: dine-in or takeaway');
+    }
+    expect(onCheckout).not.toHaveBeenCalled();
+    // Said once, above the buttons: the app's message in the corner would cover them.
+    expect(onNotify).not.toHaveBeenCalled();
+    expect(screen.getByText('30.00 × 1')).toBeTruthy();
+
+    chooseType('Dine-in');
+    expect(typeButton('Dine-in')).toBe('true');
+    expect(screen.queryByRole('alert')).toBeNull();
+    pay('Pay Cash');
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
+    expect(sent(onCheckout)).toMatchObject({ order_type: 'dine_in', payment_method: 'cash', cash_amount: 30 });
+  });
+
+  it('has no payment method chosen in advance: each button sells with its own, and the next sale starts with no order type', async () => {
+    const { onCheckout } = renderPos();
+    expect((screen.getByRole('button', { name: 'Pay Cash' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Pay Card' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Split' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(card(/Grilled Chicken/));
+    chooseType('Takeaway');
+    pay('Pay Card');
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
+    expect(sent(onCheckout)).toMatchObject({ payment_method: 'card', cash_amount: 0, order_type: 'takeaway' });
+    await waitFor(() => expect(typeButton('Takeaway')).toBe('false'));
+    expect(typeButton('Dine-in')).toBe('false');
+  });
+
+  it('shows the change due on the cash given, and sends nothing paid in cash by card', async () => {
     const { onCheckout } = renderPos();
     fireEvent.click(card(/Grilled Chicken/));
     fireEvent.change(screen.getByPlaceholderText('30.00'), { target: { value: '50' } });
     expect(screen.getByText('Change Due').parentElement?.textContent).toMatch(/20\.00/);
-    fireEvent.click(screen.getByRole('button', { name: /Mada \/ Card/ }));
-    expect(screen.queryByText('Change Due')).toBeNull();
-    expect(screen.queryByPlaceholderText('30.00')).toBeNull();
-    checkout();
+    chooseType();
+    pay('Pay Card');
     await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
     expect(sent(onCheckout)).toMatchObject({ payment_method: 'card', cash_amount: 0 });
   });
 
-  it('sends the cash typed for a split payment, never more than the total', async () => {
+  it('sends the cash typed for a split payment, the rest by card', async () => {
     const { onCheckout } = renderPos();
     fireEvent.click(card(/Grilled Chicken/));
-    fireEvent.click(screen.getByRole('button', { name: /Split/ }));
-    fireEvent.change(screen.getByPlaceholderText('30.00'), { target: { value: '12.5' } });
+    expect(screen.getByText('Split payment: type the cash part here; the rest goes on card')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Cash Tendered'), { target: { value: '12.5' } });
     expect(screen.queryByText('Change Due')).toBeNull();
-    checkout();
+    chooseType();
+    pay('Split');
     await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
     expect(sent(onCheckout)).toMatchObject({ payment_method: 'split', cash_amount: 12.5 });
   });
 
-  it('caps the cash of a split payment at the total', async () => {
-    const { onCheckout } = renderPos();
+  it('refuses a split without a cash part above 0 and below the total, keeping the cart', () => {
+    const { onCheckout, onNotify } = renderPos();
     fireEvent.click(card(/Grilled Chicken/));
-    fireEvent.click(screen.getByRole('button', { name: /Split/ }));
-    fireEvent.change(screen.getByPlaceholderText('30.00'), { target: { value: '80' } });
-    checkout();
-    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
-    expect(sent(onCheckout)).toMatchObject({ cash_amount: 30 });
+    chooseType();
+    for (const cash of ['', '0', '30', '80']) {
+      fireEvent.change(screen.getByLabelText('Cash Tendered'), { target: { value: cash } });
+      pay('Split');
+      expect(onNotify).toHaveBeenLastCalledWith(
+        'For a split payment, type the cash part in "Cash Tendered", above 0 and below the total; the rest is paid by card',
+        'error'
+      );
+    }
+    expect(onCheckout).not.toHaveBeenCalled();
+    expect(screen.getByText('30.00 × 1')).toBeTruthy();
+    expect(typeButton('Takeaway')).toBe('true');
   });
 
   it('takes the discount off the total for a user allowed to give one', async () => {
@@ -298,7 +352,29 @@ describe('the till: held carts', () => {
       discount: 3,
       customer_id: CUSTOMER.id,
       invoice_subtype: '0100000',
+      order_type: null,
     });
+  });
+
+  it('holds the order type with the cart, gives it back on resume, and starts the next customer with none', async () => {
+    const { onHoldCart } = renderPos();
+    fireEvent.click(card(/Grilled Chicken/));
+    chooseType('Dine-in');
+    fireEvent.click(screen.getByRole('button', { name: /Hold/ }));
+    await waitFor(() => expect(onHoldCart).toHaveBeenCalledTimes(1));
+    expect(onHoldCart).toHaveBeenCalledWith(expect.objectContaining({ order_type: 'dine_in' }));
+    await waitFor(() => expect(typeButton('Dine-in')).toBe('false'));
+    cleanup();
+
+    const { onCheckout, onDeleteHeldCart } = renderPos({ heldCarts: [held({ order_type: 'dine_in' })] });
+    fireEvent.click(screen.getByRole('button', { name: 'Held Carts (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(onDeleteHeldCart).toHaveBeenCalledWith(9));
+    await screen.findByText('30.00 × 2');
+    expect(typeButton('Dine-in')).toBe('true');
+    pay('Pay Cash');
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
+    expect(sent(onCheckout)).toMatchObject({ order_type: 'dine_in', cash_amount: 60 });
   });
 
   it('shows how many carts are held, and lists them on a tap', () => {
@@ -418,7 +494,7 @@ describe('the till: keys and the sell-only screen', () => {
 describe('the till in Arabic', () => {
   it('says everything in Arabic, the messages too', () => {
     const { onNotify } = renderPos({ lang: 'ar', user: admin() });
-    for (const words of ['فاتورة البيع الحالية', 'السلة فارغة', 'إضافة بالباركود', 'الكل', 'مبسطة (B2C)', 'ضريبية (B2B)', 'نقدي', 'إتمام الدفع وطباعة الفاتورة']) {
+    for (const words of ['فاتورة البيع الحالية', 'السلة فارغة', 'إضافة بالباركود', 'الكل', 'مبسطة (B2C)', 'ضريبية (B2B)', 'محلي', 'سفري', 'دفع نقدي', 'دفع شبكة', 'مقسّم']) {
       expect(screen.getAllByText(words, { exact: false }).length).toBeGreaterThan(0);
     }
     expect(screen.getByLabelText('الخصم (ر.س)')).toBeTruthy();
@@ -430,5 +506,9 @@ describe('the till in Arabic', () => {
     expect(onNotify).toHaveBeenLastCalledWith('لم يتم العثور على باركود: X1', 'error');
     fireEvent.change(screen.getByPlaceholderText('ابحث باسم الصنف أو التصنيف...'), { target: { value: 'zzz' } });
     expect(screen.getByText('لا توجد أصناف مطابقة للبحث')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('ابحث باسم الصنف أو التصنيف...'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /دجاج مشوي/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'دفع نقدي' }));
+    expect(screen.getByRole('alert').textContent).toBe('اختر نوع الطلب: محلي أو سفري');
   });
 });

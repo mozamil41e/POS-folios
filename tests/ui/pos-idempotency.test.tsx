@@ -28,7 +28,11 @@ function renderPos() {
 }
 
 const addDish = () => fireEvent.click(screen.getByRole('button', { name: /Grilled Chicken/ }));
-const checkout = () => fireEvent.click(screen.getByRole('button', { name: 'Complete Sale & Print Receipt' }));
+/** Takeaway, paid in cash (since 2026-12-15 the order type comes first and the button pressed sells). */
+const checkout = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Takeaway' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Pay Cash' }));
+};
 const keyOfCall = (mock: ReturnType<typeof resolves>, n: number) => (mock.mock.calls[n][0] as { idempotency_key: string }).idempotency_key;
 
 describe('POS terminal: Idempotency-Key per sale (R2.5a)', () => {

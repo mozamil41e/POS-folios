@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type MutableRefObject } from 'react';
 import { Plus, X } from 'lucide-react';
-import type { Customer, InvoiceSubtype, PaymentMethod, Product } from '../../../shared/types';
+import type { Customer, InvoiceSubtype, OrderType, PaymentMethod, Product } from '../../../shared/types';
 import { holdsStock } from '../../../shared/constants';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../../shared/money';
 import { INPUT_LIMITS } from '../../../shared/schemas/common';
@@ -8,6 +8,7 @@ import { isValidVatNumber } from '../../../shared/validation';
 import { formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
 import { newIdempotencyKey } from '../../idempotency';
+import { ORDER_TYPE_LIST, ORDER_TYPE_WORDS, isOrderType } from '../../order-type';
 import { FIELD_CLASS, FormField, MODAL_PANEL, Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../ui';
 import { useSalesWords } from './messages';
 import { SaleLines } from './SaleLines';
@@ -37,7 +38,11 @@ interface SaleFormModalProps {
  */
 const availableOf = (product: Product) => (holdsStock(product) ? product.stock_qty : INPUT_LIMITS.maxQty);
 
-/** A sale typed in the back office: the server prices it, as at the till (prices include VAT). */
+/**
+ * A sale typed in the back office: the server prices it, as at the till
+ * (prices include VAT). As at the till, the payment method and dine-in or
+ * takeaway start empty and must be chosen (owner, 2026-12-15).
+ */
 export function SaleFormModal(props: SaleFormModalProps) {
   const { products, customers, customerId, onCustomerId, pendingSale, canDiscount, canViewCost, onAddCustomer, onCreate, onNotify, onClose } = props;
   const t = useSalesWords();
@@ -45,7 +50,8 @@ export function SaleFormModal(props: SaleFormModalProps) {
   const lang = useLang();
   const isAr = lang === 'ar';
   const [subtype, setSubtype] = useState<InvoiceSubtype>('0200000');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | ''>('');
+  const [orderType, setOrderType] = useState<OrderType | ''>('');
   const [cashPart, setCashPart] = useState('');
   const [discount, setDiscount] = useState('0');
   const [lines, setLines] = useState<DraftSaleLine[]>([]);
@@ -94,6 +100,8 @@ export function SaleFormModal(props: SaleFormModalProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (lines.length === 0) return onNotify(t.needItem, 'error');
+    if (!paymentMethod) return onNotify(t.needPaymentMethod, 'error');
+    if (!orderType) return onNotify(t.needOrderType, 'error');
     if (subtype === '0100000' && !customerId) return onNotify(t.needTaxCustomer, 'error');
     // Same rule as the server (D12): a tax invoice needs a valid customer VAT number.
     if (subtype === '0100000' && !isValidVatNumber(customers.find((c) => c.id === Number(customerId))?.vat_number)) {
@@ -106,6 +114,7 @@ export function SaleFormModal(props: SaleFormModalProps) {
         invoice_subtype: subtype,
         payment_method: paymentMethod,
         cash_amount: paymentMethod === 'split' ? Number(cashPart) || 0 : paymentMethod === 'cash' ? totals.total : 0,
+        order_type: orderType,
         discount_total: canDiscount ? Number(discount) || 0 : 0,
         customer_id: customerId ? Number(customerId) : null,
       };
@@ -131,7 +140,7 @@ export function SaleFormModal(props: SaleFormModalProps) {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <FormField label={t.invoiceType}>
             {(field) => (
               <select
@@ -178,10 +187,41 @@ export function SaleFormModal(props: SaleFormModalProps) {
           </div>
           <FormField label={t.paymentMethod}>
             {(field) => (
-              <select {...field} value={paymentMethod} onChange={(e) => isPaymentMethod(e.target.value) && setPaymentMethod(e.target.value)} className={FIELD_CLASS}>
+              <select
+                {...field}
+                required
+                value={paymentMethod}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === '' || isPaymentMethod(next)) setPaymentMethod(next);
+                }}
+                className={FIELD_CLASS}
+              >
+                <option value="">{t.choose}</option>
                 <option value="cash">{common.cash}</option>
                 <option value="card">{common.card}</option>
                 <option value="split">{common.split}</option>
+              </select>
+            )}
+          </FormField>
+          <FormField label={t.orderType}>
+            {(field) => (
+              <select
+                {...field}
+                required
+                value={orderType}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === '' || isOrderType(next)) setOrderType(next);
+                }}
+                className={FIELD_CLASS}
+              >
+                <option value="">{t.choose}</option>
+                {ORDER_TYPE_LIST.map((type) => (
+                  <option key={type} value={type}>
+                    {ORDER_TYPE_WORDS[type][lang]}
+                  </option>
+                ))}
               </select>
             )}
           </FormField>

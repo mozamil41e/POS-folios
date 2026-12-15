@@ -1,5 +1,5 @@
 import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
-import type { InvoiceSubtype, LedgerInvoice, PaymentMethod } from '../../../shared/types';
+import type { InvoiceSubtype, LedgerInvoice, OrderType, PaymentMethod } from '../../../shared/types';
 
 /** What the manual sale sends (App's onCreateSale; the same fields as before R4.6d). */
 export interface SalePayload {
@@ -7,6 +7,8 @@ export interface SalePayload {
   invoice_subtype: InvoiceSubtype;
   payment_method: PaymentMethod;
   cash_amount: number;
+  /** Dine-in or takeaway: the till and the sale form never send a sale without one (owner, 2026-12-15). */
+  order_type: OrderType;
   discount_total: number;
   customer_id: number | null;
   /** One key per sale attempt (R2.5a): a retry of the same sale reuses it. */

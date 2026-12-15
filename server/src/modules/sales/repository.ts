@@ -1,7 +1,7 @@
 import type { SelectQueryBuilder } from 'kysely';
 import { WORKSPACE_LIST_LIMIT } from '../../../../shared/constants.ts';
 import type { InvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
-import { INVOICE_SUBTYPES, SALE_PAYMENT_METHODS, type HeldCartInput } from '../../../../shared/schemas/sales.ts';
+import { INVOICE_SUBTYPES, SALE_ORDER_TYPES, SALE_PAYMENT_METHODS, type HeldCartInput } from '../../../../shared/schemas/sales.ts';
 import type { HeldCart, Invoice, InvoiceExportRow, InvoiceItem, InvoiceTypeCode } from '../../../../shared/types.ts';
 import type { Executor } from '../../db/kysely.ts';
 import type { Database } from '../../db/schema.ts';
@@ -21,6 +21,7 @@ const INVOICE_COLUMNS = [
   'payment_method',
   'cash_amount',
   'card_amount',
+  'order_type',
   'customer_id',
   'customer_name',
   'customer_vat',
@@ -68,6 +69,7 @@ const EXPORT_COLUMNS = [
   'customer_name',
   'customer_vat',
   'payment_method',
+  'order_type',
   'cash_amount',
   'card_amount',
   'subtotal',
@@ -77,11 +79,14 @@ const EXPORT_COLUMNS = [
   'related_invoice_number',
 ] as const;
 
-const HELD_COLUMNS = ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'created_at'] as const;
+const HELD_COLUMNS = ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'order_type', 'created_at'] as const;
 
 const DOCUMENT_CODES: readonly InvoiceTypeCode[] = ['388', '381', '383'];
 
-type CodedRow = { invoice_type_code: string; invoice_subtype: string; payment_method: string };
+type CodedRow = { invoice_type_code: string; invoice_subtype: string; payment_method: string; order_type: string | null };
+
+/** A stored order type (the CHECK keeps it valid); null: not stated. */
+const orderTypeOf = (value: string | null): Invoice['order_type'] => SALE_ORDER_TYPES.find((o) => o === value) ?? null;
 
 /** Stored codes are always valid; the fallbacks are the legacy defaults. */
 function typed<T extends CodedRow>(row: T): Omit<T, keyof CodedRow> & Pick<Invoice, keyof CodedRow> {
@@ -90,6 +95,7 @@ function typed<T extends CodedRow>(row: T): Omit<T, keyof CodedRow> & Pick<Invoi
     invoice_type_code: DOCUMENT_CODES.find((c) => c === row.invoice_type_code) ?? '388',
     invoice_subtype: INVOICE_SUBTYPES.find((s) => s === row.invoice_subtype) ?? '0200000',
     payment_method: SALE_PAYMENT_METHODS.find((m) => m === row.payment_method) ?? 'cash',
+    order_type: orderTypeOf(row.order_type),
   };
 }
 
@@ -253,6 +259,7 @@ export const invoices = {
       ...r,
       invoice_type_code: DOCUMENT_CODES.find((c) => c === r.invoice_type_code) ?? '388',
       payment_method: SALE_PAYMENT_METHODS.find((m) => m === r.payment_method) ?? 'cash',
+      order_type: orderTypeOf(r.order_type),
     }));
   },
 
@@ -334,7 +341,11 @@ export const heldCarts = {
   /** Newest first, as before. */
   async list(q: Executor): Promise<HeldCart[]> {
     const rows = await q.selectFrom('held_carts').select(HELD_COLUMNS).orderBy('id', 'desc').execute();
-    return rows.map((r) => ({ ...r, invoice_subtype: INVOICE_SUBTYPES.find((s) => s === r.invoice_subtype) ?? '0200000' }));
+    return rows.map((r) => ({
+      ...r,
+      invoice_subtype: INVOICE_SUBTYPES.find((s) => s === r.invoice_subtype) ?? '0200000',
+      order_type: orderTypeOf(r.order_type),
+    }));
   },
 
   async insert(q: Executor, cart: HeldCartInput, at: string): Promise<number> {
@@ -346,6 +357,7 @@ export const heldCarts = {
         discount: cart.discount,
         customer_id: cart.customer_id,
         invoice_subtype: cart.invoice_subtype,
+        order_type: cart.order_type,
         created_at: at,
       })
       .executeTakeFirstOrThrow();

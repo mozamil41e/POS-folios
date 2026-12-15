@@ -7,7 +7,7 @@ import { RECIPE_MAX_LINES } from '../../../shared/schemas/production.ts';
 import { PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX } from '../../../shared/schemas/pagination.ts';
 import { customerFields, supplierFields } from '../../../shared/schemas/parties.ts';
 import { PAYMENT_STATUSES, amountFields, headerFields, lineFields } from '../../../shared/schemas/purchases.ts';
-import { HELD_LABEL_MAX, INVOICE_SUBTYPES, SALE_PAYMENT_METHODS, checkoutFields } from '../../../shared/schemas/sales.ts';
+import { HELD_LABEL_MAX, INVOICE_SUBTYPES, SALE_ORDER_TYPES, SALE_PAYMENT_METHODS, checkoutFields } from '../../../shared/schemas/sales.ts';
 import { FONT_SIZES, TABLE_PAGE_SIZES, THERMAL_WIDTHS, settingsFields } from '../../../shared/schemas/settings.ts';
 import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH, userFields } from '../../../shared/schemas/users.ts';
 import { VOID_REASON_MAX, VOID_REASON_MIN, VOUCHER_CHANNELS, VOUCHER_KINDS, voucherFields } from '../../../shared/schemas/vouchers.ts';
@@ -320,7 +320,7 @@ const productionBody = object(
 
 const saleLine = object({ product_id: integer('An active product.'), qty: integer(`Whole number above 0; at most ${INPUT_LIMITS.maxQty}.`) }, ['product_id', 'qty']);
 const checkoutBody = fromZod(checkoutFields, {
-  pick: ['items', 'invoice_subtype', 'payment_method', 'discount_total', 'cash_amount', 'customer_id'],
+  pick: ['items', 'invoice_subtype', 'payment_method', 'discount_total', 'cash_amount', 'order_type', 'customer_id'],
   required: ['items'],
   describe: {
     discount_total: 'Needs pos.discount; comes off what the customer pays (prices include VAT), at most the total; the VAT shrinks in proportion.',
@@ -329,6 +329,7 @@ const checkoutBody = fromZod(checkoutFields, {
   override: {
     invoice_subtype: enumOf(INVOICE_SUBTYPES, '0200000 simplified (default) or 0100000 tax invoice (needs a customer with a VAT number).'),
     payment_method: enumOf(SALE_PAYMENT_METHODS, 'Default cash.'),
+    order_type: enumOf(SALE_ORDER_TYPES, 'Dine-in or takeaway, printed on the receipt. The till always sends one; left out, the sale has none (null). A credit note copies its sale\'s.'),
   },
   extra: { items: arrayOf(saleLine, 'At least one line. Prices and VAT come from the database.'), customer_id: integer('A registered customer; required for a tax invoice.') },
 });
@@ -339,6 +340,7 @@ const heldCartBody = object({
   discount: number(),
   customer_id: integer(),
   invoice_subtype: enumOf(INVOICE_SUBTYPES),
+  order_type: enumOf(SALE_ORDER_TYPES, 'Kept with the cart; null when not chosen yet.'),
 });
 
 const IDEMPOTENCY_HEADER = {
@@ -463,7 +465,7 @@ export const ROUTES: readonly RouteDoc[] = [
   { method: 'delete', path: '/api/v1/held-carts/:id', tag: 'Held carts', summary: 'Take a cart back or drop it', summaryAr: 'استرجاع طلب معلق أو حذفه', access: perm('pos.hold'), success: { status: 204 }, example: { params: { id: 1 } } },
 
   // -------------------------------------------------------- invoices (sales)
-  { method: 'post', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sell (checkout); requires an Idempotency-Key', summaryAr: 'بيع (يتطلب مفتاح منع التكرار)', access: perm('pos.access'), body: checkoutBody, headers: [IDEMPOTENCY_HEADER], success: { status: 201, data: 'Invoice' }, errors: ['IDEMPOTENCY_KEY_REQUIRED', 'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_KEY_REUSED', 'INVALID_DOCUMENT_TYPE', VALIDATION, 'DISCOUNT_NOT_ALLOWED', 'CUSTOMER_NOT_FOUND', 'CUSTOMER_REQUIRED', 'CUSTOMER_VAT_INVALID', 'INVALID_QTY', 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_SELLABLE', 'INSUFFICIENT_STOCK', 'INVALID_SPLIT', 'AMOUNT_TOO_LARGE'], example: { headers: { 'Idempotency-Key': '3f1c2a9e-7b4d-4c1e-9a2b-1f0e9d8c7b6a' }, body: { items: [{ product_id: 1, qty: 2 }], payment_method: 'split', cash_amount: 10, invoice_subtype: '0200000', discount_total: 0 } } },
+  { method: 'post', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sell (checkout); requires an Idempotency-Key', summaryAr: 'بيع (يتطلب مفتاح منع التكرار)', access: perm('pos.access'), body: checkoutBody, headers: [IDEMPOTENCY_HEADER], success: { status: 201, data: 'Invoice' }, errors: ['IDEMPOTENCY_KEY_REQUIRED', 'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_KEY_REUSED', 'INVALID_DOCUMENT_TYPE', VALIDATION, 'DISCOUNT_NOT_ALLOWED', 'CUSTOMER_NOT_FOUND', 'CUSTOMER_REQUIRED', 'CUSTOMER_VAT_INVALID', 'INVALID_QTY', 'PRODUCT_NOT_FOUND', 'PRODUCT_NOT_SELLABLE', 'INSUFFICIENT_STOCK', 'INVALID_SPLIT', 'AMOUNT_TOO_LARGE'], example: { headers: { 'Idempotency-Key': '3f1c2a9e-7b4d-4c1e-9a2b-1f0e9d8c7b6a' }, body: { items: [{ product_id: 1, qty: 2 }], payment_method: 'split', cash_amount: 10, order_type: 'takeaway', invoice_subtype: '0200000', discount_total: 0 } } },
   { method: 'get', path: '/api/v1/invoices', tag: 'Invoices', summary: 'Sales and credit notes with lines, newest first, each sale with the credit note that returned it (returned_by); filters: q (a part of the number, the customer name or VAT number, or the public id), from, to (Riyadh business dates), type (388, 381), payment (cash, card, split)', summaryAr: 'فواتير البيع والإشعارات الدائنة، الأحدث أولاً، مع الإشعار الذي أرجع كل فاتورة؛ بحث بالرقم أو العميل وفلترة بالتاريخ والنوع وطريقة الدفع', access: view('invoices'), paged: true, success: { status: 200, data: 'LedgerInvoice', list: true }, errors: [VALIDATION], example: { query: { q: 'INV', type: '388', payment: 'cash' } } },
   { method: 'get', path: '/api/v1/invoices/export', tag: 'Invoices', summary: "The ledger's CSV file (R6.4): every document the ledger's filters keep (q, from, to, type, payment), oldest first, headers only (no lines, no cost), at most limit (50,000); row_count is how many they keep in all", summaryAr: 'كل فواتير الدفتر المطابقة للبحث والفلاتر لملف CSV، الأقدم أولاً، حتى 50,000 فاتورة، مع عدد المطابق كله', access: perm('reports.view'), success: { status: 200, data: 'InvoiceExport' }, errors: [VALIDATION], example: { query: { from: '2026-01-01', to: '2026-12-31', type: '388' } } },
   { method: 'get', path: '/api/v1/invoices/:id', tag: 'Invoices', summary: 'One invoice or credit note with its lines', summaryAr: 'فاتورة واحدة', access: view('invoices'), success: { status: 200, data: 'Invoice' }, errors: ['INVOICE_NOT_FOUND'], example: { params: { id: 1 } } },

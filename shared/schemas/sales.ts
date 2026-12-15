@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { roundMoney } from '../money';
-import type { InvoiceSubtype, PaymentMethod } from '../types';
+import type { InvoiceSubtype, OrderType, PaymentMethod } from '../types';
 import { INPUT_LIMITS, amountField, isBlankNumber, isMissing, problemsOf, rule, toNumberInput, type Parsed, type Raw } from './common';
 
 /**
@@ -12,6 +12,12 @@ import { INPUT_LIMITS, amountField, isBlankNumber, isMissing, problemsOf, rule, 
  */
 export const SALE_PAYMENT_METHODS = ['cash', 'card', 'split'] as const satisfies readonly PaymentMethod[];
 export const INVOICE_SUBTYPES = ['0200000', '0100000'] as const satisfies readonly InvoiceSubtype[];
+/**
+ * Dine-in or takeaway (owner, 2026-12-15). The till never sends a sale without
+ * one; the server still takes a sale without it (null), so a till page opened
+ * before the deploy keeps selling. A misspelt one is refused.
+ */
+export const SALE_ORDER_TYPES = ['dine_in', 'takeaway'] as const satisfies readonly OrderType[];
 
 export const CART_EMPTY_ERROR = 'Cart cannot be empty.';
 export const SPLIT_ERROR =
@@ -40,6 +46,7 @@ const quantity = z.preprocess(
 );
 
 const subtype = z.enum(INVOICE_SUBTYPES, { error: `invoice_subtype must be one of: ${INVOICE_SUBTYPES.join(', ')}.` });
+const orderType = z.enum(SALE_ORDER_TYPES, { error: `order_type must be one of: ${SALE_ORDER_TYPES.join(', ')}.` }).nullable();
 
 // ------------------------------------------------------------------ checkout
 
@@ -49,6 +56,7 @@ export interface CheckoutHeader {
   discount_total: number;
   /** The cash part of a split payment (0 for cash and card). */
   split_cash: number;
+  order_type: OrderType | null;
   customer_id: number | null;
   items: unknown[];
 }
@@ -58,6 +66,7 @@ export const checkoutFields = z.object({
   payment_method: z.enum(SALE_PAYMENT_METHODS, { error: `payment_method must be one of: ${SALE_PAYMENT_METHODS.join(', ')}.` }),
   discount_total: amountField('discount_total', false),
   cash_amount: amountField('cash_amount', false),
+  order_type: orderType,
 });
 
 export function parseCheckoutHeader(raw: Raw): Parsed<CheckoutHeader> {
@@ -68,6 +77,7 @@ export function parseCheckoutHeader(raw: Raw): Parsed<CheckoutHeader> {
     discount_total: isBlankNumber(raw.discount_total) ? 0 : raw.discount_total,
     // Only a split payment reads the cash part (the screen also sends it for cash).
     cash_amount: method === 'split' && !isBlankNumber(raw.cash_amount) ? raw.cash_amount : 0,
+    order_type: isMissing(raw.order_type) ? null : raw.order_type,
   });
   if (!parsed.ok) return parsed;
   const id = toId(raw.customer_id);
@@ -78,6 +88,7 @@ export function parseCheckoutHeader(raw: Raw): Parsed<CheckoutHeader> {
       payment_method: parsed.value.payment_method,
       discount_total: parsed.value.discount_total,
       split_cash: parsed.value.cash_amount,
+      order_type: parsed.value.order_type,
       customer_id: id > 0 ? id : null,
       items: Array.isArray(raw.items) ? raw.items : [],
     },
@@ -121,6 +132,7 @@ export interface HeldCartInput {
   discount: number;
   customer_id: number | null;
   invoice_subtype: InvoiceSubtype;
+  order_type: OrderType | null;
 }
 
 const heldItem = z.object({ product_id: z.number().int().positive(), qty: quantity });
@@ -138,6 +150,7 @@ export const heldFields = z.object({
   }),
   discount: amountField('discount', false),
   invoice_subtype: subtype,
+  order_type: orderType,
 });
 
 /** A cart put on hold at the till; it is checked again when it is sold. */
@@ -147,6 +160,7 @@ export function parseHeldCart(raw: Raw, now = Date.now()): Parsed<HeldCartInput>
     items: Array.isArray(raw.items) ? raw.items : [],
     discount: isBlankNumber(raw.discount) ? 0 : raw.discount,
     invoice_subtype: isMissing(raw.invoice_subtype) ? '0200000' : raw.invoice_subtype,
+    order_type: isMissing(raw.order_type) ? null : raw.order_type,
   });
   if (!parsed.ok) return parsed;
   const id = toId(raw.customer_id);

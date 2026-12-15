@@ -116,6 +116,40 @@ describe('a split payment on the receipt (owner, 2026-12-12)', () => {
   });
 });
 
+describe('dine-in or takeaway on the receipt (owner, 2026-12-15)', () => {
+  it('prints the order type large and boxed under the title, on screen and on paper', async () => {
+    receipt({ public_link_enabled: 0 });
+    const box = screen.getByText('Takeaway');
+    expect(box.className).toContain('receipt-order-type');
+    expect(box.className).toContain('text-xl');
+    expect(box.className).toContain('border-2');
+    // Right under the title.
+    expect(box.previousElementSibling?.textContent).toBe('Sales Receipt');
+    const html = await printedPage();
+    expect(html).toMatch(/class="receipt-order-type[^"]*">Takeaway</);
+  });
+
+  it('says it in Arabic, for dine-in too', () => {
+    render(
+      <InvoiceReceiptModal
+        invoice={{ ...INVOICE, order_type: 'dine_in' }}
+        settings={SETTINGS}
+        lang="ar"
+        currentUser={admin()}
+        onClose={callback()}
+        onCreditNote={resolves(true)}
+      />
+    );
+    expect(screen.getByText('محلي').className).toContain('receipt-order-type');
+  });
+
+  it('prints no box for a document from before the choice', () => {
+    receipt({}, { ...INVOICE, order_type: null });
+    expect(document.querySelector('.receipt-order-type')).toBeNull();
+    expect(screen.queryByText('Takeaway')).toBeNull();
+  });
+});
+
 describe('the public invoice page follows the settings', () => {
   const answer = (status: number, body: unknown) =>
     vi.spyOn(window, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));

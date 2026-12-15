@@ -8,6 +8,7 @@ import { hasPermission } from '../../../shared/permissions';
 import { saveFile } from '../../download';
 import { formatMoney, translations } from '../../i18n';
 import { LanguageContext } from '../../i18n-context';
+import { orderTypeWords } from '../../order-type';
 import { KpiCard, KpiStrip, PRIMARY_BUTTON, SECONDARY_BUTTON, Tabs, useConfirm } from '../../ui';
 import { AnalyticsTab } from './AnalyticsTab';
 import { CustomerFormModal } from './CustomerFormModal';
@@ -122,7 +123,11 @@ export function SalesView(props: SalesViewProps) {
         onNotify(t.nothingToExport, 'error');
         return;
       }
-      const csv = ledgerCsv(file.rows, { ...t, payment: { cash: common.cash, card: common.card, split: common.split } });
+      const csv = ledgerCsv(file.rows, {
+        ...t,
+        payment: { cash: common.cash, card: common.card, split: common.split },
+        orderType: orderTypeWords(lang),
+      });
       saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `rahmapoint-sales-${riyadhToday()}.csv`);
       onNotify(file.row_count > file.rows.length ? t.exportCut(file.rows.length, file.row_count) : t.exported(file.rows.length));
     } finally {

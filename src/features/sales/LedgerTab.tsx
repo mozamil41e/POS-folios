@@ -3,6 +3,7 @@ import { Check, Copy, Eye, Printer, RotateCcw } from 'lucide-react';
 import type { LedgerInvoice } from '../../../shared/types';
 import { formatDateTime, formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
+import { orderTypeName } from '../../order-type';
 import { buildPublicInvoiceUrl } from '../../components/InvoiceReceiptModal';
 import { DataTable, FIELD_CLASS, ICON_BUTTON, SearchInput, type Column } from '../../ui';
 import type { LedgerFilters } from './figures';
@@ -110,6 +111,19 @@ export function LedgerTab(props: LedgerTabProps) {
           )}
         </>
       ),
+    },
+    {
+      key: 'orderType',
+      header: t.colOrderType,
+      // Documents from before the choice (2026-12-15) have none.
+      cell: (inv) =>
+        inv.order_type ? (
+          <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 whitespace-nowrap">
+            {orderTypeName(inv.order_type, lang)}
+          </span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
     },
     { key: 'net', header: t.colNet, align: 'end', className: 'font-mono tabular-nums', cell: (inv) => formatMoney(inv.subtotal, lang) },
     { key: 'vat', header: t.colVat, align: 'end', className: 'font-mono tabular-nums', cell: (inv) => formatMoney(inv.vat_total, lang) },

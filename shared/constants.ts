@@ -1,4 +1,4 @@
-import type { InvoiceSubtype, InvoiceTypeCode, PaymentMethod, ProductKind, StockMovement, VoucherType, WasteReason } from './types';
+import type { InvoiceSubtype, InvoiceTypeCode, OrderType, PaymentMethod, ProductKind, StockMovement, VoucherType, WasteReason } from './types';
 
 /**
  * Named domain values (R2.2), instead of magic strings in the code. The stored
@@ -21,6 +21,12 @@ export const PAYMENT_METHODS = {
   CARD: 'card',
   SPLIT: 'split',
 } as const satisfies Record<string, PaymentMethod>;
+
+/** Dine-in or takeaway (owner, 2026-12-15): the till asks for one on every sale, with no default. */
+export const ORDER_TYPES = {
+  DINE_IN: 'dine_in',
+  TAKEAWAY: 'takeaway',
+} as const satisfies Record<string, OrderType>;
 
 export const MOVEMENT_TYPES = {
   SALE: 'sale',

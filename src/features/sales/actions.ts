@@ -1,5 +1,5 @@
 import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
-import type { BootstrapPayload, Customer, Invoice, InvoiceExport, InvoiceSubtype, LedgerInvoice, OrganizationSettings } from '../../../shared/types';
+import type { BootstrapPayload, Customer, Invoice, InvoiceExport, InvoiceSubtype, LedgerInvoice, OrderType, OrganizationSettings } from '../../../shared/types';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
@@ -19,6 +19,8 @@ export interface HeldCartPayload {
   discount: number;
   customer_id: number | null;
   invoice_subtype: InvoiceSubtype;
+  /** Kept with the cart; null while not chosen yet. */
+  order_type: OrderType | null;
 }
 
 /**

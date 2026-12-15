@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import type { Customer, HeldCart, InvoiceSubtype, Language, PaymentMethod, Product } from '../../../shared/types';
+import type { Customer, HeldCart, InvoiceSubtype, Language, OrderType, PaymentMethod, Product } from '../../../shared/types';
 import { holdsStock } from '../../../shared/constants';
 import { isValidVatNumber } from '../../../shared/validation';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../../shared/money';
@@ -35,6 +35,12 @@ interface CartOptions {
  * The sale on the till (R4.6f, moved from the screen unchanged): its lines
  * within the stock, the invoice type and customer, the discount, the payment,
  * the totals, and the checkout and hold that send it.
+ *
+ * Owner, 2026-12-15 (options 1a 2a): there is no payment method chosen in
+ * advance any more; the cashier completes the sale with the cash, card or
+ * split button itself, so a card sale can never go through as cash by
+ * default. And every sale is dine-in or takeaway, with nothing chosen at
+ * first: paying before choosing is refused and the choice is shown in red.
  */
 export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, onNotify }: CartOptions) {
   const words = posMessages[lang];
@@ -49,11 +55,25 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
   const [customerId, setCustomerId] = useState<number | null>(
     customers[0]?.id ?? null
   );
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [orderType, setOrderType] = useState<OrderType | null>(null);
+  const [orderTypeMissing, setOrderTypeMissing] = useState(false);
   const [cashTendered, setCashTendered] = useState<string>('');
   const [discountInput, setDiscountInput] = useState<string>('0');
   const [submitting, setSubmitting] = useState(false);
+  /** The payment button pressed while the sale is being sent. */
+  const [payingWith, setPayingWith] = useState<PaymentMethod | null>(null);
   const [holding, setHolding] = useState(false);
+
+  const chooseOrderType = (type: OrderType) => {
+    setOrderType(type);
+    setOrderTypeMissing(false);
+  };
+
+  /** The next order starts with nothing chosen. */
+  const resetOrderType = () => {
+    setOrderType(null);
+    setOrderTypeMissing(false);
+  };
 
   const add = (product: Product) => {
     if (availableOf(product) <= 0) {
@@ -104,13 +124,25 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
   }, [cart, discountInput, canDiscount]);
 
   const cashReceivedNum = Number(cashTendered) || 0;
-  const changeDue =
-    paymentMethod === 'cash' && cashReceivedNum > totals.grandTotal
-      ? roundMoney(cashReceivedNum - totals.grandTotal)
-      : 0;
+  // What to hand back when more cash than the total was given.
+  const changeDue = cashReceivedNum > totals.grandTotal ? roundMoney(cashReceivedNum - totals.grandTotal) : 0;
 
-  const checkout = async () => {
+  /** The sale, paid with the button pressed. */
+  const checkout = async (method: PaymentMethod) => {
     if (cart.length === 0 || submitting) return;
+    // Said in red right above the payment buttons (CartPanel), not in the
+    // app's message: that one sits over "مقسّم" and "دفع شبكة" in the corner.
+    if (!orderType) {
+      setOrderTypeMissing(true);
+      return;
+    }
+    // A split takes its cash part from the cash field, above 0 and below the
+    // total (the server's rule), checked here so the cart stays as it is.
+    const cashPart = roundMoney(cashReceivedNum);
+    if (method === 'split' && !(cashPart > 0 && cashPart < totals.grandTotal)) {
+      onNotify(words.splitNeedsCash, 'error');
+      return;
+    }
     if (invoiceSubtype === '0100000' && !customerId) {
       onNotify(words.needB2bCustomer, 'error');
       return;
@@ -126,17 +158,14 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
     }
 
     setSubmitting(true);
+    setPayingWith(method);
     try {
       const sale = {
         items: cart.map((c) => ({ product_id: c.product.id, qty: c.qty })),
         invoice_subtype: invoiceSubtype,
-        payment_method: paymentMethod,
-        cash_amount:
-          paymentMethod === 'split'
-            ? Math.min(totals.grandTotal, Math.max(0, Number(cashTendered) || 0))
-            : paymentMethod === 'cash'
-            ? totals.grandTotal
-            : 0,
+        payment_method: method,
+        cash_amount: method === 'split' ? cashPart : method === 'cash' ? totals.grandTotal : 0,
+        order_type: orderType,
         discount_total: totals.discount,
         customer_id: invoiceSubtype === '0100000' ? customerId : null,
       };
@@ -145,19 +174,18 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
         pendingSale.current = { signature, key: newIdempotencyKey() };
       }
       const ok = await onCheckout({ ...sale, idempotency_key: pendingSale.current.key });
-      // H1: a rejected sale keeps the cart so the cashier can fix it and retry,
-      // with the payment method chosen for it.
+      // H1: a rejected sale keeps the cart, its order type and the cash typed,
+      // so the cashier can fix it and press a payment button again.
       if (ok) {
         pendingSale.current = null;
         setCart([]);
         setDiscountInput('0');
         setCashTendered('');
-        // Every sale starts on cash again, so a card or split payment is chosen
-        // for each customer afresh, never kept from the last one (owner, 2026-12-06).
-        setPaymentMethod('cash');
+        resetOrderType();
       }
     } finally {
       setSubmitting(false);
+      setPayingWith(null);
     }
   };
 
@@ -171,13 +199,13 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
         discount: totals.discount,
         customer_id: customerId,
         invoice_subtype: invoiceSubtype,
+        order_type: orderType,
       });
       if (!ok) return;
       setCart([]);
       setDiscountInput('0');
-      // The next customer starts on cash too; a held cart keeps no payment
-      // method (owner's option 1b, 2026-12-06).
-      setPaymentMethod('cash');
+      // The held cart keeps its order type; the next customer chooses theirs.
+      resetOrderType();
       onNotify(words.heldDone);
     } finally {
       setHolding(false);
@@ -200,11 +228,16 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
     setDiscountInput(String(hc.discount || 0));
     setInvoiceSubtype(hc.invoice_subtype);
     if (hc.customer_id) setCustomerId(hc.customer_id);
+    setOrderType(hc.order_type);
+    setOrderTypeMissing(false);
   };
 
   return {
     cart,
-    clear: () => setCart([]),
+    clear: () => {
+      setCart([]);
+      resetOrderType();
+    },
     add,
     changeQty,
     restore,
@@ -212,8 +245,9 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
     setInvoiceSubtype,
     customerId,
     setCustomerId,
-    paymentMethod,
-    setPaymentMethod,
+    orderType,
+    chooseOrderType,
+    orderTypeMissing,
     cashTendered,
     setCashTendered,
     discountInput,
@@ -221,6 +255,7 @@ export function useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, 
     totals,
     changeDue,
     submitting,
+    payingWith,
     holding,
     checkout,
     hold,

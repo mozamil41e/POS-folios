@@ -10,6 +10,7 @@ import {
 import type { AuthUser, Invoice, Language, OrganizationSettings } from '../../shared/types';
 import { formatDateTime, formatMoney, translations } from '../i18n';
 import { logoUrl } from '../logo';
+import { orderTypeName } from '../order-type';
 import { hasPermission } from '../../shared/permissions';
 import { QrCodeCanvas } from './QrCodeCanvas';
 import { Modal } from '../ui/Modal';
@@ -372,6 +373,13 @@ function ReceiptPaper({ invoice, lang, format, logoUpdatedAt, show, paymentLabel
         <div className="pt-2 font-bold text-slate-950 border-t border-slate-200 mt-2">
           {invoiceTitle}
         </div>
+        {/* Dine-in or takeaway, large and boxed so the counter sees it at a
+            glance (owner, 2026-12-15); documents from before have none. */}
+        {invoice.order_type && (
+          <div className="receipt-order-type mx-auto mt-2 w-fit min-w-[50%] px-4 py-1 border-2 border-slate-950 rounded-lg text-xl font-extrabold text-slate-950">
+            {orderTypeName(invoice.order_type, lang)}
+          </div>
+        )}
       </div>
 
       {/* Metadata Grid */}

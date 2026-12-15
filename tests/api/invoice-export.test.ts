@@ -97,6 +97,7 @@ describe('the ledger export', () => {
         'id',
         'invoice_number',
         'invoice_type_code',
+        'order_type',
         'payment_method',
         'related_invoice_number',
         'subtotal',

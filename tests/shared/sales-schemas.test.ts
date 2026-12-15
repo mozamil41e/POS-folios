@@ -43,7 +43,7 @@ describe('parseCheckoutHeader', () => {
   it('defaults to a simplified cash sale and reads the cash part only for a split', () => {
     expect(parseCheckoutHeader({ items: [{}], cash_amount: 'x' })).toEqual({
       ok: true,
-      value: { invoice_subtype: '0200000', payment_method: 'cash', discount_total: 0, split_cash: 0, customer_id: null, items: [{}] },
+      value: { invoice_subtype: '0200000', payment_method: 'cash', discount_total: 0, split_cash: 0, customer_id: null, order_type: null, items: [{}] },
     });
     const split = parseCheckoutHeader({ payment_method: 'split', cash_amount: '٥', customer_id: '4', items: [] });
     expect(split.ok ? [split.value.split_cash, split.value.customer_id] : null).toEqual([5, 4]);
@@ -60,9 +60,22 @@ describe('parseSaleLine and parseHeldCart', () => {
   it('keeps only product and quantity of each held item', () => {
     expect(parseHeldCart({ label: 'x', items: [{ product_id: 2, qty: '3', price: 99 }] }, 1_700_000_001_234)).toEqual({
       ok: true,
-      value: { label: 'x', items: [{ product_id: 2, qty: 3 }], discount: 0, customer_id: null, invoice_subtype: '0200000' },
+      value: { label: 'x', items: [{ product_id: 2, qty: 3 }], discount: 0, customer_id: null, invoice_subtype: '0200000', order_type: null },
     });
     const named = parseHeldCart({ items: [] }, 1_700_000_001_234);
     expect(named.ok ? named.value.label : null).toBe('طلب معلق #1234');
+  });
+
+  it('reads dine-in or takeaway (owner, 2026-12-15): none is null, anything else refused', () => {
+    const typeOf = (order_type: unknown) => {
+      const sale = parseCheckoutHeader({ items: [], order_type });
+      const held = parseHeldCart({ items: [], order_type }, 1);
+      return [sale.ok ? sale.value.order_type : sale.problems[0].reason, held.ok ? held.value.order_type : held.problems[0].reason];
+    };
+    expect(typeOf('dine_in')).toEqual(['dine_in', 'dine_in']);
+    expect(typeOf('takeaway')).toEqual(['takeaway', 'takeaway']);
+    expect(typeOf(undefined)).toEqual([null, null]);
+    expect(typeOf(null)).toEqual([null, null]);
+    for (const wrong of ['delivery', '', 1]) expect(typeOf(wrong)).toEqual(['INVALID_CHOICE', 'INVALID_CHOICE']);
   });
 });

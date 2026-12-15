@@ -1,4 +1,4 @@
-import type { Customer, Invoice, InvoiceExportRow, PaymentMethod } from '../../../shared/types';
+import type { Customer, Invoice, InvoiceExportRow, OrderType, PaymentMethod } from '../../../shared/types';
 import { toCsv } from '../../../shared/csv';
 import { riyadhDateTime, riyadhDayOf } from '../../../shared/dates';
 import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
@@ -175,12 +175,13 @@ export function customerRows(customers: Customer[], invoices: Invoice[], search:
     .map((c) => ({ ...c, ...(totals.get(c.id) ?? { count: 0, netTotal: 0, lastDate: '' }) }));
 }
 
-/** The words of the ledger's CSV file: its headings, the two kinds of document, the payment methods. */
+/** The words of the ledger's CSV file: its headings, the two kinds of document, the payment methods, the order types. */
 export interface LedgerCsvWords {
   csvHeadings: readonly string[];
   csvSale: string;
   csvCreditNote: string;
   payment: Record<PaymentMethod, string>;
+  orderType: Record<OrderType, string>;
 }
 
 /**
@@ -201,6 +202,8 @@ export function ledgerCsv(rows: readonly InvoiceExportRow[], words: LedgerCsvWor
       inv.customer_name,
       inv.customer_vat,
       words.payment[inv.payment_method],
+      // Empty for a document from before the choice (2026-12-15).
+      inv.order_type ? words.orderType[inv.order_type] : '',
       amount(inv.subtotal),
       amount(inv.discount_total),
       amount(inv.vat_total),

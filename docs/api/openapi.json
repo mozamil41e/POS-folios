@@ -7924,6 +7924,13 @@
                       "0200000",
                       "0100000"
                     ]
+                  },
+                  "order_type": {
+                    "enum": [
+                      "dine_in",
+                      "takeaway"
+                    ],
+                    "description": "Kept with the cart; null when not chosen yet."
                   }
                 }
               },
@@ -8183,6 +8190,13 @@
                     "type": "number",
                     "description": "Split only: above 0 and below the total; the card part is the rest."
                   },
+                  "order_type": {
+                    "enum": [
+                      "dine_in",
+                      "takeaway"
+                    ],
+                    "description": "Dine-in or takeaway, printed on the receipt. The till always sends one; left out, the sale has none (null). A credit note copies its sale's."
+                  },
                   "customer_id": {
                     "type": "integer",
                     "description": "A registered customer; required for a tax invoice."
@@ -8201,6 +8215,7 @@
                 ],
                 "payment_method": "split",
                 "cash_amount": 10,
+                "order_type": "takeaway",
                 "invoice_subtype": "0200000",
                 "discount_total": 0
               }

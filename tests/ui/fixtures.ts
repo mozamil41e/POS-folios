@@ -119,6 +119,7 @@ export const INVOICE: Invoice = {
   payment_method: 'cash',
   cash_amount: 34.5,
   card_amount: 0,
+  order_type: 'takeaway',
   customer_id: null,
   customer_name: '',
   customer_vat: '',

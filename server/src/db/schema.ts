@@ -67,6 +67,7 @@ export interface HeldCartsTable {
   discount: Generated<number>;
   customer_id: number | null;
   invoice_subtype: Generated<string>;
+  order_type: string | null;
   created_at: string;
 }
 
@@ -108,6 +109,8 @@ export interface InvoicesTable {
   payment_method: Generated<string>;
   cash_amount: Generated<number>;
   card_amount: Generated<number>;
+  /** dine_in or takeaway (migration 016); null before it, or when not sent. */
+  order_type: string | null;
   customer_id: number | null;
   customer_name: Generated<string>;
   customer_vat: Generated<string>;
@@ -449,10 +452,10 @@ export const TABLE_COLUMNS = {
   categories: ['id', 'name_ar', 'name_en', 'name_key', 'sort_order', 'created_at', 'updated_at'],
   customers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'address_ar', 'phone', 'created_at'],
   document_sequences: ['doc_type', 'period_year', 'last_value'],
-  held_carts: ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'created_at'],
+  held_carts: ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'order_type', 'created_at'],
   idempotency_keys: ['user_id', 'idem_key', 'endpoint', 'request_hash', 'resource_id', 'created_at'],
   invoice_items: ['id', 'invoice_id', 'product_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'qty', 'unit_price', 'discount', 'tax_rate', 'tax_category', 'line_subtotal', 'line_vat', 'line_total', 'unit_cost'],
-  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date', 'created_by', 'seller_name_ar', 'seller_name_en', 'seller_vat_number', 'seller_cr_number', 'seller_street_ar', 'seller_building_no', 'seller_city_ar', 'seller_postal_code', 'seller_country_code'],
+  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'order_type', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date', 'created_by', 'seller_name_ar', 'seller_name_en', 'seller_vat_number', 'seller_cr_number', 'seller_street_ar', 'seller_building_no', 'seller_city_ar', 'seller_postal_code', 'seller_country_code'],
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
   organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size', 'logo', 'logo_type', 'logo_updated_at', 'print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled'],
   product_images: ['product_id', 'image_type', 'data', 'updated_at'],

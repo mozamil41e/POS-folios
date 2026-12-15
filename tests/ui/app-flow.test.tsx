@@ -116,13 +116,14 @@ describe('the app end to end (R4.1 safety net)', () => {
     const card = await signIn();
     fireEvent.click(card);
     expect(cartCount()).toBe('1');
-    fireEvent.click(screen.getByRole('button', { name: 'إتمام الدفع وطباعة الفاتورة' }));
+    fireEvent.click(screen.getByRole('button', { name: 'سفري' }));
+    fireEvent.click(screen.getByRole('button', { name: 'دفع نقدي' }));
 
     expect(await screen.findByText(`تم إصدار الفاتورة ${sold.invoice_number}`)).toBeTruthy();
     const sale = vi.mocked(window.fetch).mock.calls.find(([input]) => String(input).endsWith('/api/invoices'));
     idempotencyKey = new Headers(sale?.[1]?.headers).get('Idempotency-Key');
     expect(idempotencyKey).toMatch(/.{8,}/);
-    expect(sent).toMatchObject({ items: [{ product_id: PRODUCT.id, qty: 1 }], payment_method: 'cash' });
+    expect(sent).toMatchObject({ items: [{ product_id: PRODUCT.id, qty: 1 }], payment_method: 'cash', order_type: 'takeaway' });
     await waitFor(() => expect(cartCount()).toBe('0'));
     expect(screen.getByText(new RegExp(`المخزون 4`))).toBeTruthy();
   });
@@ -133,7 +134,8 @@ describe('the app end to end (R4.1 safety net)', () => {
       body: { error: 'INSUFFICIENT_STOCK:x', code: 'INSUFFICIENT_STOCK', line: 1, field: 'qty', available: 0 },
     });
     fireEvent.click(await signIn());
-    fireEvent.click(screen.getByRole('button', { name: 'إتمام الدفع وطباعة الفاتورة' }));
+    fireEvent.click(screen.getByRole('button', { name: 'محلي' }));
+    fireEvent.click(screen.getByRole('button', { name: 'دفع شبكة' }));
     await waitFor(() => expect(calls).toContain('POST /api/invoices'));
     expect(await screen.findByText(/المخزون/, { selector: '.fixed *' })).toBeTruthy();
     expect(cartCount()).toBe('1');
@@ -181,7 +183,8 @@ describe('the app end to end (R4.1 safety net)', () => {
     window.history.replaceState(null, '', '/pos');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(PRODUCT.name_ar) }));
-    fireEvent.click(screen.getByRole('button', { name: 'إتمام الدفع وطباعة الفاتورة' }));
+    fireEvent.click(screen.getByRole('button', { name: 'سفري' }));
+    fireEvent.click(screen.getByRole('button', { name: 'دفع نقدي' }));
     await waitFor(() => expect(calls).toContain('POST /api/invoices'));
     const sale = vi.mocked(window.fetch).mock.calls.find(([input]) => String(input).endsWith('/api/invoices'));
     expect(new Headers(sale?.[1]?.headers).get('X-CSRF-Token')).toBe('csrf-abc');

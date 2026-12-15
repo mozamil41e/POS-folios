@@ -86,14 +86,15 @@ describe('POS till screen', () => {
     expect(grid?.contains(screen.getByRole('button', { name: 'All' }))).toBe(false);
   });
 
-  it('keeps the total and the checkout button outside every scrolling part of the cart', () => {
+  it('keeps the order type, the total and the payment buttons outside every scrolling part of the cart', () => {
     renderPos();
     fireEvent.click(screen.getByRole('button', { name: /Grilled Chicken/ }));
-    const checkout = screen.getByRole('button', { name: 'Complete Sale & Print Receipt' });
-    expect(scrollAreaAround(checkout)).toBeNull();
+    for (const name of ['Pay Cash', 'Pay Card', 'Split', 'Dine-in', 'Takeaway']) {
+      expect(scrollAreaAround(screen.getByRole('button', { name }))).toBeNull();
+    }
     expect(scrollAreaAround(screen.getByText('Total Payable'))).toBeNull();
-    // The cart lines and the payment choice do scroll.
-    expect(scrollAreaAround(screen.getByRole('button', { name: 'Cash' }))).not.toBeNull();
+    // The cart lines and the cash given do scroll.
+    expect(scrollAreaAround(screen.getByLabelText('Cash Tendered'))).not.toBeNull();
   });
 });
 

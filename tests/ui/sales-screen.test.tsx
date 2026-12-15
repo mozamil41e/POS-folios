@@ -38,7 +38,7 @@ const CREDIT: Invoice = {
 const SALE_SPLIT: Invoice = {
   ...INVOICE, id: 24, uuid: '00000000-0000-4000-8000-000000000024', invoice_number: 'INV-2026-00024',
   payment_method: 'split', cash_amount: 10, card_amount: 6, subtotal: 13.91, vat_total: 2.09, grand_total: 16,
-  created_at: daysAgo(0), items: [line(DRINK, 2, 13.91, 2.09)],
+  order_type: 'dine_in', created_at: daysAgo(0), items: [line(DRINK, 2, 13.91, 2.09)],
 };
 const INVOICES = [SALE_TODAY, SALE_OLD, CREDIT, SALE_SPLIT];
 
@@ -101,7 +101,15 @@ const row = (text: string) => screen.getByText(text).closest('tr')!;
 const figure = (label: string) => screen.getByText(label).parentElement!.textContent ?? '';
 const saleDialog = () => screen.getByRole('dialog', { name: '+ فاتورة مبيعات' });
 const near = (text: string) => within(saleDialog()).getByText(text).parentElement!.querySelector('input') as HTMLInputElement;
-const combos = () => within(saleDialog()).getAllByRole('combobox') as HTMLSelectElement[]; // type, customer, payment, product
+const combos = () => within(saleDialog()).getAllByRole('combobox') as HTMLSelectElement[]; // type, customer, payment, order type, product
+const productPicker = () => within(saleDialog()).getByLabelText('الصنف') as HTMLSelectElement;
+const paymentPicker = () => within(saleDialog()).getByLabelText('طريقة الدفع') as HTMLSelectElement;
+const orderTypePicker = () => within(saleDialog()).getByLabelText('نوع الطلب') as HTMLSelectElement;
+/** Since 2026-12-15 (owner) the payment method and dine-in or takeaway start empty and must be chosen. */
+const choose = (payment = 'cash', orderType = 'takeaway') => {
+  fireEvent.change(paymentPicker(), { target: { value: payment } });
+  fireEvent.change(orderTypePicker(), { target: { value: orderType } });
+};
 const addItem = () => fireEvent.click(within(saleDialog()).getByRole('button', { name: /إضافة صنف/ }));
 const issue = () => fireEvent.click(within(saleDialog()).getByRole('button', { name: 'اعتماد وإصدار فاتورة المبيعات' }));
 
@@ -143,6 +151,18 @@ describe('the ledger', () => {
     expect(credit).toMatch(/-69\.00/);
     expect(row(SALE_SPLIT.invoice_number).textContent).toContain('10 / 6');
     expect(row(SALE_TODAY.invoice_number).textContent).toContain('مبسطة (B2C)');
+  });
+
+  it('shows each document as dine-in or takeaway, and a dash for one from before the choice', async () => {
+    const before: Invoice = { ...SALE_TODAY, id: 31, invoice_number: 'INV-2026-00031', order_type: null };
+    renderSales({ server: [SALE_TODAY, SALE_SPLIT, before] });
+    await ledgerShown();
+    expect(screen.getByRole('columnheader', { name: 'نوع الطلب' })).toBeTruthy();
+    expect(row(SALE_TODAY.invoice_number).textContent).toContain('سفري');
+    expect(row(SALE_SPLIT.invoice_number).textContent).toContain('محلي');
+    const old = row(before.invoice_number).textContent ?? '';
+    expect(old).toContain('—');
+    expect(old).not.toMatch(/سفري|محلي/);
   });
 
   it('asks the server with the search once the typing stops, and with the period, kind and payment', async () => {
@@ -247,6 +267,7 @@ describe('the ledger', () => {
     fireEvent.click(within(row(SALE_SPLIT.invoice_number)).getByRole('button', { name: /التفاصيل/ }));
     const dialog = screen.getByRole('dialog', { name: SALE_SPLIT.invoice_number });
     expect(dialog.textContent).toContain(DRINK.name_ar);
+    expect(dialog.textContent).toMatch(/نوع الطلب: محلي/);
     expect(dialog.textContent).toMatch(/نقدي: 10\.00/);
     expect(dialog.textContent).toMatch(/شبكة: 6\.00/);
     expect(dialog.textContent).toMatch(/الإجمالي: 16\.00/);
@@ -341,7 +362,7 @@ describe('a manual sale', () => {
   it('starts on the first product in stock and adds one at a time, up to the stock', () => {
     const { onNotify } = renderSales();
     open();
-    expect(combos()[3].value).toBe(String(PRODUCT.id));
+    expect(productPicker().value).toBe(String(PRODUCT.id));
     addItem();
     addItem();
     const dish = within(saleDialog()).getByText(PRODUCT.name_ar).closest('tr')!;
@@ -350,11 +371,11 @@ describe('a manual sale', () => {
     expect(dish.textContent).toMatch(/7\.83/);
     expect(dish.textContent).toMatch(/60\.00/);
 
-    fireEvent.change(combos()[3], { target: { value: String(LAST.id) } });
+    fireEvent.change(productPicker(), { target: { value: String(LAST.id) } });
     addItem();
     addItem();
     expect(onNotify).toHaveBeenLastCalledWith('تم بلوغ الحد الأقصى للمخزون المتاح', 'error');
-    fireEvent.change(combos()[3], { target: { value: String(OUT.id) } });
+    fireEvent.change(productPicker(), { target: { value: String(OUT.id) } });
     addItem();
     expect(onNotify).toHaveBeenLastCalledWith('هذا الصنف منتهي من المخزون', 'error');
   });
@@ -369,6 +390,7 @@ describe('a manual sale', () => {
     expect(saleDialog().textContent).toMatch(/الإجمالي:\s*50\.00/);
     expect(saleDialog().textContent).toMatch(/الضريبة:\s*6\.53/);
     expect(saleDialog().textContent).toMatch(/الربح:\s*19\.47/);
+    choose('cash', 'dine_in');
     issue();
     await waitFor(() =>
       expect(onCreateSale).toHaveBeenCalledWith({
@@ -376,6 +398,7 @@ describe('a manual sale', () => {
         invoice_subtype: '0200000',
         payment_method: 'cash',
         cash_amount: 50,
+        order_type: 'dine_in',
         discount_total: 10,
         customer_id: null,
         idempotency_key: expect.any(String),
@@ -384,18 +407,37 @@ describe('a manual sale', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('starts with no payment method and no order type, and issues nothing until both are chosen', () => {
+    const { onCreateSale, onNotify } = renderSales();
+    open();
+    expect(paymentPicker().value).toBe('');
+    expect(orderTypePicker().value).toBe('');
+    expect(paymentPicker().required).toBe(true);
+    expect(orderTypePicker().required).toBe(true);
+    expect(Array.from(orderTypePicker().options).map((o) => o.textContent)).toEqual(['اختر...', 'محلي', 'سفري']);
+    addItem();
+    fireEvent.submit(saleDialog().querySelector('form')!);
+    expect(onNotify).toHaveBeenLastCalledWith('اختر طريقة الدفع', 'error');
+    fireEvent.change(paymentPicker(), { target: { value: 'card' } });
+    fireEvent.submit(saleDialog().querySelector('form')!);
+    expect(onNotify).toHaveBeenLastCalledWith('اختر نوع الطلب: محلي أو سفري', 'error');
+    expect(onCreateSale).not.toHaveBeenCalled();
+  });
+
   it('sends the cash part of a split, and nothing in cash for a card sale', async () => {
     const { onCreateSale } = renderSales();
     open();
     addItem();
-    fireEvent.change(combos()[2], { target: { value: 'split' } });
+    choose('split');
     fireEvent.change(near('المبلغ النقدي المدفوع (والباقي شبكة):'), { target: { value: '12' } });
     issue();
-    await waitFor(() => expect(onCreateSale).toHaveBeenCalledWith(expect.objectContaining({ payment_method: 'split', cash_amount: 12 })));
+    await waitFor(() =>
+      expect(onCreateSale).toHaveBeenCalledWith(expect.objectContaining({ payment_method: 'split', cash_amount: 12, order_type: 'takeaway' }))
+    );
 
     open();
     addItem();
-    fireEvent.change(combos()[2], { target: { value: 'card' } });
+    choose('card');
     issue();
     await waitFor(() => expect(onCreateSale).toHaveBeenLastCalledWith(expect.objectContaining({ payment_method: 'card', cash_amount: 0 })));
   });
@@ -404,6 +446,7 @@ describe('a manual sale', () => {
     const { onCreateSale } = renderSales({ ok: false });
     open();
     addItem();
+    choose();
     issue();
     await waitFor(() => expect(onCreateSale).toHaveBeenCalledTimes(1));
     expect(saleDialog()).toBeTruthy();
@@ -424,6 +467,7 @@ describe('a manual sale', () => {
     fireEvent.change(combos()[0], { target: { value: '0100000' } });
     expect(combos()[1].value).toBe(String(CUSTOMER.id)); // the first customer is chosen
     fireEvent.change(combos()[1], { target: { value: String(BAD_VAT.id) } });
+    choose();
     issue();
     expect(onNotify).toHaveBeenLastCalledWith('الفاتورة الضريبية تتطلب رقماً ضريبياً صحيحاً للعميل (15 رقماً يبدأ وينتهي بـ 3)', 'error');
     expect(onCreateSale).not.toHaveBeenCalled();
@@ -450,6 +494,7 @@ describe('a manual sale', () => {
     open();
     expect(within(saleDialog()).queryByText('الخصم (ر.س)')).toBeNull();
     addItem();
+    choose();
     issue();
     await waitFor(() => expect(onCreateSale).toHaveBeenCalledWith(expect.objectContaining({ discount_total: 0, cash_amount: 30 })));
   });
@@ -477,7 +522,10 @@ describe('the CSV file of the ledger (R6.4)', () => {
   const exportButton = () => screen.getByRole('button', { name: 'تصدير CSV' });
 
   it('holds every document the filters keep, not only the page, in Arabic, safe from formulas', async () => {
-    const formula: Invoice = { ...SALE_TODAY, id: 30, invoice_number: 'INV-2026-00030', customer_name: '=HYPERLINK("http://x","y")', created_at: '2026-12-06T17:18:00.000Z' };
+    const formula: Invoice = {
+      ...SALE_TODAY, id: 30, invoice_number: 'INV-2026-00030', customer_name: '=HYPERLINK("http://x","y")',
+      created_at: '2026-12-06T17:18:00.000Z', order_type: null,
+    };
     const many: Invoice[] = Array.from({ length: 25 }, (_, i) => ({ ...INVOICE, id: 100 + i, invoice_number: `INV-2026-${String(100 + i).padStart(5, '0')}` }));
     const files = catchFiles();
     const { onExportInvoices, onNotify } = renderSales({ server: [CREDIT, SALE_SPLIT, formula, ...many] });
@@ -487,17 +535,19 @@ describe('the CSV file of the ledger (R6.4)', () => {
     expect(onExportInvoices).toHaveBeenCalledWith({});
     const rows = parseCsv(await files[0].text());
     expect(rows[0]).toEqual([
-      'رقم الفاتورة', 'النوع', 'التاريخ والوقت', 'العميل', 'الرقم الضريبي للعميل', 'طريقة الدفع', 'الصافي قبل الضريبة',
+      'رقم الفاتورة', 'النوع', 'التاريخ والوقت', 'العميل', 'الرقم الضريبي للعميل', 'طريقة الدفع', 'نوع الطلب', 'الصافي قبل الضريبة',
       'الخصم', 'الضريبة', 'الإجمالي', 'المدفوع نقداً', 'المدفوع شبكة', 'الفاتورة الأصلية', 'الكاشير',
     ]);
     // 28 documents and a line ending after the last one.
     expect(rows.slice(1).filter((r) => r.length > 1)).toHaveLength(28);
     const byNumber = new Map(rows.slice(1).map((r) => [r[0], r]));
     expect(byNumber.get(CREDIT.invoice_number)).toEqual([
-      'CN-2026-00001', 'إشعار دائن (381)', riyadhDateTime(CREDIT.created_at), CUSTOMER.name_ar, CUSTOMER.vat_number, 'مدى / شبكة',
+      'CN-2026-00001', 'إشعار دائن (381)', riyadhDateTime(CREDIT.created_at), CUSTOMER.name_ar, CUSTOMER.vat_number, 'مدى / شبكة', 'سفري',
       '60.00', '0.00', '9.00', '69.00', '0.00', '69.00', 'INV-2026-00022', 'سارة',
     ]);
-    expect(byNumber.get(SALE_SPLIT.invoice_number)?.slice(5, 12)).toEqual(['مقسم', '13.91', '0.00', '2.09', '16.00', '10.00', '6.00']);
+    expect(byNumber.get(SALE_SPLIT.invoice_number)?.slice(5, 13)).toEqual(['مقسم', 'محلي', '13.91', '0.00', '2.09', '16.00', '10.00', '6.00']);
+    // A document from before the choice (2026-12-15) leaves the cell empty.
+    expect(byNumber.get('INV-2026-00030')?.[6]).toBe('');
     // The formula stays text; the time is Riyadh's, as a spreadsheet reads it.
     expect(byNumber.get('INV-2026-00030')?.slice(1, 4)).toEqual(['فاتورة بيع (388)', '2026-12-06 20:18', `'=HYPERLINK("http://x","y")`]);
   });

@@ -41,8 +41,9 @@ describe('screens on an empty workspace (R1.7)', () => {
       />
     );
     expect(screen.getByText('Cart is empty')).toBeTruthy();
-    const checkout = screen.getByRole('button', { name: 'Complete Sale & Print Receipt' });
-    expect(checkout.hasAttribute('disabled')).toBe(true);
+    for (const name of ['Pay Cash', 'Pay Card', 'Split']) {
+      expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+    }
   });
 
   it('sales opens, including the new-sale form, with no products or invoices', () => {

@@ -7,6 +7,8 @@ export type Language = 'ar' | 'en';
 export type InvoiceTypeCode = '388' | '381' | '383';
 export type InvoiceSubtype = '0200000' | '0100000';
 export type PaymentMethod = 'cash' | 'card' | 'split';
+/** Eaten in the restaurant or taken away (owner, 2026-12-15); a sale from before has none. */
+export type OrderType = 'dine_in' | 'takeaway';
 export type FontSizeLevel = 'small' | 'medium' | 'large';
 /**
  * What a product is (owner, 2026-12-01): `stocked` is sold and holds stock
@@ -170,6 +172,8 @@ export interface Invoice {
   payment_method: PaymentMethod;
   cash_amount: number;
   card_amount: number;
+  /** Dine-in or takeaway (owner, 2026-12-15); null on documents from before, and on a sale sent without it. A credit note copies its sale's. */
+  order_type: OrderType | null;
   customer_id: number | null;
   customer_name: string;
   customer_vat: string;
@@ -211,6 +215,7 @@ export type InvoiceExportRow = Pick<
   | 'customer_name'
   | 'customer_vat'
   | 'payment_method'
+  | 'order_type'
   | 'cash_amount'
   | 'card_amount'
   | 'subtotal'
@@ -287,6 +292,8 @@ export interface HeldCart {
   discount: number;
   customer_id: number | null;
   invoice_subtype: InvoiceSubtype;
+  /** Kept with the cart, so the order goes on as it was chosen (owner, 2026-12-15). */
+  order_type: OrderType | null;
   created_at: string;
 }
 

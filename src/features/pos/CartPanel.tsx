@@ -1,8 +1,22 @@
-import type { ReactNode } from 'react';
-import { PauseCircle, ShoppingBag } from 'lucide-react';
-import type { Language } from '../../../shared/types';
+import type { ComponentType, ReactNode } from 'react';
+import { CreditCard, Package, PauseCircle, ShoppingBag, Split, Utensils, Wallet } from 'lucide-react';
+import type { Language, OrderType, PaymentMethod } from '../../../shared/types';
 import { formatMoney, translations } from '../../i18n';
+import { ORDER_TYPE_LIST, ORDER_TYPE_WORDS } from '../../order-type';
 import { posMessages } from './messages';
+import { CHOICE_BASE, CHOICE_OFF, CHOICE_ON } from './till-look';
+
+// An order type not chosen when a payment button was pressed.
+const CHOICE_MISSING = 'bg-red-50 dark:bg-red-950/40 border-red-500 text-red-700 dark:text-red-300';
+
+const PAY_BUTTON =
+  'inline-flex items-center justify-center gap-1.5 min-h-14 px-2 rounded-xl text-white font-bold transition-colors whitespace-nowrap disabled:cursor-not-allowed';
+const PAY_IDLE = 'bg-slate-300 dark:bg-slate-800 text-slate-500';
+
+const ORDER_TYPE_ICONS: Record<OrderType, ComponentType<{ className?: string }>> = {
+  dine_in: Utensils,
+  takeaway: Package,
+};
 
 interface CartPanelProps {
   lang: Language;
@@ -18,17 +32,30 @@ interface CartPanelProps {
   holding: boolean;
   submitting: boolean;
   totals: { subtotal: number; vat: number; grandTotal: number };
-  onCheckout: () => Promise<void>;
+  /** Dine-in or takeaway: required, nothing chosen at first (owner, 2026-12-15). */
+  orderType: OrderType | null;
+  onOrderType: (type: OrderType) => void;
+  /** A payment button was pressed before the type was chosen: shown in red. */
+  orderTypeMissing: boolean;
+  /** The payment button whose sale is being sent. */
+  payingWith: PaymentMethod | null;
+  /** Each payment button completes the sale with its own method. */
+  onPay: (method: PaymentMethod) => Promise<void>;
   /** The middle: held carts, invoice type, lines, discount and payment. */
   children: ReactNode;
 }
 
 /**
- * The cart side of the till, in three parts: the header on top, the total and
- * the checkout button pinned at the bottom, and between them the lines (which
- * take the free space), invoice type, discount and payment, which scroll
- * together when the screen is short. The checkout button is therefore always
- * in view.
+ * The cart side of the till, in three parts: the header on top, the order
+ * type, the total and the payment buttons pinned at the bottom, and between
+ * them the lines (which take the free space), invoice type, discount and the
+ * cash given, which scroll together when the screen is short. The payment
+ * buttons are therefore always in view.
+ *
+ * There is no payment method chosen in advance (owner, 2026-12-15: in a rush a
+ * card sale went through as cash, the old default): "دفع نقدي", "دفع شبكة"
+ * and "مقسّم" each complete the sale, and dine-in or takeaway must be chosen
+ * first.
  */
 export function CartPanel({
   lang,
@@ -42,11 +69,32 @@ export function CartPanel({
   holding,
   submitting,
   totals,
-  onCheckout,
+  orderType,
+  onOrderType,
+  orderTypeMissing,
+  payingWith,
+  onPay,
   children,
 }: CartPanelProps) {
   const t = translations[lang];
   const words = posMessages[lang];
+
+  const payButton = (
+    method: PaymentMethod,
+    label: string,
+    Icon: ComponentType<{ className?: string }>,
+    look: string,
+  ) => (
+    <button
+      type="button"
+      disabled={!hasLines || submitting}
+      onClick={() => void onPay(method)}
+      className={`${PAY_BUTTON} ${!hasLines ? PAY_IDLE : look} ${submitting && payingWith !== method ? 'opacity-50' : ''}`}
+    >
+      <Icon className="w-5 h-5 shrink-0" />
+      {submitting && payingWith === method ? t.processing : label}
+    </button>
+  );
 
   return (
     <div className="w-full lg:w-100 xl:w-110 shrink-0 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl lg:min-h-0 lg:overflow-hidden">
@@ -101,8 +149,36 @@ export function CartPanel({
         {children}
       </div>
 
-      {/* Footer: the total and the checkout button, always in view. */}
+      {/* Footer: the order type, the total and the payment buttons, always in view. */}
       <div className="shrink-0 px-4 pt-3 pb-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        <div role="group" aria-labelledby="pos-order-type" className="space-y-1.5">
+          <span id="pos-order-type" className="sr-only">{words.orderType}</span>
+          <div className="grid grid-cols-2 gap-2">
+            {ORDER_TYPE_LIST.map((type) => {
+              const Icon = ORDER_TYPE_ICONS[type];
+              const look = orderType === type ? CHOICE_ON : orderTypeMissing ? CHOICE_MISSING : CHOICE_OFF;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  aria-pressed={orderType === type}
+                  disabled={submitting}
+                  onClick={() => onOrderType(type)}
+                  className={`${CHOICE_BASE} gap-2 min-h-12 px-3 text-base ${look}`}
+                >
+                  <Icon className="w-5 h-5" />
+                  {ORDER_TYPE_WORDS[type][lang]}
+                </button>
+              );
+            })}
+          </div>
+          {orderTypeMissing && (
+            <p role="alert" className="text-sm font-semibold text-red-700 dark:text-red-400">
+              {words.chooseOrderType}
+            </p>
+          )}
+        </div>
+
         {/* Totals Summary */}
         <div className="space-y-1.5 text-sm tabular-nums">
           <div className="flex justify-between text-slate-500 dark:text-slate-400">
@@ -121,16 +197,17 @@ export function CartPanel({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={!hasLines || submitting}
-          onClick={onCheckout}
-          className="w-full shrink-0 min-h-14 py-4 px-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-lg font-bold rounded-xl transition-colors whitespace-nowrap"
-        >
-          {submitting
-            ? t.processing
-            : words.checkoutBtnDirect}
-        </button>
+        <div role="group" aria-label={words.payButtons} className="grid grid-cols-5 gap-2">
+          <div className="col-span-2 grid">
+            {payButton('cash', words.payCash, Wallet, 'text-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800')}
+          </div>
+          <div className="col-span-2 grid">
+            {payButton('card', words.payCard, CreditCard, 'text-lg bg-sky-700 hover:bg-sky-800 active:bg-sky-900')}
+          </div>
+          <div className="grid">
+            {payButton('split', words.paySplit, Split, 'flex-col gap-0.5 text-sm bg-slate-700 hover:bg-slate-800 active:bg-slate-900 dark:bg-slate-600')}
+          </div>
+        </div>
       </div>
     </div>
   );

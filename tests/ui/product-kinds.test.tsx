@@ -50,7 +50,8 @@ describe('the till', () => {
     fireEvent.click(card);
     fireEvent.click(card);
     fireEvent.click(card);
-    fireEvent.click(screen.getByRole('button', { name: 'Complete Sale & Print Receipt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dine-in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pay Cash' }));
     await waitFor(() => expect(onCheckout).toHaveBeenCalledWith(expect.objectContaining({ items: [{ product_id: DISH.id, qty: 3 }] })));
   });
 });

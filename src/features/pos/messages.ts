@@ -61,9 +61,17 @@ const ar = {
   invalidBuyerVat: 'الفاتورة الضريبية تتطلب رقماً ضريبياً صحيحاً للعميل (15 رقماً يبدأ وينتهي بـ 3)',
   // Payment and totals
   cashPaid: 'المبلغ النقدي المدفوع',
+  cashPaidHint: 'في الدفع المقسّم: اكتب هنا الجزء النقدي، والباقي شبكة',
   changeDue: 'المتبقي للعميل',
   vatAmount: 'ضريبة القيمة المضافة (15%)',
-  checkoutBtnDirect: 'إتمام الدفع وطباعة الفاتورة',
+  // The order type and the payment buttons (owner, 2026-12-15)
+  orderType: 'نوع الطلب',
+  chooseOrderType: 'اختر نوع الطلب: محلي أو سفري',
+  payButtons: 'إتمام البيع وطباعة الفاتورة حسب طريقة الدفع',
+  payCash: 'دفع نقدي',
+  payCard: 'دفع شبكة',
+  paySplit: 'مقسّم',
+  splitNeedsCash: 'في الدفع المقسّم اكتب الجزء النقدي في "المبلغ النقدي المدفوع"، أكبر من 0 وأقل من الإجمالي، والباقي يُدفع شبكة',
 };
 
 const en: typeof ar = {
@@ -121,9 +129,17 @@ const en: typeof ar = {
   invalidBuyerVat: 'A tax invoice requires the customer to have a valid 15-digit VAT number (starting and ending with 3)',
   // Payment and totals
   cashPaid: 'Cash Tendered',
+  cashPaidHint: 'Split payment: type the cash part here; the rest goes on card',
   changeDue: 'Change Due',
   vatAmount: 'VAT (15%)',
-  checkoutBtnDirect: 'Complete Sale & Print Receipt',
+  // The order type and the payment buttons (owner, 2026-12-15)
+  orderType: 'Order type',
+  chooseOrderType: 'Choose the order type: dine-in or takeaway',
+  payButtons: 'Complete the sale and print the receipt by payment method',
+  payCash: 'Pay Cash',
+  payCard: 'Pay Card',
+  paySplit: 'Split',
+  splitNeedsCash: 'For a split payment, type the cash part in "Cash Tendered", above 0 and below the total; the rest is paid by card',
 };
 
 export const posMessages = { ar, en };

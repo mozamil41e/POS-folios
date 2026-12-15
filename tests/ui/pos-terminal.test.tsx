@@ -36,7 +36,12 @@ function renderPos(
 
 const addDishToCart = () =>
   fireEvent.click(screen.getByRole('button', { name: /Grilled Chicken/ }));
-const checkoutButton = () => screen.getByRole('button', { name: 'Complete Sale & Print Receipt' });
+// Since 2026-12-15 (owner) the payment button pressed completes the sale,
+// once dine-in or takeaway is chosen.
+const checkoutButton = () => screen.getByRole('button', { name: 'Pay Cash' });
+const cardButton = () => screen.getByRole('button', { name: 'Pay Card' });
+const chooseTakeaway = () => fireEvent.click(screen.getByRole('button', { name: 'Takeaway' }));
+const takeawayChosen = () => screen.getByRole('button', { name: 'Takeaway' }).getAttribute('aria-pressed') === 'true';
 const cartIsEmpty = () => screen.queryByText('Cart is empty') !== null;
 
 describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
@@ -45,6 +50,7 @@ describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
     addDishToCart();
     expect(cartIsEmpty()).toBe(false);
 
+    chooseTakeaway();
     fireEvent.click(checkoutButton());
 
     await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
@@ -55,6 +61,7 @@ describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
   it('clears the cart after a successful sale', async () => {
     const { onCheckout } = renderPos({ checkout: true });
     addDishToCart();
+    chooseTakeaway();
     fireEvent.click(checkoutButton());
 
     await waitFor(() => expect(cartIsEmpty()).toBe(true));
@@ -63,59 +70,71 @@ describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
     );
   });
 
-  // Owner, 2026-12-06: the till no longer keeps the last payment method, so a
-  // hurried cashier cannot issue the next invoice as card by mistake.
-  it('starts the next sale on cash after a card sale', async () => {
+  // Owner, 2026-12-15 (after 2026-12-06's "start on cash"): no payment method
+  // is chosen in advance, since a hurried card sale went through as cash; the
+  // button pressed is the method, and the next sale starts with no order type.
+  it('sells with the button pressed each time, and starts the next sale with no order type', async () => {
     const { onCheckout } = renderPos();
     addDishToCart();
-    fireEvent.click(screen.getByRole('button', { name: 'Mada / Card' }));
-    fireEvent.click(checkoutButton());
+    chooseTakeaway();
+    fireEvent.click(cardButton());
     await waitFor(() => expect(cartIsEmpty()).toBe(true));
+    expect(takeawayChosen()).toBe(false);
 
     addDishToCart();
     fireEvent.click(checkoutButton());
+    expect(screen.getByRole('alert').textContent).toBe('Choose the order type: dine-in or takeaway');
+    expect(onCheckout).toHaveBeenCalledTimes(1);
+    chooseTakeaway();
+    fireEvent.click(checkoutButton());
     await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(2));
-    expect(onCheckout.mock.calls[0][0]).toMatchObject({ payment_method: 'card', cash_amount: 0 });
-    expect(onCheckout.mock.calls[1][0]).toMatchObject({ payment_method: 'cash', cash_amount: PRODUCT.sell_price });
+    expect(onCheckout.mock.calls[0][0]).toMatchObject({ payment_method: 'card', cash_amount: 0, order_type: 'takeaway' });
+    expect(onCheckout.mock.calls[1][0]).toMatchObject({ payment_method: 'cash', cash_amount: PRODUCT.sell_price, order_type: 'takeaway' });
   });
 
-  it('keeps the chosen payment method when the sale is rejected, for the retry', async () => {
+  it('keeps the order type when the sale is rejected, for the retry', async () => {
     const { onCheckout } = renderPos({ checkout: false });
     addDishToCart();
-    fireEvent.click(screen.getByRole('button', { name: 'Mada / Card' }));
-    fireEvent.click(checkoutButton());
+    chooseTakeaway();
+    fireEvent.click(cardButton());
     await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(checkoutButton().hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(cardButton().hasAttribute('disabled')).toBe(false));
+    expect(takeawayChosen()).toBe(true);
 
-    fireEvent.click(checkoutButton());
+    fireEvent.click(cardButton());
     await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(2));
-    expect(onCheckout.mock.calls[1][0]).toMatchObject({ payment_method: 'card' });
+    expect(onCheckout.mock.calls[1][0]).toMatchObject({ payment_method: 'card', order_type: 'takeaway' });
   });
 
-  it('starts the next customer on cash after a cart is held (option 1b)', async () => {
+  it('starts the next customer with no order type after a cart is held', async () => {
     const { onCheckout, onNotify } = renderPos();
     addDishToCart();
-    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    chooseTakeaway();
     fireEvent.click(screen.getByRole('button', { name: 'Hold' }));
     await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Order placed on hold'));
+    expect(takeawayChosen()).toBe(false);
 
     addDishToCart();
     fireEvent.click(checkoutButton());
-    await waitFor(() => expect(onCheckout).toHaveBeenCalledTimes(1));
-    expect(onCheckout.mock.calls[0][0]).toMatchObject({ payment_method: 'cash' });
+    expect(onCheckout).not.toHaveBeenCalled();
   });
 
-  it('sends one sale only, even when checkout is clicked twice', async () => {
+  it('sends one sale only, even when a payment button is clicked twice, and shows which one is sending', async () => {
     let finish: (ok: boolean) => void = () => {};
     const { onCheckout } = renderPos();
     onCheckout.mockImplementation(() => new Promise<boolean>((resolve) => (finish = resolve)));
     addDishToCart();
+    chooseTakeaway();
 
-    fireEvent.click(checkoutButton());
+    fireEvent.click(cardButton());
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Issuing Invoice...' }).hasAttribute('disabled')).toBe(true)
     );
+    // The other buttons wait too, under their own names.
+    expect(checkoutButton().hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Split' }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Issuing Invoice...' }));
+    fireEvent.click(checkoutButton());
     finish(true);
 
     await waitFor(() => expect(cartIsEmpty()).toBe(true));
@@ -149,6 +168,7 @@ describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
       discount: 0,
       customer_id: null,
       invoice_subtype: '0200000',
+      order_type: null,
       created_at: '2026-11-01T08:00:00.000Z',
     };
     const { onDeleteHeldCart, onNotify } = renderPos({ heldCarts: [damaged] });
@@ -170,6 +190,7 @@ describe('POS terminal: the cart survives failures (R1.6, H1)', () => {
       discount: 0,
       customer_id: null,
       invoice_subtype: '0200000',
+      order_type: null,
       created_at: '2026-11-01T08:00:00.000Z',
     };
     const { onDeleteHeldCart } = renderPos({ heldCarts: [held], deleteHeld: false });

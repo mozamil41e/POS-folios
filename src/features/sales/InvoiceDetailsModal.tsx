@@ -2,6 +2,7 @@ import { ExternalLink, Printer, RotateCcw, X } from 'lucide-react';
 import type { Invoice } from '../../../shared/types';
 import { formatDateTime, formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
+import { orderTypeName } from '../../order-type';
 import { MODAL_PANEL, Modal, PRIMARY_BUTTON } from '../../ui';
 import { useSalesWords } from './messages';
 
@@ -68,6 +69,9 @@ export function InvoiceDetailsModal({ invoice, canReturn, busyReturning, publicL
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs pt-2 border-t border-slate-200 dark:border-slate-800 tabular-nums">
+          <span>
+            {t.orderTypeShort} <strong>{orderTypeName(invoice.order_type, lang)}</strong>
+          </span>
           <span>
             {t.cashShort} <strong className="font-mono">{formatMoney(invoice.cash_amount, lang)}</strong>
           </span>
