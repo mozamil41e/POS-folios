@@ -165,6 +165,19 @@ interface Case {
   after?: { prop: string; equals: unknown };
 }
 
+const SALES_SUMMARY = {
+  sales_count: 2,
+  returns_count: 0,
+  net_sales: 46,
+  returns_total: 0,
+  net_vat: 6,
+  cash_total: 46,
+  card_total: 0,
+  net_revenue: 40,
+  gross_profit: 22,
+  profit_margin: 55,
+};
+
 const cases: Case[] = [
   // The till
   { name: 'holds a cart', screen: 'pos', handler: 'onHoldCart', args: [{ label: 'طاولة 3', items: [{ product_id: 11, qty: 2 }], discount: 0, customer_id: null, invoice_subtype: '0200000' }], route: 'POST /api/carts/hold', reply: { status: 201, body: { heldCarts: [{ id: 5 }] } }, sends: { label: 'طاولة 3', items: [{ product_id: 11, qty: 2 }], discount: 0, customer_id: null, invoice_subtype: '0200000' }, returns: true, after: { prop: 'heldCarts', equals: [{ id: 5 }] } },
@@ -175,6 +188,10 @@ const cases: Case[] = [
   { name: 'saves the till order of the categories quietly', screen: 'pos', handler: 'onReorderCategories', args: [[2, 1]], route: 'POST /api/categories/order', reply: { status: 200, body: { categories: CATEGORIES } }, sends: { ids: [2, 1] }, returns: true, message: '', after: { prop: 'categories', equals: CATEGORIES } },
   // Sales
   { name: 'updates a customer', screen: 'sales', handler: 'onUpdateCustomer', args: [3, { name_ar: 'شركة', name_en: '', vat_number: '', cr_number: '', address_ar: '', phone: '0500000009' }], route: 'PUT /api/customers/3', reply: { status: 200, body: { customers: [CUSTOMER] } }, sends: { name_ar: 'شركة', name_en: '', vat_number: '', cr_number: '', address_ar: '', phone: '0500000009' }, returns: true, message: 'تم تحديث بيانات العميل' },
+  // The sales screen's figures, analytics and customers from the server (owner, 2026-12-15, options 3a 4a).
+  { name: 'reads the sales figures', screen: 'sales', handler: 'onLoadSummary', args: [{ from: '2026-12-01', to: '2026-12-15', payment: 'cash' }], route: 'GET /api/v1/invoices/summary', reply: { status: 200, body: { data: SALES_SUMMARY } }, returns: SALES_SUMMARY },
+  { name: 'reads the sales analytics', screen: 'sales', handler: 'onLoadAnalytics', args: [{ type: '388' }], route: 'GET /api/v1/invoices/analytics', reply: { status: 200, body: { data: { days: [{ date: '2026-12-15', sales_count: 2, returns_count: 0, net_sales: 46, net_vat: 6 }], products: [] } } }, returns: { days: [{ date: '2026-12-15', sales_count: 2, returns_count: 0, net_sales: 46, net_vat: 6 }], products: [] } },
+  { name: "reads each customer's totals", screen: 'sales', handler: 'onLoadCustomerTotals', args: [], route: 'GET /api/v1/invoices/by-customer', reply: { status: 200, body: { data: [{ customer_id: 3, sales_count: 2, net_total: 46 }], meta: { page: 1, pageSize: 1, total: 1 } } }, returns: [{ customer_id: 3, sales_count: 2, net_total: 46 }] },
   // Inventory
   { name: 'adds a product', screen: 'inventory', handler: 'onCreateProduct', args: [{ sku: 'NEW-1', name_ar: 'جديد', sell_price: 9 }], route: 'POST /api/products', reply: { status: 201, body: { products: RESTOCKED, categories: CATEGORIES, movements: [] } }, sends: { sku: 'NEW-1', name_ar: 'جديد', sell_price: 9 }, returns: true, message: 'تمت إضافة الصنف بنجاح', after: { prop: 'products', equals: RESTOCKED } },
   { name: 'updates a product', screen: 'inventory', handler: 'onUpdateProduct', args: [11, { sell_price: 32 }], route: 'PUT /api/products/11', reply: { status: 200, body: { products: RESTOCKED } }, sends: { sell_price: 32 }, returns: true, message: 'تم تحديث بيانات الصنف', after: { prop: 'products', equals: RESTOCKED } },
@@ -258,6 +275,20 @@ describe('each save sends, answers, says and updates as before R4.6e', () => {
     await save('purchases', 'onLoadPurchaseSummary', { status: 'void' });
     expect(lastSent().query).toBe('?status=void');
     await save('purchases', 'onLoadPurchaseSummary', {});
+    expect(lastSent().query).toBe('');
+  });
+
+  it("sends the sales figures and analytics the ledger's filters, the empty ones left out", async () => {
+    routes['GET /api/v1/invoices/summary'] = () => ({ status: 200, body: { data: SALES_SUMMARY } });
+    routes['GET /api/v1/invoices/analytics'] = () => ({ status: 200, body: { data: { days: [], products: [] } } });
+    await open('sales');
+    await save('sales', 'onLoadSummary', { q: 'شركة', from: '2026-11-01', to: '2026-11-30', type: '381', payment: 'split' });
+    expect(new URLSearchParams(lastSent().query).toString()).toBe(
+      new URLSearchParams({ q: 'شركة', from: '2026-11-01', to: '2026-11-30', type: '381', payment: 'split' }).toString()
+    );
+    await save('sales', 'onLoadAnalytics', { payment: 'card' });
+    expect(`${lastSent().path}${lastSent().query}`).toBe('/api/v1/invoices/analytics?payment=card');
+    await save('sales', 'onLoadSummary', {});
     expect(lastSent().query).toBe('');
   });
 

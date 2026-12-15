@@ -1,31 +1,36 @@
 import { useMemo, useState } from 'react';
 import { Pencil } from 'lucide-react';
-import type { Customer, Invoice } from '../../../shared/types';
+import type { Customer, CustomerSalesTotals } from '../../../shared/types';
 import { formatMoney } from '../../i18n';
 import { useLang, useT } from '../../i18n-context';
 import { DataTable, ICON_BUTTON, SearchInput, type Column } from '../../ui';
-import { customerRows, type CustomerRow } from './figures';
 import { useSalesWords } from './messages';
 
 interface CustomersTabProps {
   customers: Customer[];
-  invoices: Invoice[];
+  /** Each customer that bought, from every document (owner, 2026-12-15, option 4a); null until they come. */
+  totals: ReadonlyMap<number, CustomerSalesTotals> | null;
   pageSize: number;
   /** customers.manage */
   canEdit: boolean;
   onEdit: (customer: Customer) => void;
 }
 
-/** The customers with their sales count and what they bought, net of returns. */
-export function CustomersTab({ customers, invoices, pageSize, canEdit, onEdit }: CustomersTabProps) {
+/** The customers with their sales count and what they bought, net of returns, over all their documents. */
+export function CustomersTab({ customers, totals, pageSize, canEdit, onEdit }: CustomersTabProps) {
   const t = useSalesWords();
   const common = useT();
   const lang = useLang();
   const isAr = lang === 'ar';
   const [search, setSearch] = useState('');
-  const rows = useMemo(() => customerRows(customers, invoices, search), [customers, invoices, search]);
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return customers.filter((c) => !q || [c.name_ar, c.name_en, c.vat_number, c.phone].some((text) => text.toLowerCase().includes(q)));
+  }, [customers, search]);
+  // A customer with no sale yet bought nothing; until the totals come (or when they failed, already said), a dash.
+  const figuresOf = (c: Customer) => (totals ? (totals.get(c.id) ?? { sales_count: 0, net_total: 0 }) : null);
 
-  const columns: Column<CustomerRow>[] = [
+  const columns: Column<Customer>[] = [
     {
       key: 'name',
       header: t.colCustomerName,
@@ -47,13 +52,16 @@ export function CustomersTab({ customers, invoices, pageSize, canEdit, onEdit }:
         </>
       ),
     },
-    { key: 'orders', header: t.colOrders, align: 'center', className: 'font-mono tabular-nums', cell: (c) => c.count },
+    { key: 'orders', header: t.colOrders, align: 'center', className: 'font-mono tabular-nums', cell: (c) => figuresOf(c)?.sales_count ?? '—' },
     {
       key: 'total',
       header: t.colTotalSpent,
       align: 'end',
       className: 'font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400',
-      cell: (c) => formatMoney(c.netTotal, lang),
+      cell: (c) => {
+        const figures = figuresOf(c);
+        return figures ? formatMoney(figures.net_total, lang) : '—';
+      },
     },
     ...(canEdit
       ? [
@@ -61,7 +69,7 @@ export function CustomersTab({ customers, invoices, pageSize, canEdit, onEdit }:
             key: 'actions',
             header: common.actionsCol,
             align: 'end' as const,
-            cell: (c: CustomerRow) => (
+            cell: (c: Customer) => (
               <button
                 type="button"
                 onClick={() => onEdit(c)}

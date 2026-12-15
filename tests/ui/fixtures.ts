@@ -13,8 +13,13 @@ import type {
   AuthUser,
   Category,
   Customer,
+  CustomerSalesTotals,
   Invoice,
+  InvoiceAnalytics,
+  InvoiceDayFigures,
   InvoiceExport,
+  InvoiceProductFigures,
+  InvoiceSummary,
   OrganizationSettings,
   PermissionKey,
   Product,
@@ -299,6 +304,92 @@ export function fakePurchases(purchases: Purchase[]) {
         bySupplier.set(p.supplier_id, { ...row, invoices: row.invoices + 1, total: roundMoney(row.total + p.grand_total), due: roundMoney(row.due + dueOf(p)) });
       }
       return [...bySupplier.values()].sort((a, b) => a.supplier_id - b.supplier_id);
+    }),
+  };
+}
+
+/**
+ * The sales screen's figures, analytics and customers as the server gives
+ * them (owner, 2026-12-15): every document the ledger's filter keeps, a credit
+ * note taken off. The server takes each line's cost when sold; these
+ * fixtures have none, so the products' cost price stands in for it. Without
+ * `withCost`, the profit and the costs are null, as for the cashier.
+ */
+export function fakeSalesFigures(invoices: Invoice[], products: Product[], withCost = true) {
+  const costOf = (productId: number) => products.find((p) => p.id === productId)?.cost_price ?? 0;
+  const signOf = (i: Invoice) => (i.invoice_type_code === '381' ? -1 : 1);
+  const marginOf = (profit: number, revenue: number) => (revenue > 0 ? Number(((profit / revenue) * 100).toFixed(1)) : 0);
+  const net = (kept: Invoice[], pick: (i: Invoice) => number) => roundMoney(kept.reduce((total, i) => total + signOf(i) * pick(i), 0));
+  const costIn = (i: Invoice) => (i.items ?? []).reduce((total, item) => total + item.qty * costOf(item.product_id), 0);
+  return {
+    onLoadSummary: vi.fn<(filter: InvoiceFilter) => Promise<InvoiceSummary | null>>(async (filter) => {
+      const kept = keptBy(invoices, filter);
+      const credits = kept.filter((i) => i.invoice_type_code === '381');
+      const revenue = net(kept, (i) => i.subtotal);
+      const profit = roundMoney(revenue - net(kept, costIn));
+      return {
+        sales_count: kept.length - credits.length,
+        returns_count: credits.length,
+        net_sales: net(kept, (i) => i.grand_total),
+        returns_total: roundMoney(credits.reduce((total, i) => total + i.grand_total, 0)),
+        net_vat: net(kept, (i) => i.vat_total),
+        cash_total: Math.max(0, net(kept, (i) => i.cash_amount)),
+        card_total: Math.max(0, net(kept, (i) => i.card_amount)),
+        net_revenue: revenue,
+        gross_profit: withCost ? profit : null,
+        profit_margin: withCost ? marginOf(profit, revenue) : null,
+      };
+    }),
+    onLoadAnalytics: vi.fn<(filter: InvoiceFilter) => Promise<InvoiceAnalytics | null>>(async (filter) => {
+      const days = new Map<string, InvoiceDayFigures>();
+      const products = new Map<number, InvoiceProductFigures & { cost: number }>();
+      for (const i of keptBy(invoices, filter)) {
+        const sign = signOf(i);
+        const date = riyadhDayOf(i.created_at);
+        const day = days.get(date) ?? { date, sales_count: 0, returns_count: 0, net_sales: 0, net_vat: 0 };
+        days.set(date, {
+          date,
+          sales_count: day.sales_count + (sign > 0 ? 1 : 0),
+          returns_count: day.returns_count + (sign < 0 ? 1 : 0),
+          net_sales: roundMoney(day.net_sales + sign * i.grand_total),
+          net_vat: roundMoney(day.net_vat + sign * i.vat_total),
+        });
+        for (const item of i.items ?? []) {
+          const row = products.get(item.product_id) ?? {
+            product_id: item.product_id, sku: item.sku, name_ar: item.name_ar, name_en: item.name_en,
+            net_qty: 0, net_revenue: 0, net_cost: null, profit: null, margin: null, cost: 0,
+          };
+          products.set(item.product_id, {
+            ...row,
+            net_qty: row.net_qty + sign * item.qty,
+            net_revenue: roundMoney(row.net_revenue + sign * item.line_subtotal),
+            cost: row.cost + sign * item.qty * costOf(item.product_id),
+          });
+        }
+      }
+      return {
+        days: [...days.values()].sort((a, b) => b.date.localeCompare(a.date)),
+        products: [...products.values()]
+          .sort((a, b) => b.net_revenue - a.net_revenue)
+          .map(({ cost, ...p }) => {
+            const profit = roundMoney(p.net_revenue - cost);
+            return withCost ? { ...p, net_cost: roundMoney(cost), profit, margin: marginOf(profit, p.net_revenue) } : p;
+          }),
+      };
+    }),
+    onLoadCustomerTotals: vi.fn<() => Promise<CustomerSalesTotals[] | null>>(async () => {
+      const totals = new Map<number, CustomerSalesTotals>();
+      for (const i of invoices) {
+        const id = i.customer_id;
+        if (!id) continue;
+        const row = totals.get(id) ?? { customer_id: id, sales_count: 0, net_total: 0 };
+        totals.set(id, {
+          customer_id: id,
+          sales_count: row.sales_count + (i.invoice_type_code === '388' ? 1 : 0),
+          net_total: roundMoney(row.net_total + signOf(i) * i.grand_total),
+        });
+      }
+      return [...totals.values()].sort((a, b) => a.customer_id - b.customer_id);
     }),
   };
 }

@@ -237,6 +237,64 @@ export interface InvoiceExport {
   limit: number;
 }
 
+/**
+ * The sales screen's figures (owner, 2026-12-15, options 3a 4a): every
+ * document the ledger's filters keep, added up by the server, a credit note
+ * taken off. The profit is each line's cost when sold (`invoice_items.unit_cost`),
+ * null for a user who may not see costs; the margin is the profit over the
+ * sales before VAT, in percent, one decimal (0 when those are not above 0).
+ */
+export interface InvoiceSummary {
+  sales_count: number;
+  returns_count: number;
+  /** With VAT: sales less credit notes. */
+  net_sales: number;
+  returns_total: number;
+  net_vat: number;
+  /** What came in cash and by card, credit notes taken off, never below 0. */
+  cash_total: number;
+  card_total: number;
+  /** Before VAT, credit notes taken off. */
+  net_revenue: number;
+  gross_profit: number | null;
+  profit_margin: number | null;
+}
+
+/** One business day of the documents the ledger's filters keep. */
+export interface InvoiceDayFigures {
+  date: string;
+  sales_count: number;
+  returns_count: number;
+  net_sales: number;
+  net_vat: number;
+}
+
+/** One product's lines in those documents, credit notes taken off; cost, profit and margin null without cost permission. */
+export interface InvoiceProductFigures {
+  product_id: number;
+  sku: string;
+  name_ar: string;
+  name_en: string;
+  net_qty: number;
+  net_revenue: number;
+  net_cost: number | null;
+  profit: number | null;
+  margin: number | null;
+}
+
+/** The sales screen's analytics tab: each day, newest first, and the products by net revenue. */
+export interface InvoiceAnalytics {
+  days: InvoiceDayFigures[];
+  products: InvoiceProductFigures[];
+}
+
+/** A customer's documents, all of them (the customers tab): its sales, and what it bought less what it returned. */
+export interface CustomerSalesTotals {
+  customer_id: number;
+  sales_count: number;
+  net_total: number;
+}
+
 /** The seller fields of an invoice (R3.4): a copy of the settings when it was issued. */
 export type InvoiceSeller = Pick<
   Invoice,

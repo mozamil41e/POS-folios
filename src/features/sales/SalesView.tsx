@@ -1,7 +1,19 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { BarChart3, Download, FilePlus2, ReceiptText, UserPlus, Users } from 'lucide-react';
 import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
-import type { AuthUser, Customer, Invoice, InvoiceExport, Language, LedgerInvoice, OrganizationSettings, Product } from '../../../shared/types';
+import type {
+  AuthUser,
+  Customer,
+  CustomerSalesTotals,
+  Invoice,
+  InvoiceAnalytics,
+  InvoiceExport,
+  InvoiceSummary,
+  Language,
+  LedgerInvoice,
+  OrganizationSettings,
+  Product,
+} from '../../../shared/types';
 import { isSellable } from '../../../shared/constants';
 import { riyadhToday } from '../../../shared/dates';
 import { hasPermission } from '../../../shared/permissions';
@@ -13,13 +25,14 @@ import { KpiCard, KpiStrip, PRIMARY_BUTTON, SECONDARY_BUTTON, Tabs, useConfirm }
 import { AnalyticsTab } from './AnalyticsTab';
 import { CustomerFormModal } from './CustomerFormModal';
 import { CustomersTab } from './CustomersTab';
-import { ledgerCsv, salesAnalytics, salesMetrics, type LedgerFilters } from './figures';
+import { ledgerCsv, type LedgerFilters } from './figures';
 import { InvoiceDetailsModal } from './InvoiceDetailsModal';
 import { LedgerTab } from './LedgerTab';
 import { salesMessages } from './messages';
 import { SaleFormModal } from './SaleFormModal';
 import type { CustomerPayload, LedgerPage, LedgerQuery, PendingSale, SalePayload } from './types';
 import { useLedger } from './useLedger';
+import { useSalesFigures } from './useSalesFigures';
 
 export interface SalesViewProps {
   lang: Language;
@@ -28,11 +41,18 @@ export interface SalesViewProps {
   settings: OrganizationSettings;
   products: Product[];
   customers: Customer[];
+  /** The latest invoices the workspace holds: only the newest one's id is used, to ask the server again after a sale. */
   invoices: Invoice[];
   /** A page of the ledger from the server (GET /api/v1/invoices); null after a failure, already reported. */
   onLoadInvoices: (query: LedgerQuery) => Promise<LedgerPage | null>;
   /** Every document the ledger's filters keep, for its CSV file (R6.4, reports.view); null after a failure, already reported. */
   onExportInvoices: (filter: InvoiceFilter) => Promise<InvoiceExport | null>;
+  /** The figures above the ledger for its filters, over every document (GET /api/v1/invoices/summary); null after a failure, already reported. */
+  onLoadSummary: (filter: InvoiceFilter) => Promise<InvoiceSummary | null>;
+  /** The analytics tab for the same filters (GET /api/v1/invoices/analytics); null after a failure, already reported. */
+  onLoadAnalytics: (filter: InvoiceFilter) => Promise<InvoiceAnalytics | null>;
+  /** Each customer's documents, all of them (GET /api/v1/invoices/by-customer); null after a failure, already reported. */
+  onLoadCustomerTotals: () => Promise<CustomerSalesTotals[] | null>;
   onCreateSale: (payload: SalePayload) => Promise<boolean>;
   onCreditNote: (invoiceId: number) => Promise<boolean>;
   onCreateCustomer: (payload: CustomerPayload) => Promise<number>;
@@ -52,8 +72,9 @@ const NO_FILTERS: LedgerFilters = { search: '', period: 'all', type: 'all', paym
  * customers, the back-office sale and the credit note. The screen gives its
  * parts the language it is shown in; their words are salesMessages. The
  * ledger is searched and paged by the server, so it finds any document
- * (owner, 2026-12-05); the figures, the analytics and the customers still
- * come from the latest invoices the workspace holds.
+ * (owner, 2026-12-05); the figures above it and the analytics add up every
+ * document its filters keep, and the customers tab every document of each
+ * customer, all computed by the server (owner, 2026-12-15, options 3a 4a).
  */
 export function SalesView(props: SalesViewProps) {
   const {
@@ -65,6 +86,9 @@ export function SalesView(props: SalesViewProps) {
     invoices,
     onLoadInvoices,
     onExportInvoices,
+    onLoadSummary,
+    onLoadAnalytics,
+    onLoadCustomerTotals,
     onCreateSale,
     onCreditNote,
     onCreateCustomer,
@@ -97,16 +121,23 @@ export function SalesView(props: SalesViewProps) {
   // R2.5a: the Idempotency-Key of the sale being sent, kept while the same sale is retried.
   const pendingSale = useRef<PendingSale | null>(null);
 
-  const costOf = useMemo(() => {
-    // cost_price is absent for users without cost permission; profit is hidden for them.
-    const costs = new Map(products.map((p) => [p.id, p.cost_price ?? 0]));
-    return (productId: number) => costs.get(productId) ?? 0;
-  }, [products]);
-  const metrics = useMemo(() => salesMetrics(invoices, costOf), [invoices, costOf]);
-  const analytics = useMemo(() => salesAnalytics(invoices, costOf), [invoices, costOf]);
   const pageSize = settings.table_page_size || 10;
-  // A sale or a credit note made here or at the till changes the latest invoice: the page is asked again.
-  const ledger = useLedger({ filters, page, pageSize, version: invoices[0]?.id ?? 0, onLoad: onLoadInvoices });
+  // A sale or a credit note made here or at the till changes the latest invoice: the page and the figures are asked again.
+  const version = invoices[0]?.id ?? 0;
+  const ledger = useLedger({ filters, page, pageSize, version, onLoad: onLoadInvoices });
+  const figures = useSalesFigures({
+    filter: ledger.filter,
+    version,
+    showAnalytics: section === 'analytics',
+    showCustomers: section === 'customers',
+    onLoadSummary,
+    onLoadAnalytics,
+    onLoadCustomerTotals,
+  });
+  const summary = figures.summary;
+  // The profit is null for a user who may not see costs (the server leaves it out).
+  const money = (amount: number | null | undefined) => (amount === null || amount === undefined ? '—' : formatMoney(amount, lang));
+  const filtered = Object.keys(ledger.filter).length > 0;
   const changeFilters = (next: LedgerFilters) => {
     setFilters(next);
     setPage(1);
@@ -188,12 +219,37 @@ export function SalesView(props: SalesViewProps) {
           </div>
         </div>
 
-        <KpiStrip columns={canViewCost ? 4 : 3}>
-          <KpiCard label={t.netSales} value={formatMoney(metrics.netSales, lang)} sub={t.salesAndReturns(metrics.salesCount, metrics.returnsCount)} tone="good" />
-          {canViewCost && <KpiCard label={t.grossProfit} value={formatMoney(metrics.grossProfit, lang)} sub={t.margin(metrics.profitMargin)} />}
-          <KpiCard label={t.cashVsCard} value={formatMoney(metrics.cashTotal, lang)} sub={`${t.cardShort} ${formatMoney(metrics.cardTotal, lang)}`} />
-          <KpiCard label={t.netOutputVat} value={formatMoney(metrics.netVat, lang)} sub={`${t.returnsShort} ${formatMoney(metrics.returnsTotal, lang)}`} />
-        </KpiStrip>
+        <div className="space-y-2">
+          <KpiStrip columns={canViewCost ? 4 : 3}>
+            <KpiCard
+              label={t.netSales}
+              value={money(summary?.net_sales)}
+              sub={summary ? t.salesAndReturns(summary.sales_count, summary.returns_count) : figures.summaryFailed ? t.figuresFailed : t.loadingFigures}
+              tone="good"
+            />
+            {canViewCost && (
+              <KpiCard
+                label={t.grossProfit}
+                value={money(summary?.gross_profit)}
+                sub={summary && summary.profit_margin !== null ? t.margin(summary.profit_margin) : undefined}
+              />
+            )}
+            <KpiCard label={t.cashVsCard} value={money(summary?.cash_total)} sub={`${t.cardShort} ${money(summary?.card_total)}`} />
+            <KpiCard label={t.netOutputVat} value={money(summary?.net_vat)} sub={`${t.returnsShort} ${money(summary?.returns_total)}`} />
+          </KpiStrip>
+          {filtered && (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-slate-500 dark:text-slate-400">
+              <span>{t.figuresFiltered}</span>
+              <button
+                type="button"
+                onClick={() => changeFilters(NO_FILTERS)}
+                className="min-h-8 px-2 rounded-md font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 active:bg-emerald-100 dark:hover:bg-emerald-950/40"
+              >
+                {t.clearFilters}
+              </button>
+            </p>
+          )}
+        </div>
 
         <Tabs<Section>
           label={t.sections}
@@ -227,9 +283,22 @@ export function SalesView(props: SalesViewProps) {
             onNotify={onNotify}
           />
         ) : section === 'analytics' ? (
-          <AnalyticsTab metrics={metrics} dailyRows={analytics.dailyRows} topProducts={analytics.topProducts} pageSize={pageSize} canViewCost={canViewCost} />
+          <AnalyticsTab
+            summary={summary}
+            analytics={figures.analytics}
+            failed={figures.analyticsFailed}
+            filterKey={JSON.stringify(ledger.filter)}
+            pageSize={pageSize}
+            canViewCost={canViewCost}
+          />
         ) : (
-          <CustomersTab customers={customers} invoices={invoices} pageSize={pageSize} canEdit={canManageCustomers} onEdit={(customer) => setCustomerForm({ customer })} />
+          <CustomersTab
+            customers={customers}
+            totals={figures.customerTotals}
+            pageSize={pageSize}
+            canEdit={canManageCustomers}
+            onEdit={(customer) => setCustomerForm({ customer })}
+          />
         )}
 
         {saleOpen && (

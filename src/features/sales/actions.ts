@@ -1,9 +1,29 @@
 import type { InvoiceFilter } from '../../../shared/schemas/invoice-list';
-import type { BootstrapPayload, Customer, Invoice, InvoiceExport, InvoiceSubtype, LedgerInvoice, OrderType, OrganizationSettings } from '../../../shared/types';
+import type {
+  BootstrapPayload,
+  Customer,
+  CustomerSalesTotals,
+  Invoice,
+  InvoiceAnalytics,
+  InvoiceExport,
+  InvoiceSubtype,
+  InvoiceSummary,
+  LedgerInvoice,
+  OrderType,
+  OrganizationSettings,
+} from '../../../shared/types';
 import { jsonRequest } from '../../api/client';
 import type { WorkspaceApi } from '../../app/workspace';
 import { translations } from '../../i18n';
 import type { CustomerPayload, LedgerPage, LedgerQuery, SalePayload } from './types';
+
+/** The ledger's filters as a query string ('' when none). */
+function queryOf(filter: InvoiceFilter): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) if (value) params.set(key, String(value));
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
 
 type SaleAnswer = {
   invoice?: Invoice;
@@ -92,10 +112,25 @@ export function salesActions(api: WorkspaceApi, openReceipt: (invoice: Invoice, 
 
     /** Every document the ledger's filters keep, for its CSV file (R6.4, reports.view); null after a failure, already reported. */
     exportInvoices: async (filter: InvoiceFilter): Promise<InvoiceExport | null> => {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(filter)) if (value) params.set(key, String(value));
-      const query = params.toString();
-      const body = await api.call<{ data: InvoiceExport }>(`/api/v1/invoices/export${query ? `?${query}` : ''}`, {}, t.invoicesExportFailed);
+      const body = await api.call<{ data: InvoiceExport }>(`/api/v1/invoices/export${queryOf(filter)}`, {}, t.invoicesExportFailed);
+      return body?.data ?? null;
+    },
+
+    /** The sales screen's figures for the ledger's filters, over every document (owner, 2026-12-15); null after a failure, already reported. */
+    loadInvoiceSummary: async (filter: InvoiceFilter): Promise<InvoiceSummary | null> => {
+      const body = await api.call<{ data: InvoiceSummary }>(`/api/v1/invoices/summary${queryOf(filter)}`, {}, t.salesFiguresLoadFailed);
+      return body?.data ?? null;
+    },
+
+    /** The analytics tab for the same filters: each day and each product; null after a failure, already reported. */
+    loadInvoiceAnalytics: async (filter: InvoiceFilter): Promise<InvoiceAnalytics | null> => {
+      const body = await api.call<{ data: InvoiceAnalytics }>(`/api/v1/invoices/analytics${queryOf(filter)}`, {}, t.salesFiguresLoadFailed);
+      return body?.data ?? null;
+    },
+
+    /** Each customer's documents, all of them (the customers tab); null after a failure, already reported. */
+    loadCustomerTotals: async (): Promise<CustomerSalesTotals[] | null> => {
+      const body = await api.call<{ data: CustomerSalesTotals[] }>('/api/v1/invoices/by-customer', {}, t.salesFiguresLoadFailed);
       return body?.data ?? null;
     },
 

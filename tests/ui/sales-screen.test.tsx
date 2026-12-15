@@ -6,12 +6,31 @@ import type { LedgerPage, LedgerQuery } from '../../src/features/sales/types.ts'
 import { parseCsv } from '../../shared/csv.ts';
 import { riyadhDateTime, riyadhToday } from '../../shared/dates.ts';
 import type { AuthUser, Customer, Invoice, InvoiceItem, Language, Product } from '../../shared/types.ts';
-import { CUSTOMER, DRINK, INVOICE, PRODUCT, SETTINGS, admin, callback, catchFiles, fakeExport, fakeLedger, makeUser, resolves, withQueries } from './fixtures.ts';
+import type { InvoiceFilter } from '../../shared/schemas/invoice-list.ts';
+import type { InvoiceSummary } from '../../shared/types.ts';
+import {
+  CUSTOMER,
+  DRINK,
+  INVOICE,
+  PRODUCT,
+  SETTINGS,
+  admin,
+  callback,
+  catchFiles,
+  fakeExport,
+  fakeLedger,
+  fakeSalesFigures,
+  makeUser,
+  resolves,
+  withQueries,
+} from './fixtures.ts';
 
 // R4.6d: what the sales screen does, written before it was split into
 // src/features/sales and kept green after. Figures worked out by hand. Since
 // 2026-12-05 the ledger is searched and paged by the server (onLoadInvoices,
 // played here by fakeLedger); its tests changed with it, the rest did not.
+// Since 2026-12-15 the figures, the analytics and the customers come from the
+// server too (fakeSalesFigures): the same hand-worked numbers, now awaited.
 
 const OUT: Product = { ...PRODUCT, id: 13, sku: 'OUT-1', name_ar: 'صنف نافد', name_en: 'Gone', stock_qty: 0 };
 const LAST: Product = { ...PRODUCT, id: 14, sku: 'LAST-1', name_ar: 'آخر حبة', name_en: 'Last One', stock_qty: 1 };
@@ -43,7 +62,17 @@ const SALE_SPLIT: Invoice = {
 const INVOICES = [SALE_TODAY, SALE_OLD, CREDIT, SALE_SPLIT];
 
 function renderSales(
-  options: { user?: AuthUser; canViewCost?: boolean; lang?: Language; ok?: boolean; server?: Invoice[]; ledgerFails?: boolean; exportLimit?: number; linkOff?: boolean } = {}
+  options: {
+    user?: AuthUser;
+    canViewCost?: boolean;
+    lang?: Language;
+    ok?: boolean;
+    server?: Invoice[];
+    ledgerFails?: boolean;
+    figuresFail?: boolean;
+    exportLimit?: number;
+    linkOff?: boolean;
+  } = {}
 ) {
   const ok = options.ok ?? true;
   let customers = CUSTOMERS;
@@ -55,6 +84,8 @@ function renderSales(
       ? vi.fn<(query: LedgerQuery) => Promise<LedgerPage | null>>(async () => null)
       : fakeLedger(options.server ?? INVOICES),
     onExportInvoices: fakeExport(options.server ?? INVOICES, options.exportLimit),
+    ...fakeSalesFigures(options.server ?? INVOICES, PRODUCTS, options.canViewCost ?? true),
+    ...(options.figuresFail ? { onLoadSummary: vi.fn<(filter: InvoiceFilter) => Promise<InvoiceSummary | null>>(async () => null) } : {}),
     onCreateSale: resolves(ok),
     onCreditNote: resolves(ok),
     // As in App: the new customer is in the list before the save resolves.
@@ -114,10 +145,10 @@ const addItem = () => fireEvent.click(within(saleDialog()).getByRole('button', {
 const issue = () => fireEvent.click(within(saleDialog()).getByRole('button', { name: 'اعتماد وإصدار فاتورة المبيعات' }));
 
 describe('the summary', () => {
-  it('nets the returns out of sales, VAT and profit', () => {
+  it('nets the returns out of sales, VAT and profit', async () => {
     renderSales();
     // 34.50 + 69.00 + 16.00 − 69.00 = 50.50; 3 sales, 1 return
-    expect(figure('صافي المبيعات')).toMatch(/50\.50/);
+    await waitFor(() => expect(figure('صافي المبيعات')).toMatch(/50\.50/));
     expect(figure('صافي المبيعات')).toContain('3 فاتورة بيع · 1 مرتجع');
     // net 30 + 60 − 60 + 13.91 = 43.91; cost 12 + 24 − 24 + 24 = 36 → 7.91, margin 18%
     expect(figure('الربح التقديري')).toMatch(/7\.91/);
@@ -130,9 +161,61 @@ describe('the summary', () => {
     expect(figure('صافي ضريبة المخرجات')).toMatch(/مرتجعات: 69\.00/);
   });
 
-  it('hides the profit from someone without cost permission', () => {
+  it('hides the profit from someone without cost permission', async () => {
     renderSales({ canViewCost: false });
+    await waitFor(() => expect(figure('صافي المبيعات')).toMatch(/50\.50/));
     expect(screen.queryByText('الربح التقديري')).toBeNull();
+  });
+
+  it('adds up what the ledger keeps: the period, kind, payment and search, with a way back to every invoice', async () => {
+    const { onLoadSummary } = renderSales();
+    await waitFor(() => expect(figure('صافي المبيعات')).toMatch(/50\.50/));
+    expect(onLoadSummary).toHaveBeenLastCalledWith({});
+    expect(screen.queryByText('الأرقام والتحليلات لما تعرضه تصفية السجل الحالية')).toBeNull();
+
+    const [period, kind] = screen.getAllByRole('combobox');
+    const today = riyadhToday();
+    fireEvent.change(period, { target: { value: 'today' } });
+    // Today: 34.50 cash and the split 16.00 (10.00 cash, 6.00 card); 2 sales, no return.
+    await waitFor(() => expect(figure('صافي المبيعات')).toMatch(/50\.50/));
+    await waitFor(() => expect(figure('صافي المبيعات')).toContain('2 فاتورة بيع · 0 مرتجع'));
+    expect(onLoadSummary).toHaveBeenLastCalledWith({ from: today, to: today });
+    expect(figure('صافي ضريبة المخرجات')).toMatch(/مرتجعات: 0\.00/);
+    expect(screen.getByText('الأرقام والتحليلات لما تعرضه تصفية السجل الحالية')).toBeTruthy();
+
+    fireEvent.change(period, { target: { value: 'all' } });
+    fireEvent.change(kind, { target: { value: '381' } });
+    // The credit note alone: −69.00, its profit back out: net −60 + cost 24 = −36.00.
+    await waitFor(() => expect(figure('صافي المبيعات')).toMatch(/-69\.00/));
+    expect(figure('الربح التقديري')).toMatch(/-36\.00/);
+    expect(onLoadSummary).toHaveBeenLastCalledWith({ type: '381' });
+
+    fireEvent.change(kind, { target: { value: 'all' } });
+    fireEvent.change(searchBox(), { target: { value: 'شركة' } });
+    // The company's sale and its return cancel out.
+    await waitFor(() => expect(onLoadSummary).toHaveBeenLastCalledWith({ q: 'شركة' }));
+    await waitFor(() => expect(figure('صافي المبيعات')).toContain('1 فاتورة بيع · 1 مرتجع'));
+    expect(figure('صافي المبيعات')).toMatch(/0\.00/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'عرض كل الفواتير' }));
+    await waitFor(() => expect(figure('صافي المبيعات')).toContain('3 فاتورة بيع · 1 مرتجع'));
+    expect((searchBox() as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('الأرقام والتحليلات لما تعرضه تصفية السجل الحالية')).toBeNull();
+  });
+
+  it('asks again after a sale or a credit note', async () => {
+    const { onLoadSummary, addInvoice } = renderSales();
+    await waitFor(() => expect(figure('صافي المبيعات')).toMatch(/50\.50/));
+    const asked = onLoadSummary.mock.calls.length;
+    addInvoice({ ...INVOICE, id: 30, uuid: '00000000-0000-4000-8000-000000000030', invoice_number: 'INV-2026-00030' });
+    await waitFor(() => expect(onLoadSummary.mock.calls.length).toBeGreaterThan(asked));
+  });
+
+  it('shows dashes, not zeros, when the server could not answer', async () => {
+    renderSales({ figuresFail: true });
+    await waitFor(() => expect(figure('صافي المبيعات')).toContain('تعذّر تحميل الأرقام، حاول مرة أخرى'));
+    expect(figure('صافي المبيعات')).toContain('—');
+    expect(figure('صافي المبيعات')).not.toMatch(/0\.00/);
   });
 });
 
@@ -289,11 +372,13 @@ describe('the ledger', () => {
 });
 
 describe('the analytics', () => {
-  it('splits cash and card, sums each day, and ranks the products with their profit', () => {
-    renderSales();
+  it('splits cash and card, sums each day, and ranks the products with their profit', async () => {
+    const { onLoadAnalytics } = renderSales();
+    expect(onLoadAnalytics).not.toHaveBeenCalled();
     fireEvent.click(tab('الأرباح والأكثر مبيعاً'));
     // 44.50 of 50.50 is 88%
-    expect(screen.getByText('نقدي (88%)')).toBeTruthy();
+    expect(await screen.findByText('نقدي (88%)')).toBeTruthy();
+    await screen.findByText(PRODUCT.sku);
     expect(screen.getByText('مدى / شبكة (12%)')).toBeTruthy();
     const rows = screen.getAllByRole('row').map((r) => r.textContent ?? '');
     const today = rows.find((r) => r.startsWith(new Date().toISOString().slice(0, 4)) && r.includes('50.50'));
@@ -306,21 +391,38 @@ describe('the analytics', () => {
     expect(row(DRINK.sku).textContent).toMatch(/-10\.09/);
   });
 
-  it('shows no cost or profit columns without cost permission', () => {
+  it('shows no cost or profit columns without cost permission', async () => {
     renderSales({ canViewCost: false });
     fireEvent.click(tab('الأرباح والأكثر مبيعاً'));
+    await screen.findByText(PRODUCT.sku);
     expect(screen.queryByText('مجمل الربح')).toBeNull();
     expect(screen.getByText('الأصناف الأكثر مبيعاً (صافي بعد المرتجعات)')).toBeTruthy();
+  });
+
+  it("follows the ledger's filters", async () => {
+    const { onLoadAnalytics } = renderSales();
+    const [, , payment] = screen.getAllByRole('combobox');
+    fireEvent.change(payment, { target: { value: 'split' } });
+    fireEvent.click(tab('الأرباح والأكثر مبيعاً'));
+    // The split sale alone: 10.00 cash and 6.00 card, the drink only.
+    expect(await screen.findByText('نقدي (63%)')).toBeTruthy();
+    await screen.findByText(DRINK.sku);
+    expect(screen.queryByText(PRODUCT.sku)).toBeNull();
+    expect(onLoadAnalytics).toHaveBeenLastCalledWith({ payment: 'split' });
   });
 });
 
 describe('the customers', () => {
   it('lists each customer with its sales, and edits one', async () => {
-    const { onUpdateCustomer } = renderSales();
+    const { onUpdateCustomer, onLoadCustomerTotals } = renderSales();
+    expect(onLoadCustomerTotals).not.toHaveBeenCalled();
     fireEvent.click(tab('دليل العملاء'));
+    await waitFor(() => expect(row(CUSTOMER.name_ar).textContent).toMatch(/0\.00/)); // 69.00 sold, 69.00 returned
     const company = row(CUSTOMER.name_ar).textContent ?? '';
     expect(company).toContain(CUSTOMER.vat_number);
-    expect(company).toMatch(/0\.00/); // 69.00 sold, 69.00 returned
+    // Its sale counts whatever the ledger's filters (option 4a); the other bought nothing.
+    expect(within(row(CUSTOMER.name_ar)).getAllByRole('cell')[3].textContent).toBe('1');
+    expect(within(row(BAD_VAT.name_ar)).getAllByRole('cell')[3].textContent).toBe('0');
     fireEvent.change(screen.getByPlaceholderText('ابحث باسم العميل أو الجوال أو الرقم الضريبي...'), { target: { value: 'خاطئ' } });
     expect(screen.queryByText(CUSTOMER.name_ar)).toBeNull();
     fireEvent.change(screen.getByPlaceholderText('ابحث باسم العميل أو الجوال أو الرقم الضريبي...'), { target: { value: '' } });

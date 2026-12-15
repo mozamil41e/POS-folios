@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_EXPORT_LIMIT, INVOICE_KINDS, holdsStock, isSellable } from '../../../../shared/constants.ts';
 import { riyadhDate } from '../../../../shared/dates.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
-import { saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
+import { roundMoney, saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import {
   CART_EMPTY_ERROR,
@@ -15,7 +15,15 @@ import {
 import { isValidVatNumber } from '../../../../shared/validation.ts';
 import type { InvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
-import type { InvoiceExport, LedgerInvoice } from '../../../../shared/types.ts';
+import type {
+  CustomerSalesTotals,
+  InvoiceAnalytics,
+  InvoiceDayFigures,
+  InvoiceExport,
+  InvoiceProductFigures,
+  InvoiceSummary,
+  LedgerInvoice,
+} from '../../../../shared/types.ts';
 import { kysely, type Executor } from '../../db/kysely.ts';
 import { nextDocumentNumber } from '../../db/sequences.ts';
 import { withTransaction } from '../../db/transaction.ts';
@@ -365,4 +373,95 @@ export const reads = {
     const rowCount = rows.length < INVOICE_EXPORT_LIMIT ? rows.length : await repo.invoices.count(kysely, filter);
     return { rows, row_count: rowCount, limit: INVOICE_EXPORT_LIMIT };
   },
+
+  /**
+   * The sales screen's figures (owner, 2026-12-15, options 3a 4a): every
+   * document the ledger's filters keep, a credit note taken off, rounded once.
+   * The profit is each line's cost when sold, read only for a user who may
+   * see costs (null otherwise).
+   */
+  summary: async (filter: InvoiceFilter, withCost: boolean): Promise<InvoiceSummary> => {
+    const [sums, costs] = await Promise.all([repo.invoices.sumsByType(kysely, filter), withCost ? repo.invoices.costsByType(kysely, filter) : null]);
+    const none = { count: 0, total: 0, vat: 0, net: 0, cash: 0, card: 0 };
+    const sale = sums.find((s) => s.type === DOCUMENT_TYPES.SALES_INVOICE) ?? none;
+    const credit = sums.find((s) => s.type === DOCUMENT_TYPES.CREDIT_NOTE) ?? none;
+    const netRevenue = roundMoney(sale.net - credit.net);
+    const profit = costs ? roundMoney(sale.net - credit.net - ((costs.get(DOCUMENT_TYPES.SALES_INVOICE) ?? 0) - (costs.get(DOCUMENT_TYPES.CREDIT_NOTE) ?? 0))) : null;
+    return {
+      sales_count: sale.count,
+      returns_count: credit.count,
+      net_sales: roundMoney(sale.total - credit.total),
+      returns_total: roundMoney(credit.total),
+      net_vat: roundMoney(sale.vat - credit.vat),
+      cash_total: Math.max(0, roundMoney(sale.cash - credit.cash)),
+      card_total: Math.max(0, roundMoney(sale.card - credit.card)),
+      net_revenue: netRevenue,
+      gross_profit: profit,
+      profit_margin: profit === null ? null : marginOf(profit, netRevenue),
+    };
+  },
+
+  /** The analytics tab, for the same filters: each business day, newest first, and the products by net revenue. */
+  analytics: async (filter: InvoiceFilter, withCost: boolean): Promise<InvoiceAnalytics> => {
+    const [dayRows, productRows] = await Promise.all([repo.invoices.daysByType(kysely, filter), repo.invoices.productsByType(kysely, filter)]);
+    const days = new Map<string, InvoiceDayFigures>();
+    for (const r of dayRows) {
+      const sign = r.type === DOCUMENT_TYPES.CREDIT_NOTE ? -1 : 1;
+      const day = days.get(r.date) ?? { date: r.date, sales_count: 0, returns_count: 0, net_sales: 0, net_vat: 0 };
+      if (sign > 0) day.sales_count += r.count;
+      else day.returns_count += r.count;
+      day.net_sales += sign * r.total;
+      day.net_vat += sign * r.vat;
+      days.set(r.date, day);
+    }
+    const products = new Map<number, { product_id: number; sku: string; name_ar: string; name_en: string; qty: number; net: number; cost: number }>();
+    for (const r of productRows) {
+      const sign = r.type === DOCUMENT_TYPES.CREDIT_NOTE ? -1 : 1;
+      const row = products.get(r.product_id) ?? { product_id: r.product_id, sku: r.sku, name_ar: r.name_ar, name_en: r.name_en, qty: 0, net: 0, cost: 0 };
+      row.qty += sign * r.qty;
+      row.net += sign * r.net;
+      row.cost += sign * r.cost;
+      products.set(r.product_id, row);
+    }
+    return {
+      days: [...days.values()].map((d) => ({ ...d, net_sales: roundMoney(d.net_sales), net_vat: roundMoney(d.net_vat) })),
+      products: [...products.values()]
+        .sort((a, b) => b.net - a.net || a.product_id - b.product_id)
+        .map((p): InvoiceProductFigures => {
+          const revenue = roundMoney(p.net);
+          const profit = roundMoney(p.net - p.cost);
+          return {
+            product_id: p.product_id,
+            sku: p.sku,
+            name_ar: p.name_ar,
+            name_en: p.name_en,
+            net_qty: Number(p.qty.toFixed(3)),
+            net_revenue: revenue,
+            net_cost: withCost ? roundMoney(p.cost) : null,
+            profit: withCost ? profit : null,
+            margin: withCost ? marginOf(profit, revenue) : null,
+          };
+        }),
+    };
+  },
+
+  /** Each customer's documents, all of them (option 4a): its sales, and what it bought less what it returned. */
+  byCustomer: async (): Promise<CustomerSalesTotals[]> => {
+    const totals = new Map<number, CustomerSalesTotals>();
+    for (const r of await repo.invoices.customerSums(kysely)) {
+      const row = totals.get(r.customer_id) ?? { customer_id: r.customer_id, sales_count: 0, net_total: 0 };
+      if (r.type === DOCUMENT_TYPES.CREDIT_NOTE) row.net_total -= r.total;
+      else {
+        row.sales_count += r.count;
+        row.net_total += r.total;
+      }
+      totals.set(r.customer_id, row);
+    }
+    return [...totals.values()].sort((a, b) => a.customer_id - b.customer_id).map((c) => ({ ...c, net_total: roundMoney(c.net_total) }));
+  },
 };
+
+/** The profit over the sales before VAT, in percent with one decimal; 0 when those are not above 0. */
+function marginOf(profit: number, revenue: number): number {
+  return revenue > 0 ? Number(((profit / revenue) * 100).toFixed(1)) : 0;
+}

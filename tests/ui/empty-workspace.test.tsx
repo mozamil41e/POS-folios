@@ -7,7 +7,7 @@ import { PurchasesView } from '../../src/features/purchases/PurchasesView.tsx';
 import { ReportsCenterView } from '../../src/features/reports/ReportsCenterView.tsx';
 import { SalesView } from '../../src/features/sales/SalesView.tsx';
 import type { OrganizationSettings } from '../../shared/types.ts';
-import { SETTINGS, admin, callback, fakeExport, fakeLedger, fakePurchases, fakeReports, resolves, withQueries } from './fixtures.ts';
+import { SETTINGS, admin, callback, fakeExport, fakeSalesFigures, fakeLedger, fakePurchases, fakeReports, resolves, withQueries } from './fixtures.ts';
 
 // R1.7: production now starts with no products, customers, invoices or
 // suppliers. Every screen must open on that empty workspace without errors.
@@ -59,6 +59,7 @@ describe('screens on an empty workspace (R1.7)', () => {
           canViewCost
           onLoadInvoices={fakeLedger([])}
           onExportInvoices={fakeExport([])}
+          {...fakeSalesFigures([], [])}
           onCreateSale={resolves(true)}
           onCreditNote={resolves(true)}
           onCreateCustomer={resolves(0)}

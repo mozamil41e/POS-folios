@@ -1,4 +1,4 @@
-import type { SelectQueryBuilder } from 'kysely';
+import { sql, type SelectQueryBuilder } from 'kysely';
 import { WORKSPACE_LIST_LIMIT } from '../../../../shared/constants.ts';
 import type { InvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
 import { INVOICE_SUBTYPES, SALE_ORDER_TYPES, SALE_PAYMENT_METHODS, type HeldCartInput } from '../../../../shared/schemas/sales.ts';
@@ -268,6 +268,104 @@ export const invoices = {
       .select((eb) => eb.fn.countAll<number>().as('n'))
       .executeTakeFirst();
     return Number(row?.n ?? 0);
+  },
+
+  /**
+   * The documents a filter keeps, added up per kind (the sales screen's
+   * figures, owner 2026-12-15): how many, with VAT, the VAT, before VAT, cash
+   * and card. Amounts as stored: the service takes the credit notes off.
+   */
+  async sumsByType(q: Executor, filter: InvoiceFilter) {
+    const rows = await matching(q.selectFrom('invoices'), filter)
+      .select((eb) => [
+        'invoice_type_code',
+        eb.fn.countAll<number>().as('count'),
+        eb.fn.sum<number>('grand_total').as('total'),
+        eb.fn.sum<number>('vat_total').as('vat'),
+        eb.fn.sum<number>('subtotal').as('net'),
+        eb.fn.sum<number>('cash_amount').as('cash'),
+        eb.fn.sum<number>('card_amount').as('card'),
+      ])
+      .groupBy('invoice_type_code')
+      .execute();
+    return rows.map((r) => ({
+      type: String(r.invoice_type_code),
+      count: Number(r.count),
+      total: Number(r.total ?? 0),
+      vat: Number(r.vat ?? 0),
+      net: Number(r.net ?? 0),
+      cash: Number(r.cash ?? 0),
+      card: Number(r.card ?? 0),
+    }));
+  },
+
+  /** What the lines of the documents a filter keeps cost when sold (each line's unit_cost), per kind. */
+  async costsByType(q: Executor, filter: InvoiceFilter): Promise<Map<string, number>> {
+    const documents = matching(q.selectFrom('invoices'), filter).select(['id', 'invoice_type_code']).as('i');
+    const rows = await q
+      .selectFrom(documents)
+      .innerJoin('invoice_items as ii', 'ii.invoice_id', 'i.id')
+      .select(['i.invoice_type_code', sql<number>`SUM(ii.qty * ii.unit_cost)`.as('cost')])
+      .groupBy('i.invoice_type_code')
+      .execute();
+    return new Map(rows.map((r) => [String(r.invoice_type_code), Number(r.cost ?? 0)]));
+  },
+
+  /** The documents a filter keeps per business day (newest first) and kind: how many, with VAT, the VAT. */
+  async daysByType(q: Executor, filter: InvoiceFilter) {
+    const rows = await matching(q.selectFrom('invoices'), filter)
+      .select((eb) => [
+        'business_date',
+        'invoice_type_code',
+        eb.fn.countAll<number>().as('count'),
+        eb.fn.sum<number>('grand_total').as('total'),
+        eb.fn.sum<number>('vat_total').as('vat'),
+      ])
+      .groupBy(['business_date', 'invoice_type_code'])
+      .orderBy('business_date', 'desc')
+      .execute();
+    return rows.map((r) => ({ date: String(r.business_date), type: String(r.invoice_type_code), count: Number(r.count), total: Number(r.total ?? 0), vat: Number(r.vat ?? 0) }));
+  },
+
+  /** The lines of the documents a filter keeps, per product and kind: quantity, before VAT, and their cost when sold. */
+  async productsByType(q: Executor, filter: InvoiceFilter) {
+    const documents = matching(q.selectFrom('invoices'), filter).select(['id', 'invoice_type_code']).as('i');
+    const rows = await q
+      .selectFrom(documents)
+      .innerJoin('invoice_items as ii', 'ii.invoice_id', 'i.id')
+      .select([
+        'ii.product_id',
+        'i.invoice_type_code',
+        sql<string>`MAX(ii.sku)`.as('sku'),
+        sql<string>`MAX(ii.name_ar)`.as('name_ar'),
+        sql<string>`MAX(ii.name_en)`.as('name_en'),
+        sql<number>`SUM(ii.qty)`.as('qty'),
+        sql<number>`SUM(ii.line_subtotal)`.as('net'),
+        sql<number>`SUM(ii.qty * ii.unit_cost)`.as('cost'),
+      ])
+      .groupBy(['ii.product_id', 'i.invoice_type_code'])
+      .execute();
+    return rows.map((r) => ({
+      product_id: Number(r.product_id),
+      type: String(r.invoice_type_code),
+      sku: String(r.sku ?? ''),
+      name_ar: String(r.name_ar ?? ''),
+      name_en: String(r.name_en ?? ''),
+      qty: Number(r.qty ?? 0),
+      net: Number(r.net ?? 0),
+      cost: Number(r.cost ?? 0),
+    }));
+  },
+
+  /** Every document of each customer, per kind: how many, and with VAT (the customers tab, all of them). */
+  async customerSums(q: Executor) {
+    const rows = await q
+      .selectFrom('invoices')
+      .where('customer_id', 'is not', null)
+      .select((eb) => ['customer_id', 'invoice_type_code', eb.fn.countAll<number>().as('count'), eb.fn.sum<number>('grand_total').as('total')])
+      .groupBy(['customer_id', 'invoice_type_code'])
+      .execute();
+    return rows.map((r) => ({ customer_id: Number(r.customer_id), type: String(r.invoice_type_code), count: Number(r.count), total: Number(r.total ?? 0) }));
   },
 
   /** Sale number → the credit note that returned it, for these sales (on idx_invoices_related). */

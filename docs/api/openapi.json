@@ -8504,6 +8504,186 @@
         }
       }
     },
+    "/api/v1/invoices/summary": {
+      "get": {
+        "tags": [
+          "Invoices"
+        ],
+        "summary": "The sales screen's figures (owner 2026-12-15): every document the ledger's filters (q, from, to, type, payment) keep, credit notes taken off: sales and returns, VAT, cash and card, before VAT, and the profit from each line's cost when sold (gross_profit and profit_margin null for a user who may not see costs)",
+        "description": "Read rule \"invoices\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1InvoicesSummary",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "InvoiceSummary (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invoices/analytics": {
+      "get": {
+        "tags": [
+          "Invoices"
+        ],
+        "summary": "The sales screen's analytics for the ledger's filters: each business day (newest first) and each product by net revenue, credit notes taken off; cost, profit and margin null for a user who may not see costs",
+        "description": "Read rule \"invoices\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1InvoicesAnalytics",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "InvoiceAnalytics (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invoices/by-customer": {
+      "get": {
+        "tags": [
+          "Invoices"
+        ],
+        "summary": "Each customer's documents, all of them: how many sales, and what it bought less what it returned (customers without any are left out)",
+        "description": "Read rule \"invoices\" (DATA_VISIBILITY in shared/permissions.ts).",
+        "operationId": "getApiV1InvoicesByCustomer",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "CustomerSalesTotals (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/invoices/{id}": {
       "get": {
         "tags": [

@@ -3,6 +3,8 @@ import type { Logger } from '../../logger.ts';
 import { actorOf, requireAuth, requireCanView, requirePermission } from '../../middleware/auth.ts';
 import { idempotencyKeyFrom } from '../../shared/idempotency.ts';
 import { parseInvoiceFilter } from '../../../../shared/schemas/invoice-list.ts';
+import { canViewCost } from '../../../../shared/permissions.ts';
+import type { AuthUser } from '../../../../shared/types.ts';
 import { pageMeta } from '../../../../shared/schemas/pagination.ts';
 import { AppError, NotFoundError } from '../../shared/errors.ts';
 import { pageFrom, sendAll, sendData, sendList, sendScoped } from '../../shared/respond.ts';
@@ -89,6 +91,23 @@ export function createSalesRouter({ logger }: SalesRouterContext): Router {
   router.get('/api/v1/invoices/export', auth, requirePermission('reports.view'), async (req, res) => {
     const filter = valueOrThrow(parseInvoiceFilter(req.query as Record<string, unknown>));
     sendData(res, await service.reads.forExport(filter));
+  });
+
+  // The sales screen's figures and analytics (owner, 2026-12-15, options 3a 4a): the
+  // ledger's filters, every document they keep, added up; the profit only for a user
+  // who may see costs. The customers tab: each customer's documents, all of them.
+  router.get('/api/v1/invoices/summary', auth, requireCanView('invoices'), async (req, res) => {
+    const filter = valueOrThrow(parseInvoiceFilter(req.query as Record<string, unknown>));
+    sendData(res, await service.reads.summary(filter, canViewCost(res.locals.authUser as AuthUser)));
+  });
+
+  router.get('/api/v1/invoices/analytics', auth, requireCanView('invoices'), async (req, res) => {
+    const filter = valueOrThrow(parseInvoiceFilter(req.query as Record<string, unknown>));
+    sendData(res, await service.reads.analytics(filter, canViewCost(res.locals.authUser as AuthUser)));
+  });
+
+  router.get('/api/v1/invoices/by-customer', auth, requireCanView('invoices'), async (_req, res) => {
+    sendAll(res, await service.reads.byCustomer());
   });
 
   router.get('/api/v1/invoices/:id', auth, requireCanView('invoices'), async (req, res) => {
