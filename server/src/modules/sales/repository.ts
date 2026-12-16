@@ -112,7 +112,8 @@ function typedItem<T extends { tax_category: string }>(row: T): Omit<T, 'tax_cat
  * who issued it (R3.4). The cost never goes into a response (it would show
  * cost prices to users without that permission); only the credit note copies it.
  */
-export type NewInvoice = Omit<Invoice, 'id' | 'items' | 'cashier_name'> & { business_date: string; created_by: number };
+/** shift_id: the open shift, never copied from another document (owner, 2026-12-16). */
+export type NewInvoice = Omit<Invoice, 'id' | 'items' | 'cashier_name'> & { business_date: string; created_by: number; shift_id: number };
 
 /** An invoice as stored, without its lines or its cashier's name (internal reads, credit notes). */
 export type StoredInvoice = Omit<Invoice, 'items' | 'cashier_name'>;

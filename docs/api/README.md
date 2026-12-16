@@ -181,6 +181,18 @@
 | `GET` | `/api/v1/production-batches/:id` | `production.manage` | دفعة إنتاج واحدة |
 | `POST` | `/api/v1/production-batches/:id/void` | `production.manage` | إلغاء دفعة إنتاج كاملة مع السبب (يُسحب الناتج وتعود المواد) |
 
+## Shifts
+
+| الطريقة | المسار | الصلاحية | الوصف |
+|---|---|---|---|
+| `GET` | `/api/v1/shifts/current` | `shifts.operate` | الوردية المفتوحة أو لا شيء، والمتوقع لمن يملك مراجعة الورديات فقط (العدّ الأعمى) |
+| `POST` | `/api/v1/shifts` | `shifts.operate` | فتح وردية الدرج بالفكّة، وردية واحدة في كل وقت |
+| `GET` | `/api/v1/shifts` | `shifts.manage` | الورديات، الأحدث أولاً، بالمتوقع والمعدود والفروقات؛ فلترة بيوم الفتح |
+| `GET` | `/api/v1/shifts/:id` | `shifts.manage` | وردية واحدة بأرقامها وحركات السحب والإيداع |
+| `POST` | `/api/v1/shifts/:id/cash-movements` | `shifts.manage` | سحب من الدرج أو إيداع فيه أثناء الوردية المفتوحة، وليس سند صرف |
+| `PATCH` | `/api/v1/shifts/:id` | `shifts.manage` | ملاحظة المدير على الوردية، والأرقام لا تتغير |
+| `POST` | `/api/v1/shifts/:id/close` | `shifts.operate` | إغلاق الوردية بالنقد المعدود ومجموع جهاز مدى إن كُتب، والجواب تقرير الوردية بالفرق |
+
 ## Vouchers
 
 | الطريقة | المسار | الصلاحية | الوصف |

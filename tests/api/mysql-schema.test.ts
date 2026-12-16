@@ -161,6 +161,8 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       { name: 'fk_invoice_items_product', table: 'invoice_items', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_invoices_created_by', table: 'invoices', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_invoices_customer', table: 'invoices', references: 'customers', onDelete: 'RESTRICT' },
+      // 017: the shift a sale or a credit note was made in.
+      { name: 'fk_invoices_shift', table: 'invoices', references: 'shifts', onDelete: 'RESTRICT' },
       // 007: a product's picture belongs to it, and goes with a product deleted for good.
       { name: 'fk_product_images_product', table: 'product_images', references: 'products', onDelete: 'CASCADE' },
       // 011: a product's purchase units belong to it; a unit in use is never deleted.
@@ -187,12 +189,18 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
       { name: 'fk_recipe_lines_recipe', table: 'recipe_lines', references: 'recipes', onDelete: 'CASCADE' },
       { name: 'fk_recipe_lines_unit', table: 'recipe_lines', references: 'units', onDelete: 'RESTRICT' },
       { name: 'fk_recipes_product', table: 'recipes', references: 'products', onDelete: 'CASCADE' },
+      // 017: a shift and its withdrawals and deposits are records of the drawer (never deleted).
+      { name: 'fk_shift_cash_movements_created_by', table: 'shift_cash_movements', references: 'users', onDelete: 'RESTRICT' },
+      { name: 'fk_shift_cash_movements_shift', table: 'shift_cash_movements', references: 'shifts', onDelete: 'RESTRICT' },
+      { name: 'fk_shifts_closed_by', table: 'shifts', references: 'users', onDelete: 'RESTRICT' },
+      { name: 'fk_shifts_opened_by', table: 'shifts', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_stock_movements_created_by', table: 'stock_movements', references: 'users', onDelete: 'RESTRICT' },
       { name: 'fk_stock_movements_product', table: 'stock_movements', references: 'products', onDelete: 'RESTRICT' },
       { name: 'fk_user_sessions_user', table: 'user_sessions', references: 'users', onDelete: 'CASCADE' },
       { name: 'fk_users_role', table: 'users', references: 'roles', onDelete: 'RESTRICT' },
       // R3.4: who created or voided a document can no longer be deleted (was SET NULL).
       { name: 'fk_vouchers_created_by', table: 'vouchers', references: 'users', onDelete: 'RESTRICT' },
+      { name: 'fk_vouchers_shift', table: 'vouchers', references: 'shifts', onDelete: 'RESTRICT' },
       { name: 'fk_vouchers_voided_by', table: 'vouchers', references: 'users', onDelete: 'RESTRICT' },
     ]);
   });
@@ -227,12 +235,18 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     const readable = (list: Array<{ permissions_json: string }>) =>
       list.map(({ permissions_json, ...rest }) => ({ ...rest, permissions: JSON.parse(permissions_json) as unknown }));
 
+    // 017 (owner, 2026-12-16): every role that sells opens and closes the shift; the branch manager reviews them.
+    const after017 = (slug: string, permissions: readonly string[]) => [
+      ...permissions,
+      ...(permissions.includes('pos.access') ? ['shifts.operate'] : []),
+      ...(slug === 'manager' ? ['shifts.manage'] : []),
+    ];
     expect(readable(roles)).toEqual(
-      DEFAULT_ROLES.map(({ permissions, ...role }) => ({ ...role, permissions }))
+      DEFAULT_ROLES.map(({ permissions, ...role }) => ({ ...role, permissions: after017(role.slug, permissions) }))
     );
     // The administrator's list in 002 plus the keys added since is today's full
     // list; start-up gives the role the new ones (startup.ts).
-    const addedSince002 = ['audit.view', 'production.manage'];
+    const addedSince002 = ['audit.view', 'production.manage', 'shifts.operate', 'shifts.manage'];
     expect([...DEFAULT_ROLES[0].permissions, ...addedSince002].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
     // The logo columns came later (005) and start empty; the receipt's switches (008) start on.
     const receiptSwitches = { print_vat_number: 1, print_cr_number: 1, print_address: 1, print_name_en: 1, print_cashier: 1, public_link_enabled: 1 };
@@ -387,7 +401,8 @@ describe.skipIf(!server)('schema migrations undo and redo (R3.2)', () => {
 
     expect(await migrateToLatest(t.kysely)).toEqual(Object.keys(MIGRATIONS));
     expect(await snapshot(t.kysely)).toEqual(first);
-  });
+    // Every migration three times, longer with each new one: 11 s alone with 017, over 20 s beside the other files (2026-12-16).
+  }, 60_000);
 });
 
 describe.skipIf(!server)('R3.4 migrations on a database that already has data (as production does)', () => {

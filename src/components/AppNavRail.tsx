@@ -13,15 +13,17 @@ import {
   Sun,
   Truck,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
-export type NavSection = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'production' | 'invoices';
+export type NavSection = 'dashboard' | 'pos' | 'sales' | 'shifts' | 'inventory' | 'purchases' | 'production' | 'invoices';
 
 const SECTION_ICONS: Record<NavSection, LucideIcon> = {
   dashboard: LayoutDashboard,
   pos: ShoppingCart,
   sales: Receipt,
+  shifts: Wallet,
   inventory: Package,
   purchases: Truck,
   production: ChefHat,

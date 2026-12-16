@@ -49,6 +49,10 @@ export const ACTION_LABELS: Record<AuditAction, Text> = {
   'role.create': { ar: 'إضافة دور', en: 'Role added' },
   'role.update': { ar: 'تعديل دور', en: 'Role changed' },
   'role.delete': { ar: 'حذف دور', en: 'Role deleted' },
+  'shift.open': { ar: 'فتح وردية', en: 'Shift opened' },
+  'shift.close': { ar: 'إغلاق وردية', en: 'Shift closed' },
+  'shift.cash_movement': { ar: 'سحب أو إيداع في الدرج', en: 'Drawer withdrawal or deposit' },
+  'shift.update': { ar: 'ملاحظة على وردية', en: 'Shift note' },
   'system.setup': { ar: 'الإعداد الأول للنظام', en: 'First-run setup' },
   'backup.download': { ar: 'تنزيل نسخة احتياطية', en: 'Backup downloaded' },
 };
@@ -160,6 +164,18 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
   opening_stock: { label: { ar: 'الرصيد الافتتاحي', en: 'Opening stock' } },
   reference_no: { label: { ar: 'المرجع', en: 'Reference' } },
   notes: { label: { ar: 'ملاحظات', en: 'Notes' } },
+  // Shifts (owner, 2026-12-16)
+  opening_float: { label: { ar: 'الفكّة الافتتاحية', en: 'Opening float' }, value: money },
+  expected_cash: { label: { ar: 'النقد المتوقع', en: 'Expected cash' }, value: money },
+  counted_cash: { label: { ar: 'النقد المعدود', en: 'Counted cash' }, value: money },
+  cash_difference: { label: { ar: 'فرق النقد', en: 'Cash difference' }, value: money },
+  card_expected: { label: { ar: 'الشبكة المتوقعة', en: 'Expected card' }, value: money },
+  card_terminal_total: { label: { ar: 'مجموع جهاز مدى', en: 'Card terminal total' }, value: money },
+  card_difference: { label: { ar: 'فرق الشبكة', en: 'Card difference' }, value: money },
+  movement: {
+    label: { ar: 'الحركة', en: 'Movement' },
+    value: choices({ withdrawal: { ar: 'سحب من الدرج', en: 'withdrawal' }, deposit: { ar: 'إيداع في الدرج', en: 'deposit' } }),
+  },
   // Products and categories
   sku: { label: { ar: 'الباركود', en: 'SKU' } },
   name_ar: { label: { ar: 'الاسم بالعربية', en: 'Arabic name' } },

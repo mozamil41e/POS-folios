@@ -1,4 +1,15 @@
-import type { InvoiceSubtype, InvoiceTypeCode, OrderType, PaymentMethod, ProductKind, StockMovement, VoucherType, WasteReason } from './types';
+import type {
+  InvoiceSubtype,
+  InvoiceTypeCode,
+  OrderType,
+  PaymentMethod,
+  ProductKind,
+  ShiftMovementKind,
+  ShiftStatus,
+  StockMovement,
+  VoucherType,
+  WasteReason,
+} from './types';
 
 /**
  * Named domain values (R2.2), instead of magic strings in the code. The stored
@@ -99,6 +110,18 @@ export const VOUCHER_TYPES = {
   PAYMENT: 'payment',
 } as const satisfies Record<string, VoucherType>;
 
+/** A shift is open until it is closed with the cash counted (owner, 2026-12-16). */
+export const SHIFT_STATUSES = {
+  OPEN: 'open',
+  CLOSED: 'closed',
+} as const satisfies Record<string, ShiftStatus>;
+
+/** Cash taken out of the drawer (to the bank) or put in (more change) during a shift: not a voucher. */
+export const SHIFT_MOVEMENT_KINDS = {
+  WITHDRAWAL: 'withdrawal',
+  DEPOSIT: 'deposit',
+} as const satisfies Record<string, ShiftMovementKind>;
+
 /**
  * What the audit log records (R3.4): `<entity>.<what happened>`. The entity
  * (the part before the dot) is what the row's entity_id points at. Every
@@ -148,6 +171,11 @@ export const AUDIT_ACTIONS = {
   ROLE_CREATE: 'role.create',
   ROLE_UPDATE: 'role.update',
   ROLE_DELETE: 'role.delete',
+  // Shifts (owner, 2026-12-16): the close records what was expected, counted and the difference.
+  SHIFT_OPEN: 'shift.open',
+  SHIFT_CLOSE: 'shift.close',
+  SHIFT_CASH_MOVEMENT: 'shift.cash_movement',
+  SHIFT_UPDATE: 'shift.update',
   SETUP: 'system.setup',
   // A copy of the whole database leaving the server (R8.6): who took one, and when.
   BACKUP_DOWNLOAD: 'backup.download',

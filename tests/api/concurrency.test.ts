@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { riyadhToday } from '../../shared/dates.ts';
-import { ADMIN, bearer, createTestApp, createUserWithRole, roleIdBySlug, type TestApp } from '../helpers/app.ts';
+import { ADMIN, bearer, createTestApp, createUserWithRole, openShift, roleIdBySlug, type TestApp } from '../helpers/app.ts';
 
 // R3.3: on MySQL / MariaDB every request has its own connection, so two
 // requests really can meet inside the same rows. Each case below sends them
@@ -44,6 +44,8 @@ describe('two requests at the same moment (R3.3)', () => {
     expect(setups.filter((r) => r.status === 403).every((r) => r.body.code === 'REGISTRATION_CLOSED')).toBe(true);
     expect(((await t.one<{ n: number }>('SELECT COUNT(*) AS n FROM users')) ?? { n: 0 }).n).toBe(1);
     token = setups.find((r) => r.status === 201)?.body.token as string;
+    // Nothing is sold without an open shift (owner, 2026-12-16).
+    await openShift(t.app, token);
   });
 
   it('sell the last unit once', async () => {
@@ -235,5 +237,36 @@ describe('sign-in with an email no account can have (R3.3)', () => {
     expect(res.status).toBe(401);
     expect(res.body.code).toBe('INVALID_CREDENTIALS');
     expect(await t.all('SELECT email FROM login_attempts WHERE email = ?', [email])).toEqual([]);
+  });
+});
+
+// Shifts (owner, 2026-12-16): one drawer, one open shift; a sale and the close
+// lock the same row, so a sale is either in the shift's count or refused.
+describe('shifts at the same moment', () => {
+  it('a sale sent while the shift closes is counted in it or refused, never lost', async () => {
+    const id = await newProduct(50);
+    const open = await t.one<{ id: number }>('SELECT id FROM shifts WHERE status = ?', ['open']);
+    const shiftId = Number(open?.id);
+    const before = await t.one<{ n: number }>("SELECT COUNT(*) AS n FROM invoices WHERE shift_id = ? AND invoice_type_code = '388'", [shiftId]);
+    const [closed, ...sales] = await Promise.all([
+      api('post', `/api/v1/shifts/${shiftId}/close`, { counted_cash: 0 }),
+      ...[0, 1, 2, 3].map(() => api('post', '/api/invoices', saleBody(id))),
+    ]);
+    expect(closed.status).toBe(200);
+    const outcomes = sales.map((r) => (r.status === 201 ? 'saved' : `${r.status} ${r.body.code}`));
+    expect(outcomes.filter((o) => o !== 'saved' && o !== '409 SHIFT_REQUIRED')).toEqual([]);
+    const saved = sales.filter((r) => r.status === 201).map((r) => r.body.invoice.id as number);
+    // Every saved sale is in the closed shift, and its count holds every one of them.
+    for (const invoiceId of saved) expect(await t.one('SELECT shift_id FROM invoices WHERE id = ?', [invoiceId])).toEqual({ shift_id: shiftId });
+    expect(closed.body.data.figures.sales_count).toBe(Number(before?.n) + saved.length);
+    // And no sale of it was saved anywhere else.
+    expect(await t.one('SELECT COUNT(*) AS n FROM invoice_items WHERE product_id = ?', [id])).toEqual({ n: saved.length });
+  });
+
+  it('opens one shift when two openings are sent together', async () => {
+    const opens = await Promise.all([0, 1, 2].map(() => api('post', '/api/v1/shifts', { opening_float: 10 })));
+    expect(statuses(opens)).toEqual([201, 409, 409]);
+    expect(opens.filter((r) => r.status === 409).every((r) => r.body.error.code === 'SHIFT_ALREADY_OPEN')).toBe(true);
+    expect(await t.one("SELECT COUNT(*) AS n FROM shifts WHERE status = 'open'")).toEqual({ n: 1 });
   });
 });

@@ -40,6 +40,8 @@ export interface ApiErrorBody {
   shortages?: IngredientNeed[];
   /** Ingredients a batch would take part of a piece of (PRODUCTION_PART_OF_PIECE). */
   parts?: IngredientNeed[];
+  /** The shift still open when another is opened (SHIFT_ALREADY_OPEN, 2026-12-16). */
+  shift_number?: string;
 }
 
 type Bilingual = { ar: string; en: string };
@@ -278,6 +280,21 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
       if (typeof body.line !== 'number' || !reason) return null;
       return isAr ? `البند ${body.line} - الكمية: ${reason.ar}` : `Line ${body.line}: Quantity ${reason.en}`;
     }
+    // Shifts (owner, 2026-12-16): nothing is sold or returned without an open shift.
+    case 'SHIFT_REQUIRED':
+      return isAr ? 'افتح وردية من شاشة الكاشير أولاً: لا بيع ولا مرتجع بلا وردية مفتوحة' : 'Open a shift from the till first: nothing is sold or returned without one';
+    case 'SHIFT_ALREADY_OPEN':
+      return typeof body.shift_number === 'string'
+        ? isAr
+          ? `الوردية ${body.shift_number} ما زالت مفتوحة: أغلقها أولاً`
+          : `Shift ${body.shift_number} is still open: close it first`
+        : isAr
+          ? 'توجد وردية مفتوحة: أغلقها أولاً'
+          : 'A shift is still open: close it first';
+    case 'SHIFT_CLOSED':
+      return isAr ? 'هذه الوردية مغلقة، ولا تتغير أرقامها' : 'This shift is closed; its figures do not change';
+    case 'SHIFT_NOT_FOUND':
+      return isAr ? 'الوردية غير موجودة' : 'Shift not found';
     case 'DISCOUNT_NOT_ALLOWED':
       return isAr ? 'ليست لديك صلاحية الخصم' : 'You are not allowed to give discounts';
     case 'INVALID_DOCUMENT_TYPE':

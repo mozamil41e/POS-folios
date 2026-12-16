@@ -238,7 +238,7 @@ describe.skipIf(!server)('migration 011 on a database that already has products 
         await sql`INSERT INTO products (id, sku, name_ar, name_en, category_ar, category_en, unit_ar, unit_en, cost_price, sell_price, stock_qty, created_at, updated_at)
                   VALUES (${id}, ${`OLD-${id}`}, 'صنف', 'Item', 'عام', 'General', ${ar}, ${en}, ${cost}, 2, ${qty}, NOW(3), NOW(3))`.execute(db.kysely);
       }
-      expect(await migrateToLatest(db.kysely)).toEqual(['011-units', '012-purchase-units', '013-recipes', '014-production', '015-waste', '016-order-type']);
+      expect(await migrateToLatest(db.kysely)).toEqual(['011-units', '012-purchase-units', '013-recipes', '014-production', '015-waste', '016-order-type', '017-shifts']);
 
       const rows = (
         await sql<{ id: number; unit_ar: string; unit_en: string; stock_qty: number; cost_price: number; code: string | null; name_ar: string; name_en: string; dimension: string }>`

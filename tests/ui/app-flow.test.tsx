@@ -2,8 +2,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/App.tsx';
-import type { BootstrapPayload, Invoice, OrganizationSettings, Product, SalesSummary } from '../../shared/types.ts';
-import { admin, cashier, CATEGORIES, INVOICE, PRODUCT, SETTINGS } from './fixtures.ts';
+import type { BootstrapPayload, Invoice, OrganizationSettings, Product, SalesSummary, Shift } from '../../shared/types.ts';
+import { admin, cashier, CATEGORIES, INVOICE, PRODUCT, SETTINGS, SHIFT } from './fixtures.ts';
 
 // R4.1 safety net: the whole app against a fake server, written against the
 // app as it was before the data layer moved to the API client and TanStack
@@ -61,6 +61,8 @@ beforeEach(() => {
     'POST /api/auth/login': () => ({ status: 200, body: { token: 'token-1', user: admin() } }),
     'GET /api/bootstrap': () => ({ status: 200, body: workspace }),
     'GET /api/v1/reports/sales-summary': () => ({ status: 200, body: { data: EMPTY_SUMMARY } }),
+    // The drawer's shift is open (owner, 2026-12-16): the till lets a sale go.
+    'GET /api/v1/shifts/current': () => ({ status: 200, body: { data: SHIFT } }),
   };
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
@@ -200,6 +202,37 @@ describe('the app end to end (R4.1 safety net)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'خروج' }));
     expect(await screen.findByRole('button', { name: 'تسجيل الدخول' })).toBeTruthy();
     expect(calls).toContain('POST /api/auth/logout');
+  });
+
+  it('opens the shift before the first sale (owner, 2026-12-16): no open shift, no payment', async () => {
+    let current: Shift | null = null;
+    let opened: unknown;
+    routes['GET /api/v1/shifts/current'] = () => ({ status: 200, body: { data: current } });
+    routes['POST /api/v1/shifts'] = (body) => {
+      opened = body;
+      current = SHIFT;
+      return { status: 201, body: { data: { ...SHIFT, movements: [] } } };
+    };
+    const card = await signIn();
+    // The till finds no shift: the open window comes up by itself, and can be put off.
+    const asked = await screen.findByRole('dialog', { name: 'فتح وردية جديدة' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'إلغاء' }));
+    expect(screen.getByText('لا توجد وردية مفتوحة')).toBeTruthy();
+    fireEvent.click(card);
+    fireEvent.click(screen.getByRole('button', { name: 'سفري' }));
+    expect(screen.getByText('افتح وردية أولاً لتفعيل أزرار الدفع')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'دفع نقدي' }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'فتح وردية' }));
+    const form = await screen.findByRole('dialog', { name: 'فتح وردية جديدة' });
+    fireEvent.change(within(form).getByLabelText('الفكّة الافتتاحية'), { target: { value: '150' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'فتح وردية' }));
+    expect(await screen.findByText('فُتحت الوردية SHF-2026-00007')).toBeTruthy();
+    expect(opened).toEqual({ opening_float: 150 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('الوردية \u2068SHF-2026-00007\u2069')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'دفع نقدي' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(cartCount()).toBe('1');
   });
 
   it('shows the products the server sends after a reload of the workspace', async () => {

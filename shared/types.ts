@@ -533,7 +533,9 @@ export type PermissionKey =
   | 'settings.manage'
   | 'users.manage'
   | 'audit.view'
-  | 'production.manage';
+  | 'production.manage'
+  | 'shifts.operate'
+  | 'shifts.manage';
 
 export interface RoleRecord {
   id: number;
@@ -1227,3 +1229,72 @@ export type FinancialReportName = keyof FinancialReports;
 /** Every report the server computes for the reports screen (GET /api/v1/reports/<name>). */
 export type ServerReports = SalesReports & PurchaseReports & MovementReports & ProductionReports & FinancialReports;
 export type ServerReportName = keyof ServerReports;
+
+/** Shifts (owner, 2026-12-16): one drawer, at most one shift open at a time. */
+export type ShiftStatus = 'open' | 'closed';
+export type ShiftMovementKind = 'withdrawal' | 'deposit';
+
+/**
+ * What passed through a shift. While it is open the server computes them from
+ * the documents linked to it (only for shifts.manage: the cashier counts
+ * blind); the close keeps a copy, so a voucher voided later changes nothing.
+ * expected_cash = opening float + cash sales − cash returns + cash receipts
+ * − cash payments − withdrawals + deposits; card_expected = card sales − card
+ * returns (a split sale counts its cash part in cash and the rest in card).
+ */
+export interface ShiftFigures {
+  sales_count: number;
+  returns_count: number;
+  sales_total: number;
+  returns_total: number;
+  discount_total: number;
+  cash_sales: number;
+  cash_returns: number;
+  card_sales: number;
+  card_returns: number;
+  cash_receipts: number;
+  cash_payments: number;
+  withdrawals: number;
+  deposits: number;
+  expected_cash: number;
+  card_expected: number;
+}
+
+export interface Shift {
+  id: number;
+  shift_number: string;
+  status: ShiftStatus;
+  /** The Riyadh day it was opened. */
+  business_date: string;
+  opened_at: string;
+  opened_by: number;
+  opened_by_name: string;
+  opening_float: number;
+  closed_at: string | null;
+  closed_by: number | null;
+  closed_by_name: string | null;
+  counted_cash: number | null;
+  /** counted − expected: below 0 a shortage, above 0 an overage; null while open. */
+  cash_difference: number | null;
+  card_terminal_total: number | null;
+  /** The terminal's total − card_expected; null when no total was typed. */
+  card_difference: number | null;
+  notes: string;
+  /** null for the open shift when the reader may not see it (the blind count). */
+  figures: ShiftFigures | null;
+}
+
+export interface ShiftCashMovement {
+  id: number;
+  shift_id: number;
+  kind: ShiftMovementKind;
+  amount: number;
+  reason: string;
+  created_at: string;
+  created_by: number;
+  created_by_name: string;
+}
+
+export interface ShiftDetails extends Shift {
+  movements: ShiftCashMovement[];
+}

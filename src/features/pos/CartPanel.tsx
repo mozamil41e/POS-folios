@@ -43,6 +43,10 @@ interface CartPanelProps {
   onPay: (method: PaymentMethod) => Promise<void>;
   /** The middle: held carts, invoice type, lines, discount and payment. */
   children: ReactNode;
+  /** Above the header: the drawer's shift bar (owner, 2026-12-16). */
+  top?: ReactNode;
+  /** Why paying is not possible now (no open shift): the buttons are off and this is said above them. */
+  payBlockedReason?: string;
 }
 
 /**
@@ -75,6 +79,8 @@ export function CartPanel({
   payingWith,
   onPay,
   children,
+  top,
+  payBlockedReason,
 }: CartPanelProps) {
   const t = translations[lang];
   const words = posMessages[lang];
@@ -87,9 +93,9 @@ export function CartPanel({
   ) => (
     <button
       type="button"
-      disabled={!hasLines || submitting}
+      disabled={!hasLines || submitting || Boolean(payBlockedReason)}
       onClick={() => void onPay(method)}
-      className={`${PAY_BUTTON} ${!hasLines ? PAY_IDLE : look} ${submitting && payingWith !== method ? 'opacity-50' : ''}`}
+      className={`${PAY_BUTTON} ${!hasLines || payBlockedReason ? PAY_IDLE : look} ${submitting && payingWith !== method ? 'opacity-50' : ''}`}
     >
       <Icon className="w-5 h-5 shrink-0" />
       {submitting && payingWith === method ? t.processing : label}
@@ -98,6 +104,7 @@ export function CartPanel({
 
   return (
     <div className="w-full lg:w-100 xl:w-110 shrink-0 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl lg:min-h-0 lg:overflow-hidden">
+      {top}
       {/* Cart Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2">
@@ -197,6 +204,9 @@ export function CartPanel({
           </div>
         </div>
 
+        {payBlockedReason && (
+          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">{payBlockedReason}</p>
+        )}
         <div role="group" aria-label={words.payButtons} className="grid grid-cols-5 gap-2">
           <div className="col-span-2 grid">
             {payButton('cash', words.payCash, Wallet, 'text-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800')}

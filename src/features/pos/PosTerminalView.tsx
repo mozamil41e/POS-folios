@@ -15,6 +15,9 @@ import { HeldCarts } from './HeldCarts';
 import { posMessages } from './messages';
 import { PaymentPanel } from './PaymentPanel';
 import { ProductGrid } from './ProductGrid';
+import { ShiftBar } from './ShiftBar';
+import { shiftMessages } from '../shifts/messages';
+import type { TillShift } from '../shifts/useTillShift';
 import { tileColourAt } from './till-look';
 import type { TillOrder } from './TillArrange';
 import { useCart } from './useCart';
@@ -46,6 +49,12 @@ interface PosTerminalViewProps {
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  /**
+   * The drawer's shift (owner, 2026-12-16): with shifts.operate, its bar on top
+   * of the cart, and no payment while none is open. Left out, the till leaves
+   * the shift to the server (SHIFT_REQUIRED).
+   */
+  shift?: TillShift;
 }
 
 /**
@@ -69,6 +78,7 @@ export function PosTerminalView({
   onNotify,
   isFullscreen = false,
   onToggleFullscreen,
+  shift,
 }: PosTerminalViewProps) {
   const words = posMessages[lang];
   const isAr = lang === 'ar';
@@ -82,7 +92,17 @@ export function PosTerminalView({
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const sale = useCart({ lang, customers, canDiscount, onCheckout, onHoldCart, onNotify });
+  const tillShift = shift?.canOperate ? shift : undefined;
+  // A refused sale may mean the shift was closed on another device: ask for it again.
+  const checkout = tillShift
+    ? async (payload: SalePayload) => {
+        const sold = await onCheckout(payload);
+        if (!sold) tillShift.onReload();
+        return sold;
+      }
+    : onCheckout;
+  const payBlockedReason = tillShift && tillShift.status === 'ready' && !tillShift.current ? shiftMessages[lang].payNeedsShift : undefined;
+  const sale = useCart({ lang, customers, canDiscount, onCheckout: checkout, onHoldCart, onNotify });
   const [showHeldDrawer, setShowHeldDrawer] = useState(false);
   const [showNewCustomer, setShowNewCustomer] = useState(false);
 
@@ -237,6 +257,8 @@ export function PosTerminalView({
         orderTypeMissing={sale.orderTypeMissing}
         payingWith={sale.payingWith}
         onPay={sale.checkout}
+        top={tillShift && <ShiftBar lang={lang} shift={tillShift} />}
+        payBlockedReason={payBlockedReason}
       >
         <HeldCarts
           lang={lang}

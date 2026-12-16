@@ -23,6 +23,8 @@ export const SCREEN_ROUTES: readonly ScreenRoute[] = [
   { path: '/dashboard', section: 'dashboard', allowed: (u) => hasPermission(u, 'reports.view') },
   { path: '/pos', section: 'pos', allowed: (u) => hasPermission(u, 'pos.access') },
   { path: '/sales', section: 'sales', allowed: (u) => hasAnyPermission(u, ['sales.view', 'sales.return', 'customers.manage']) },
+  // The drawer's shifts, reviewed by the manager (owner, 2026-12-16); the till opens and closes them.
+  { path: '/shifts', section: 'shifts', allowed: (u) => hasPermission(u, 'shifts.manage') },
   {
     path: '/inventory',
     section: 'inventory',

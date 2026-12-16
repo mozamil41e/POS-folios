@@ -111,6 +111,11 @@ describe('the v1 write contract', () => {
     const batch = await write('post', '/api/v1/production-batches', '/api/v1/production-batches', { product_id: pot.body.data.id, qty: 1 });
     await write('post', '/api/v1/production-batches/:id/void', `/api/v1/production-batches/${batch.body.data.id}/void`, { reason: 'تجربة' });
 
+    // Shifts (owner, 2026-12-16): opened before the sale below, closed after it.
+    const shift = await write('post', '/api/v1/shifts', '/api/v1/shifts', { opening_float: 100 });
+    await write('post', '/api/v1/shifts/:id/cash-movements', `/api/v1/shifts/${shift.body.data.id}/cash-movements`, { kind: 'deposit', amount: 20, reason: 'فكّة' });
+    await write('patch', '/api/v1/shifts/:id', `/api/v1/shifts/${shift.body.data.id}`, { notes: 'وردية الصباح' });
+
     const voucher = await write('post', '/api/v1/vouchers', '/api/v1/vouchers', { party_name: 'كهرباء', amount: 50, voucher_type: 'payment' });
     await write('post', '/api/v1/vouchers/:id/void', `/api/v1/vouchers/${voucher.body.data.id}/void`, { reason: 'مكرر' });
     await write('delete', '/api/v1/vouchers/:id', `/api/v1/vouchers/${voucher.body.data.id}`); // 405, never deleted
@@ -119,6 +124,7 @@ describe('the v1 write contract', () => {
     await write('delete', '/api/v1/held-carts/:id', `/api/v1/held-carts/${held.body.data.id}`);
     const sale = await write('post', '/api/v1/invoices', '/api/v1/invoices', { items: [{ product_id: productId, qty: 1 }], payment_method: 'cash', invoice_subtype: '0200000' }, { 'Idempotency-Key': 'contract-sale-0001' });
     await write('post', '/api/v1/invoices/:id/credit-note', `/api/v1/invoices/${sale.body.data.id}/credit-note`);
+    await write('post', '/api/v1/shifts/:id/close', `/api/v1/shifts/${shift.body.data.id}/close`, { counted_cash: 120 });
 
     const spare = await write('post', '/api/v1/products', '/api/v1/products', { sku: 'P-2', name_ar: 'مؤقت', sell_price: 1, tax_rate: 0 });
     // Disabled and enabled again, then deleted: it has no records (owner, 2026-12-12).

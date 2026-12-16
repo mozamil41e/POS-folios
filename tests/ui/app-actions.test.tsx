@@ -3,7 +3,8 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/App.tsx';
 import type { AuthUser, BootstrapPayload, Invoice, RoleRecord } from '../../shared/types.ts';
-import { admin, CATEGORIES, CUSTOMER, INVOICE, PRODUCT, SETTINGS } from './fixtures.ts';
+import { admin, CATEGORIES, CUSTOMER, INVOICE, PRODUCT, SETTINGS, SHIFT } from './fixtures.ts';
+import type { TillShift } from '../../src/features/shifts/useTillShift.ts';
 
 // R4.6e: every save App hands to the screens, written before the save
 // functions moved out of App.tsx and kept unchanged after. The screens are
@@ -47,6 +48,12 @@ vi.mock('../../src/features/purchases/PurchasesView.tsx', () => ({
 vi.mock('../../src/features/production/ProductionView.tsx', () => ({
   ProductionView: (props: Props) => {
     seen.production = props;
+    return null;
+  },
+}));
+vi.mock('../../src/features/shifts/ShiftsView.tsx', () => ({
+  ShiftsView: (props: Props) => {
+    seen.shifts = props;
     return null;
   },
 }));
@@ -104,6 +111,7 @@ beforeEach(() => {
     'GET /api/auth/me': () => ({ status: 200, body: { user: admin() } }),
     'GET /api/auth/status': () => ({ status: 200, body: { hasUsers: true, setupTokenRequired: false } }),
     'GET /api/bootstrap': () => ({ status: 200, body: workspace }),
+    'GET /api/v1/shifts/current': () => ({ status: 200, body: { data: SHIFT } }),
   };
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
@@ -127,8 +135,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Screen = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'production' | 'settings';
-const PATHS: Record<Screen, string> = { dashboard: '/dashboard', pos: '/pos', sales: '/sales', inventory: '/inventory', purchases: '/purchases', production: '/production', settings: '/settings' };
+type Screen = 'dashboard' | 'pos' | 'sales' | 'inventory' | 'purchases' | 'production' | 'settings' | 'shifts';
+const PATHS: Record<Screen, string> = { dashboard: '/dashboard', pos: '/pos', sales: '/sales', inventory: '/inventory', purchases: '/purchases', production: '/production', settings: '/settings', shifts: '/shifts' };
 
 async function open(screenKey: Screen) {
   window.history.replaceState(null, '', PATHS[screenKey]);
@@ -228,6 +236,11 @@ const cases: Case[] = [
   { name: 'records a production batch', screen: 'production', handler: 'createBatch', args: [{ product_id: 12, qty: 20, notes: '' }], route: 'POST /api/production-batches', reply: { status: 201, body: { batch: { id: 1, batch_number: 'PRD-2026-00001' }, products: RESTOCKED, movements: [{ id: 4 }] } }, sends: { product_id: 12, qty: 20, notes: '' }, returns: { id: 1, batch_number: 'PRD-2026-00001' }, message: 'تم تسجيل دفعة الإنتاج PRD-2026-00001: خُصمت المواد وأُضيف الناتج للمخزون', after: { prop: 'products', equals: RESTOCKED } },
   { name: 'voids a production batch', screen: 'production', handler: 'voidBatch', args: [1, 'سُجّلت بالخطأ'], route: 'POST /api/production-batches/1/void', reply: { status: 200, body: { batch: { id: 1, batch_number: 'PRD-2026-00001', status: 'void' }, products: RESTOCKED, movements: [] } }, sends: { reason: 'سُجّلت بالخطأ' }, returns: { id: 1, batch_number: 'PRD-2026-00001', status: 'void' }, message: 'تم إلغاء دفعة الإنتاج PRD-2026-00001: أُعيدت المواد وسُحب الناتج من المخزون', after: { prop: 'products', equals: RESTOCKED } },
   { name: 'saves a recipe', screen: 'production', handler: 'saveRecipe', args: [12, { yield_qty: 1, notes: '', lines: [{ component_id: 11, qty: 0.12, unit_id: 6 }] }, 'سيخ أقاشي'], route: 'PUT /api/v1/products/12/recipe', reply: { status: 200, body: { data: { id: 3, product_id: 12 } } }, sends: { yield_qty: 1, notes: '', lines: [{ component_id: 11, qty: 0.12, unit_id: 6 }] }, returns: { id: 3, product_id: 12 }, message: 'تم حفظ وصفة سيخ أقاشي' },
+  // The shifts screen (owner, 2026-12-16): its reads, a withdrawal or deposit, the manager's note.
+  { name: 'reads a page of the shifts', screen: 'shifts', handler: 'loadShifts', args: [{ page: 2, pageSize: 10 }], route: 'GET /api/v1/shifts', reply: { status: 200, body: { data: [SHIFT], meta: { page: 2, pageSize: 10, total: 11 } } }, returns: { rows: [SHIFT], total: 11 } },
+  { name: 'reads one shift', screen: 'shifts', handler: 'loadShift', args: [7], route: 'GET /api/v1/shifts/7', reply: { status: 200, body: { data: { ...SHIFT, movements: [] } } }, returns: { ...SHIFT, movements: [] } },
+  { name: 'records a withdrawal from the drawer', screen: 'shifts', handler: 'addCashMovement', args: [7, 'withdrawal', 100, 'إيداع في البنك'], route: 'POST /api/v1/shifts/7/cash-movements', reply: { status: 201, body: { data: { ...SHIFT, movements: [{ id: 1 }] } } }, sends: { kind: 'withdrawal', amount: 100, reason: 'إيداع في البنك' }, returns: { ...SHIFT, movements: [{ id: 1 }] }, message: 'تم تسجيل الحركة على الوردية' },
+  { name: "saves the manager's note on a shift", screen: 'shifts', handler: 'saveShiftNote', args: [7, 'عجز بسبب فكّة'], route: 'PATCH /api/v1/shifts/7', reply: { status: 200, body: { data: { ...SHIFT, notes: 'عجز بسبب فكّة', movements: [] } } }, sends: { notes: 'عجز بسبب فكّة' }, returns: { ...SHIFT, notes: 'عجز بسبب فكّة', movements: [] }, message: 'تم حفظ الملاحظة' },
   // Reports & settings
   { name: 'saves a voucher', screen: 'settings', handler: 'onCreateVoucher', args: [{ voucher_type: 'payment', payment_channel: 'cash', party_name: 'كهرباء', category: 'utilities', amount: 300, notes: '', voucher_date: '2026-11-30' }], route: 'POST /api/vouchers', reply: { status: 201, body: { vouchers: [{ id: 1 }] } }, sends: { voucher_type: 'payment', payment_channel: 'cash', party_name: 'كهرباء', category: 'utilities', amount: 300, notes: '', voucher_date: '2026-11-30' }, returns: true, message: 'تم حفظ السند بنجاح', after: { prop: 'vouchers', equals: [{ id: 1 }] } },
   { name: 'voids a voucher', screen: 'settings', handler: 'onVoidVoucher', args: [1, 'خطأ في المبلغ'], route: 'POST /api/vouchers/1/void', reply: { status: 200, body: { vouchers: [] } }, sends: { reason: 'خطأ في المبلغ' }, returns: true, message: 'تم إلغاء السند', after: { prop: 'vouchers', equals: [] } },
@@ -330,6 +343,100 @@ describe('the sale and the credit note open the receipt', () => {
     await open('sales');
     act(() => (seen.sales.onOpenReceipt as (invoice: Invoice) => void)(SOLD));
     expect(screen.getByTestId('receipt').textContent).toBe(`${SOLD.invoice_number} auto=false`);
+  });
+});
+
+// The till's shift (owner, 2026-12-16): App reads it while the till is open and hands it over as `shift`.
+describe("the till's shift", () => {
+  const tillShift = () => seen.pos.shift as TillShift;
+
+  it('reads the open shift for the till', async () => {
+    await open('pos');
+    await waitFor(() => expect(tillShift().current).toEqual(SHIFT));
+    expect(tillShift().status).toBe('ready');
+    expect(tillShift().canOperate).toBe(true);
+    expect(tillShift().paper).toBe('thermal80');
+    expect(tillShift().restaurantName).toBe(SETTINGS.name_ar);
+  });
+
+  it('opens a shift with its float, and the till gets it', async () => {
+    routes['GET /api/v1/shifts/current'] = () => ({ status: 200, body: { data: null } });
+    routes['POST /api/v1/shifts'] = () => ({ status: 201, body: { data: { ...SHIFT, movements: [] } } });
+    await open('pos');
+    await waitFor(() => expect(tillShift().status).toBe('ready'));
+    expect(tillShift().current).toBeNull();
+    let result: unknown;
+    await act(async () => {
+      result = await tillShift().onOpen(150);
+    });
+    expect(result).toBe(true);
+    expect(lastSent().body).toEqual({ opening_float: 150 });
+    expect(toast()).toBe('فُتحت الوردية SHF-2026-00007');
+    await waitFor(() => expect(tillShift().current?.id).toBe(SHIFT.id));
+  });
+
+  it('closes the shift with the blind count: the report comes back and the till has no shift', async () => {
+    const report = { ...SHIFT, status: 'closed', counted_cash: 180, cash_difference: -20, movements: [] };
+    routes['POST /api/v1/shifts/7/close'] = () => ({ status: 200, body: { data: report } });
+    await open('pos');
+    await waitFor(() => expect(tillShift().current).toEqual(SHIFT));
+    let result: unknown;
+    await act(async () => {
+      result = await tillShift().onClose(7, 180, null);
+    });
+    expect(result).toEqual(report);
+    expect(`${lastSent().method} ${lastSent().path}`).toBe('POST /api/v1/shifts/7/close');
+    expect(lastSent().body).toEqual({ counted_cash: 180, card_terminal_total: null });
+    expect(toast()).toBe('أُغلقت الوردية SHF-2026-00007');
+    await waitFor(() => expect(tillShift().current).toBeNull());
+  });
+
+  it('says a refused opening, and reads the shift again: another device may have opened it', async () => {
+    routes['GET /api/v1/shifts/current'] = () => ({ status: 200, body: { data: null } });
+    routes['POST /api/v1/shifts'] = () => ({ status: 409, body: { error: { code: 'SHIFT_ALREADY_OPEN', message: 'x', details: { shift_number: 'SHF-2026-00007' } } } });
+    await open('pos');
+    await waitFor(() => expect(tillShift().status).toBe('ready'));
+    routes['GET /api/v1/shifts/current'] = () => ({ status: 200, body: { data: SHIFT } });
+    let result: unknown;
+    await act(async () => {
+      result = await tillShift().onOpen(150);
+    });
+    expect(result).toBe(false);
+    expect(screen.getByRole('alert').textContent).toBe('الوردية SHF-2026-00007 ما زالت مفتوحة: أغلقها أولاً');
+    await waitFor(() => expect(tillShift().current).toEqual(SHIFT));
+  });
+
+  it('says when the open shift cannot be read at first', async () => {
+    routes['GET /api/v1/shifts/current'] = () => ({ status: 500, body: { error: 'boom' } });
+    await open('pos');
+    await waitFor(() => expect(tillShift().status).toBe('failed'));
+    expect(screen.getByRole('alert').textContent).not.toBe('');
+  });
+
+  it('reads the shift again quietly (after a refused sale): a failure keeps the shift last read and the message in view', async () => {
+    routes['POST /api/invoices'] = () => ({ status: 409, body: { error: 'x', code: 'SHIFT_REQUIRED' } });
+    await open('pos');
+    await waitFor(() => expect(tillShift().current).toEqual(SHIFT));
+    expect(await save('pos', 'onCheckout', { items: [{ product_id: 11, qty: 1 }], idempotency_key: 'key-0002' })).toBe(false);
+    const refused = 'افتح وردية من شاشة الكاشير أولاً: لا بيع ولا مرتجع بلا وردية مفتوحة';
+    expect(screen.getByRole('alert').textContent).toBe(refused);
+    routes['GET /api/v1/shifts/current'] = () => ({ status: 500, body: { error: 'boom' } });
+    const before = sent.length;
+    act(() => tillShift().onReload());
+    await waitFor(() => expect(sent.slice(before).map((r) => r.path)).toEqual(['/api/v1/shifts/current']));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByRole('alert').textContent).toBe(refused);
+    expect(tillShift().status).toBe('ready');
+    expect(tillShift().current).toEqual(SHIFT);
+  });
+
+  it('leaves the shift to the server for a role without shifts.operate', async () => {
+    routes['GET /api/auth/me'] = () => ({ status: 200, body: { user: { ...admin(), permissions: admin().permissions.filter((p) => p !== 'shifts.operate') } } });
+    await open('pos');
+    expect(tillShift().canOperate).toBe(false);
+    expect(sent.some((r) => r.path === '/api/v1/shifts/current')).toBe(false);
   });
 });
 

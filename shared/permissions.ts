@@ -42,6 +42,29 @@ export const PERMISSION_GROUPS: PermissionGroupDefinition[] = [
         desc_ar: 'حفظ الفواتير المعلقة مؤقتاً واسترجاعها لاحقاً',
         desc_en: 'Park active carts and resume held orders',
       },
+      {
+        // Owner, 2026-12-16: migration 017 gave it to every role that had pos.access.
+        key: 'shifts.operate',
+        label_ar: 'فتح الوردية وإغلاقها',
+        label_en: 'Open & Close Shifts',
+        desc_ar: 'فتح وردية الدرج بالفكّة، وإغلاقها بعدّ النقد قبل رؤية المتوقع، وطباعة تقريرها',
+        desc_en: 'Open the drawer shift with its float, close it by counting the cash before seeing the expected amount, and print its report',
+      },
+    ],
+  },
+  {
+    // Owner, 2026-12-16 (the restaurant manager's request): migration 017 gave it to the branch manager role.
+    id: 'shifts',
+    title_ar: 'الورديات',
+    title_en: 'Shifts',
+    permissions: [
+      {
+        key: 'shifts.manage',
+        label_ar: 'مراجعة الورديات والسحب والإيداع',
+        label_en: 'Review Shifts, Withdrawals & Deposits',
+        desc_ar: 'شاشة الورديات: المتوقع والمعدود والفرق لكل وردية، وتسجيل السحب من الدرج والإيداع فيه، وملاحظة المدير',
+        desc_en: 'The shifts screen: expected, counted and difference of each shift, cash taken out of or put into the drawer, and the manager note',
+      },
     ],
   },
   {

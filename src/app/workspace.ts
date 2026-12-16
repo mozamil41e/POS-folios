@@ -11,8 +11,12 @@ import { ApiError, createApiClient, errorMessage, type DownloadedFile } from '..
  * after a confirmed success.
  */
 export interface WorkspaceApi {
-  /** Sends a request; null after a failure, already reported in the user's language. */
-  call: <T extends object>(url: string, init: RequestInit, fallbackError: string) => Promise<T | null>;
+  /**
+   * Sends a request; null after a failure, already reported in the user's
+   * language unless `quiet` (a read again in the background, whose screen still
+   * shows what it read before: the till's shift after a refused sale).
+   */
+  call: <T extends object>(url: string, init: RequestInit, fallbackError: string, options?: { quiet?: boolean }) => Promise<T | null>;
   /** Asks for a file to save (the backup, R8.6); null after a failure, already reported. */
   file: (url: string, init: RequestInit, fallbackError: string) => Promise<DownloadedFile | null>;
   /** Puts the lists a save answered into the workspace; a list the answer leaves out is kept. */
@@ -52,15 +56,16 @@ export function useWorkspace(options: {
   );
 
   const call = useCallback(
-    async <T extends object>(url: string, init: RequestInit, fallbackError: string): Promise<T | null> => {
+    async <T extends object>(url: string, init: RequestInit, fallbackError: string, options?: { quiet?: boolean }): Promise<T | null> => {
+      const quiet = options?.quiet === true;
       try {
         const body = await client.request<T | null>(url, init);
         // An answer without a body is a failure for a save (as before R4.1).
-        if (body === null) notify(fallbackError, 'error');
+        if (body === null && !quiet) notify(fallbackError, 'error');
         return body;
       } catch (err) {
         // A 401 already ended the session; anything else is said in the user's language (R1.10).
-        if (!(err instanceof ApiError && err.status === 401)) notify(errorMessage(err, lang, fallbackError), 'error');
+        if (!quiet && !(err instanceof ApiError && err.status === 401)) notify(errorMessage(err, lang, fallbackError), 'error');
         return null;
       }
     },

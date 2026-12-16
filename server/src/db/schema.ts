@@ -133,6 +133,8 @@ export interface InvoicesTable {
   seller_city_ar: string;
   seller_postal_code: string;
   seller_country_code: string;
+  /** The shift it was sold or returned in (migration 017); null before shifts. */
+  shift_id: number | null;
 }
 
 export interface LoginAttemptsTable {
@@ -415,6 +417,58 @@ export interface VouchersTable {
   voided_at: string | null;
   voided_by: number | null;
   created_by: CreatedBy;
+  /** A cash voucher dated the day it was made, in the shift then open (migration 017). */
+  shift_id: number | null;
+}
+
+/**
+ * A shift (owner, 2026-12-16, migration 017): one drawer, at most one open.
+ * What the close computed is kept as it was then, so nothing voided later
+ * changes a closed shift.
+ */
+export interface ShiftsTable {
+  id: Generated<number>;
+  shift_number: string;
+  status: Generated<string>;
+  /** 1 while open, null once closed (generated, never written): its unique key allows one open shift. */
+  open_slot: ColumnType<number | null, never, never>;
+  business_date: string;
+  opened_at: string;
+  opened_by: number;
+  opening_float: Generated<number>;
+  closed_at: string | null;
+  closed_by: number | null;
+  counted_cash: number | null;
+  expected_cash: number | null;
+  cash_difference: number | null;
+  card_terminal_total: number | null;
+  card_expected: number | null;
+  card_difference: number | null;
+  sales_count: Generated<number>;
+  returns_count: Generated<number>;
+  sales_total: Generated<number>;
+  returns_total: Generated<number>;
+  discount_total: Generated<number>;
+  cash_sales: Generated<number>;
+  cash_returns: Generated<number>;
+  card_sales: Generated<number>;
+  card_returns: Generated<number>;
+  cash_receipts: Generated<number>;
+  cash_payments: Generated<number>;
+  withdrawals: Generated<number>;
+  deposits: Generated<number>;
+  notes: Generated<string>;
+}
+
+/** Cash taken out of the drawer or put in during a shift: not a voucher. */
+export interface ShiftCashMovementsTable {
+  id: Generated<number>;
+  shift_id: number;
+  kind: string;
+  amount: number;
+  reason: string;
+  created_at: string;
+  created_by: number;
 }
 
 export interface Database {
@@ -438,6 +492,8 @@ export interface Database {
   recipe_lines: RecipeLinesTable;
   recipes: RecipesTable;
   roles: RolesTable;
+  shift_cash_movements: ShiftCashMovementsTable;
+  shifts: ShiftsTable;
   stock_movements: StockMovementsTable;
   suppliers: SuppliersTable;
   units: UnitsTable;
@@ -455,7 +511,7 @@ export const TABLE_COLUMNS = {
   held_carts: ['id', 'label', 'items_json', 'discount', 'customer_id', 'invoice_subtype', 'order_type', 'created_at'],
   idempotency_keys: ['user_id', 'idem_key', 'endpoint', 'request_hash', 'resource_id', 'created_at'],
   invoice_items: ['id', 'invoice_id', 'product_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'qty', 'unit_price', 'discount', 'tax_rate', 'tax_category', 'line_subtotal', 'line_vat', 'line_total', 'unit_cost'],
-  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'order_type', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date', 'created_by', 'seller_name_ar', 'seller_name_en', 'seller_vat_number', 'seller_cr_number', 'seller_street_ar', 'seller_building_no', 'seller_city_ar', 'seller_postal_code', 'seller_country_code'],
+  invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'order_type', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date', 'created_by', 'seller_name_ar', 'seller_name_en', 'seller_vat_number', 'seller_cr_number', 'seller_street_ar', 'seller_building_no', 'seller_city_ar', 'seller_postal_code', 'seller_country_code', 'shift_id'],
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
   organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size', 'logo', 'logo_type', 'logo_updated_at', 'print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled'],
   product_images: ['product_id', 'image_type', 'data', 'updated_at'],
@@ -468,10 +524,12 @@ export const TABLE_COLUMNS = {
   recipe_lines: ['id', 'recipe_id', 'component_id', 'qty', 'unit_id', 'unit_qty', 'sort_order'],
   recipes: ['id', 'product_id', 'yield_qty', 'notes', 'created_at', 'updated_at'],
   roles: ['id', 'slug', 'name_ar', 'name_en', 'description_ar', 'description_en', 'permissions_json', 'is_system', 'created_at'],
+  shift_cash_movements: ['id', 'shift_id', 'kind', 'amount', 'reason', 'created_at', 'created_by'],
+  shifts: ['id', 'shift_number', 'status', 'open_slot', 'business_date', 'opened_at', 'opened_by', 'opening_float', 'closed_at', 'closed_by', 'counted_cash', 'expected_cash', 'cash_difference', 'card_terminal_total', 'card_expected', 'card_difference', 'sales_count', 'returns_count', 'sales_total', 'returns_total', 'discount_total', 'cash_sales', 'cash_returns', 'card_sales', 'card_returns', 'cash_receipts', 'cash_payments', 'withdrawals', 'deposits', 'notes'],
   stock_movements: ['id', 'product_id', 'type', 'qty_delta', 'balance_after', 'reference_no', 'notes', 'created_at', 'created_by', 'unit_cost', 'waste_reason'],
   suppliers: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'phone', 'email', 'address_ar', 'created_at'],
   units: ['id', 'code', 'name_ar', 'name_en', 'dimension', 'base_size', 'created_at'],
   user_sessions: ['id', 'user_id', 'token_hash', 'expires_at', 'created_at'],
   users: ['id', 'full_name', 'email', 'phone', 'password_hash', 'role', 'role_id', 'is_active', 'last_login_at', 'created_at'],
-  vouchers: ['id', 'voucher_number', 'voucher_type', 'payment_channel', 'party_name', 'category', 'amount', 'notes', 'voucher_date', 'created_at', 'status', 'void_reason', 'voided_at', 'voided_by', 'created_by'],
+  vouchers: ['id', 'voucher_number', 'voucher_type', 'payment_channel', 'party_name', 'category', 'amount', 'notes', 'voucher_date', 'created_at', 'status', 'void_reason', 'voided_at', 'voided_by', 'created_by', 'shift_id'],
 } as const satisfies Record<keyof Database, readonly string[]>;

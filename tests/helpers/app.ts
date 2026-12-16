@@ -151,12 +151,27 @@ export const ADMIN = {
 };
 
 /** Completes first-run setup: creates the first (admin) account on an empty system. */
-export async function registerFirstAdmin(app: Express): Promise<string> {
+/**
+ * The first administrator's token. Nothing is sold without an open shift
+ * (owner, 2026-12-16), so it also opens one with a float of 0, as the till
+ * would before the first sale; `{ shift: false }` leaves the drawer closed
+ * (the shift tests themselves).
+ */
+export async function registerFirstAdmin(app: Express, options: { shift?: boolean } = {}): Promise<string> {
   const res = await request(app).post('/api/auth/register').send(ADMIN);
   if (res.status !== 201) {
     throw new Error(`Admin registration failed: ${res.status} ${JSON.stringify(res.body)}`);
   }
-  return res.body.token as string;
+  const token = res.body.token as string;
+  if (options.shift !== false) await openShift(app, token);
+  return token;
+}
+
+/** Opens the drawer's shift (shifts.operate) with this float; the shift's id. */
+export async function openShift(app: Express, token: string, openingFloat = 0): Promise<number> {
+  const res = await request(app).post('/api/v1/shifts').set(bearer(token)).send({ opening_float: openingFloat });
+  if (res.status !== 201) throw new Error(`Opening a shift failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body.data.id as number;
 }
 
 export async function roleIdBySlug(app: Express, adminToken: string, slug: string): Promise<number> {

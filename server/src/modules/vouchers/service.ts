@@ -9,6 +9,7 @@ import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { recordAudit, type Actor } from '../audit/service.ts';
+import { shiftForCashVoucher } from '../shifts/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -22,9 +23,14 @@ export const lists = {
 };
 
 export async function createVoucher(raw: Raw, actor: Actor): Promise<number> {
-  const input = valueOrThrow(parseVoucher(raw, riyadhToday()));
+  const today = riyadhToday();
+  const input = valueOrThrow(parseVoucher(raw, today));
   // Number and row in one transaction (R1.8): no duplicates, no gaps on failure.
   return withTransaction(async (trx) => {
+    // A cash voucher dated today is money in or out of the drawer: it goes into
+    // the open shift (owner, 2026-12-16, decision 5). An earlier date, a bank
+    // voucher or no open shift: in no drawer, and never refused for it.
+    const shiftId = await shiftForCashVoucher(trx, input, today);
     const voucherNumber = await nextDocumentNumber(trx, input.voucher_type === 'receipt' ? 'RCV' : 'PAY');
     const createdAt = new Date().toISOString();
     const id = await repo.vouchers.insert(trx, {
@@ -32,6 +38,7 @@ export async function createVoucher(raw: Raw, actor: Actor): Promise<number> {
       voucher_number: voucherNumber,
       created_at: createdAt,
       created_by: actor.user.id,
+      shift_id: shiftId,
     });
     await recordAudit(
       trx,

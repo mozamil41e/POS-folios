@@ -27,6 +27,9 @@ import { purchasesActions } from './features/purchases/actions';
 import { usersActions } from './features/users/actions';
 import { settingsActions } from './features/settings/actions';
 import { productionActions } from './features/production/actions';
+import { shiftsActions } from './features/shifts/actions';
+import { paperFor } from './features/shifts/ShiftReport';
+import { useTillShift } from './features/shifts/useTillShift';
 
 /**
  * Screens loaded when first opened (R4.2, owner's option): the till starts
@@ -39,6 +42,7 @@ const SalesView = lazyScreen(() => import('./features/sales/SalesView').then((m)
 const InventoryView = lazyScreen(() => import('./features/inventory/InventoryView').then((m) => m.InventoryView));
 const PurchasesView = lazyScreen(() => import('./features/purchases/PurchasesView').then((m) => m.PurchasesView));
 const ProductionView = lazyScreen(() => import('./features/production/ProductionView').then((m) => m.ProductionView));
+const ShiftsView = lazyScreen(() => import('./features/shifts/ShiftsView').then((m) => m.ShiftsView));
 const InvoicesSettingsView = lazyScreen(() => import('./features/settings/InvoicesSettingsView').then((m) => m.InvoicesSettingsView));
 
 /**
@@ -222,6 +226,7 @@ function PosWorkspace({
       dashboard: t.navDashboard,
       pos: t.navPos,
       sales: t.navSales,
+      shifts: t.navShifts,
       inventory: t.navInventory,
       purchases: t.navPurchases,
       production: t.navProduction,
@@ -253,6 +258,11 @@ function PosWorkspace({
   const production = productionActions(api);
   const accounts = usersActions(api, onAuthUserUpdated);
   const settingsSaves = settingsActions(api);
+  const shiftSaves = shiftsActions(api);
+  // The shift report is printed on the till's roll, with the restaurant's name on top.
+  const shiftPaper = paperFor(data?.settings.thermal_width_mm);
+  const restaurantName = (isAr ? data?.settings.name_ar : data?.settings.name_en) ?? '';
+  const tillShift = useTillShift({ user: authUser, enabled: section === 'pos', actions: shiftSaves, paper: shiftPaper, restaurantName });
 
   const handleLogout = async () => {
     try {
@@ -377,6 +387,7 @@ function PosWorkspace({
                 onReorderProducts={inventory.reorderProducts}
                 onReorderCategories={inventory.reorderCategories}
                 onNotify={notify}
+                shift={tillShift}
               />
             )}
 
@@ -447,6 +458,19 @@ function PosWorkspace({
                 onVoidPurchase={purchases.voidPurchase}
                 onCreateSupplier={purchases.createSupplier}
                 onNotify={notify}
+              />
+            )}
+
+            {section === 'shifts' && (
+              <ShiftsView
+                lang={lang}
+                pageSize={data.settings.table_page_size || 10}
+                paper={shiftPaper}
+                restaurantName={restaurantName}
+                loadShifts={shiftSaves.loadShifts}
+                loadShift={shiftSaves.loadShift}
+                addCashMovement={shiftSaves.addCashMovement}
+                saveShiftNote={shiftSaves.saveShiftNote}
               />
             )}
 

@@ -16,6 +16,7 @@ import { purchaseReportsMessages } from '../../src/features/reports/purchase-rep
 import { movementReportsMessages } from '../../src/features/reports/movement-report-tables.ts';
 import { financialReportsMessages } from '../../src/features/reports/financial-reports-messages.ts';
 import { productionMessages } from '../../src/features/production/messages.ts';
+import { shiftMessages } from '../../src/features/shifts/messages.ts';
 // Imported for its afterEach(cleanup): Vitest globals are off.
 import './fixtures.ts';
 
@@ -96,6 +97,7 @@ describe('the dictionary (R4.5)', () => {
     ['movement reports', movementReportsMessages],
     ['financial reports', financialReportsMessages],
     ['production', productionMessages],
+    ['shifts', shiftMessages],
   ])("has the same words in both languages on the %s screen", (_name, words) => {
     expect(paths(words.en).sort()).toEqual(paths(words.ar).sort());
   });

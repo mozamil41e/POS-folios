@@ -42,6 +42,7 @@ import { recordAudit, type Actor } from '../audit/service.ts';
 import { customers } from '../customers/repository.ts';
 import { issueStock, lockProducts } from '../inventory/service.ts';
 import { currentSeller } from '../settings/service.ts';
+import { requireOpenShift } from '../shifts/service.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -130,6 +131,10 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
       // First the key (R3.3): of two identical requests sent together, the
       // second waits here and then finds the first one's invoice.
       if (scope) await claimKey(trx, scope);
+      // No sale without an open shift (owner, 2026-12-16, decision 3). Its row
+      // stays locked until this sale is saved, so the close counts it or the
+      // sale is refused: never lost between the two.
+      const shiftId = await requireOpenShift(trx);
       const now = new Date();
       const createdAt = now.toISOString();
       const invoiceNumber = await nextDocumentNumber(trx, 'INV');
@@ -234,6 +239,7 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
       created_at: createdAt,
       business_date: riyadhDate(now),
       created_by: actor.user.id,
+      shift_id: shiftId,
       ...(await currentSeller(trx)),
     });
     for (const line of lines) await repo.invoices.insertItem(trx, { ...line, invoice_id: id });
@@ -281,6 +287,10 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
  */
 export async function creditNote(sourceId: number, actor: Actor): Promise<Saved> {
   return withTransaction(async (trx) => {
+    // A credit note gives money back from the drawer: refused without an open
+    // shift, and counted in it whichever shift sold the invoice (owner,
+    // 2026-12-16, decision 5). Locked first, as in a sale.
+    const shiftId = await requireOpenShift(trx);
     // Locked (R3.3): two credit notes for the same invoice wait for each other.
     const source = await repo.invoices.findById(trx, sourceId, { forUpdate: true });
     if (!source) throw new NotFoundError('INVOICE_NOT_FOUND', 'Original invoice not found.');
@@ -312,6 +322,7 @@ export async function creditNote(sourceId: number, actor: Actor): Promise<Saved>
       // Owner's option (a): a return counts on the day it is issued.
       business_date: riyadhDate(now),
       created_by: actor.user.id,
+      shift_id: shiftId,
       // A new document, issued now: the restaurant as it is today (R3.4).
       ...(await currentSeller(trx)),
     });

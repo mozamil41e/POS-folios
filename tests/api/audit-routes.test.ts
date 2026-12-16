@@ -58,6 +58,11 @@ const EXPECTED: Record<string, AuditAction | null> = {
   'PUT /api/v1/products/:id/recipe': A.RECIPE_UPDATE,
   'POST /api/v1/production-batches': A.PRODUCTION_CREATE,
   'POST /api/v1/production-batches/:id/void': A.PRODUCTION_VOID,
+  // Shifts (owner, 2026-12-16).
+  'POST /api/v1/shifts': A.SHIFT_OPEN,
+  'POST /api/v1/shifts/:id/cash-movements': A.SHIFT_CASH_MOVEMENT,
+  'PATCH /api/v1/shifts/:id': A.SHIFT_UPDATE,
+  'POST /api/v1/shifts/:id/close': A.SHIFT_CLOSE,
   'POST /api/v1/vouchers': A.VOUCHER,
   'POST /api/v1/vouchers/:id/void': A.VOUCHER_VOID,
   // 405: vouchers are never deleted, only voided.

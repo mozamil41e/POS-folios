@@ -27,6 +27,7 @@ import type {
   PurchaseSummary,
   ServerReportName,
   ServerReports,
+  Shift,
   SupplierPurchaseTotals,
 } from '../../shared/types.ts';
 import type { ReportQuery } from '../../shared/schemas/reports.ts';
@@ -38,13 +39,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The seeded "cashier" role (server/src/db/migrations/002-default-data.ts): sells, holds carts, manages customers, views stock. */
+/**
+ * The seeded "cashier" role (server/src/db/migrations/002-default-data.ts): sells, holds carts, manages customers, views stock;
+ * and opens and closes the drawer's shift (migration 017 gives shifts.operate to every role with pos.access).
+ */
 export const CASHIER_PERMISSIONS: PermissionKey[] = [
   'pos.access',
   'pos.hold',
   'sales.view',
   'customers.manage',
   'inventory.view',
+  'shifts.operate',
 ];
 
 export const ALL_PERMISSIONS: PermissionKey[] = [...ALL_PERMISSION_KEYS];
@@ -195,6 +200,27 @@ export const SETTINGS: OrganizationSettings = {
   print_name_en: 1,
   print_cashier: 1,
   public_link_enabled: 1,
+};
+
+/** The drawer's open shift (owner, 2026-12-16), as the till reads it: no figures before the close (the blind count). */
+export const SHIFT: Shift = {
+  id: 7,
+  shift_number: 'SHF-2026-00007',
+  status: 'open',
+  business_date: '2026-12-16',
+  opened_at: '2026-12-16T13:00:00.000Z',
+  opened_by: 1,
+  opened_by_name: 'Test User',
+  opening_float: 200,
+  closed_at: null,
+  closed_by: null,
+  closed_by_name: null,
+  counted_cash: null,
+  cash_difference: null,
+  card_terminal_total: null,
+  card_difference: null,
+  notes: '',
+  figures: null,
 };
 
 /** A handler mock that resolves to the given result (true = the server accepted it). */

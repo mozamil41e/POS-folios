@@ -68,6 +68,9 @@
       "name": "Production"
     },
     {
+      "name": "Shifts"
+    },
+    {
       "name": "Vouchers"
     },
     {
@@ -995,6 +998,8 @@
                         "pos.access",
                         "pos.discount",
                         "pos.hold",
+                        "shifts.operate",
+                        "shifts.manage",
                         "sales.view",
                         "sales.return",
                         "customers.manage",
@@ -1138,6 +1143,8 @@
                         "pos.access",
                         "pos.discount",
                         "pos.hold",
+                        "shifts.operate",
+                        "shifts.manage",
                         "sales.view",
                         "sales.return",
                         "customers.manage",
@@ -7497,6 +7504,531 @@
         }
       }
     },
+    "/api/v1/shifts/current": {
+      "get": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "The open shift, or null: its number, who opened it, when, and the float; its figures (expected cash and card) only for shifts.manage, as the cashier counts blind",
+        "description": "Permission shifts.operate.",
+        "operationId": "getApiV1ShiftsCurrent",
+        "x-permission": "shifts.operate",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Shift | null (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shifts": {
+      "post": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "Open the drawer's shift with the float counted in it, numbered SHF-; one shift at a time",
+        "description": "Permission shifts.operate.",
+        "operationId": "postApiV1Shifts",
+        "x-permission": "shifts.operate",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ShiftDetails (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED, SHIFT_ALREADY_OPEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "opening_float": {
+                    "type": "number",
+                    "description": "The cash in the drawer at the start, as counted (0 when there is no change). 0 or more; At most 1,000,000, kept to 2 decimals."
+                  }
+                },
+                "required": [
+                  "opening_float"
+                ]
+              },
+              "example": {
+                "opening_float": 200
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "Shifts, newest first, with expected, counted and the differences (the open one with its figures as they stand); from and to: the Riyadh days they were opened",
+        "description": "Permission shifts.manage.",
+        "operationId": "getApiV1Shifts",
+        "x-permission": "shifts.manage",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Shift (see shared/types.ts)"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PageMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: VALIDATION_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shifts/{id}": {
+      "get": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "One shift with its figures and its withdrawals and deposits",
+        "description": "Permission shifts.manage.",
+        "operationId": "getApiV1ShiftsId",
+        "x-permission": "shifts.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ShiftDetails (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, SHIFT_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "The manager's note on a shift; the figures never change",
+        "description": "Permission shifts.manage.",
+        "operationId": "patchApiV1ShiftsId",
+        "x-permission": "shifts.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ShiftDetails (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, VALIDATION_FAILED, SHIFT_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "notes": {
+                    "type": "string",
+                    "description": "At most 300 characters. Not sent: keeps its current value."
+                  }
+                }
+              },
+              "example": {
+                "notes": "تسليم للوردية المسائية"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shifts/{id}/cash-movements": {
+      "post": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "Cash taken out of the drawer or put in during the open shift, with its reason: counted in the expected cash, never an expense",
+        "description": "Permission shifts.manage.",
+        "operationId": "postApiV1ShiftsIdCashMovements",
+        "x-permission": "shifts.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ShiftDetails (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, VALIDATION_FAILED, SHIFT_NOT_FOUND, SHIFT_CLOSED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "withdrawal",
+                      "deposit"
+                    ],
+                    "description": "withdrawal: cash taken out of the drawer (to the bank); deposit: cash put in (more change). Not a voucher."
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "Above 0; At most 1,000,000, kept to 2 decimals."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "1 to 300 characters."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "amount",
+                  "reason"
+                ]
+              },
+              "example": {
+                "kind": "withdrawal",
+                "amount": 100,
+                "reason": "إيداع في البنك"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vouchers": {
       "post": {
         "tags": [
@@ -8258,7 +8790,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: IDEMPOTENCY_KEY_REQUIRED, INVALID_IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED, INVALID_DOCUMENT_TYPE, VALIDATION_FAILED, DISCOUNT_NOT_ALLOWED, CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, CUSTOMER_VAT_INVALID, INVALID_QTY, PRODUCT_NOT_FOUND, PRODUCT_NOT_SELLABLE, INSUFFICIENT_STOCK, INVALID_SPLIT, AMOUNT_TOO_LARGE.",
+            "description": "Error codes: IDEMPOTENCY_KEY_REQUIRED, INVALID_IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED, INVALID_DOCUMENT_TYPE, VALIDATION_FAILED, DISCOUNT_NOT_ALLOWED, CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, CUSTOMER_VAT_INVALID, SHIFT_REQUIRED, INVALID_QTY, PRODUCT_NOT_FOUND, PRODUCT_NOT_SELLABLE, INSUFFICIENT_STOCK, INVALID_SPLIT, AMOUNT_TOO_LARGE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8824,12 +9356,120 @@
             }
           },
           "4XX": {
-            "description": "Error codes: INVOICE_NOT_FOUND, NOT_A_SALES_INVOICE, ALREADY_RETURNED.",
+            "description": "Error codes: SHIFT_REQUIRED, INVOICE_NOT_FOUND, NOT_A_SALES_INVOICE, ALREADY_RETURNED.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shifts/{id}/close": {
+      "post": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "Close the open shift with the cash counted and, if typed, the card terminal's total: answers the shift report, with the expected amounts and the differences, kept as they are",
+        "description": "Permission shifts.operate.",
+        "operationId": "postApiV1ShiftsIdClose",
+        "x-permission": "shifts.operate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Cookie sessions only: the value of the __Host-mizan_csrf cookie (mizan_csrf outside production). Not needed with a Bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "ShiftDetails (see shared/types.ts)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the user lacks the permission. CSRF_FAILED: sent from another site, or a cookie session without a valid X-CSRF-Token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error codes: INVALID_ID, VALIDATION_FAILED, SHIFT_NOT_FOUND, SHIFT_CLOSED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "counted_cash": {
+                    "type": "number",
+                    "description": "The cash counted in the drawer, typed before the expected amount is shown (the blind count). 0 or more; At most 1,000,000, kept to 2 decimals."
+                  },
+                  "card_terminal_total": {
+                    "type": "number",
+                    "description": "Optional: the card terminal's total for the shift. Empty or not sent: no card difference. 0 or more; At most 1,000,000, kept to 2 decimals."
+                  }
+                },
+                "required": [
+                  "counted_cash"
+                ]
+              },
+              "example": {
+                "counted_cash": 120,
+                "card_terminal_total": 0
               }
             }
           }
