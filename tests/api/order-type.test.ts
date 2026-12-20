@@ -179,7 +179,7 @@ describe.skipIf(!server)('migration 016 on a database that already has sales', (
       });
       const kept = await read();
 
-      expect(await migrateToLatest(db.kysely)).toEqual(['016-order-type', '017-shifts']);
+      expect(await migrateToLatest(db.kysely)).toEqual(['016-order-type', '017-shifts', '018-shift-midnight-close']);
       expect(await read()).toEqual(kept);
       const types = (await sql<{ i: string | null; h: string | null }>`
         SELECT (SELECT order_type FROM invoices LIMIT 1) AS i, (SELECT order_type FROM held_carts LIMIT 1) AS h

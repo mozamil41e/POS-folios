@@ -262,7 +262,7 @@ function PosWorkspace({
   // The shift report is printed on the till's roll, with the restaurant's name on top.
   const shiftPaper = paperFor(data?.settings.thermal_width_mm);
   const restaurantName = (isAr ? data?.settings.name_ar : data?.settings.name_en) ?? '';
-  const tillShift = useTillShift({ user: authUser, enabled: section === 'pos', actions: shiftSaves, paper: shiftPaper, restaurantName });
+  const tillShift = useTillShift({ user: authUser, enabled: section === 'pos', actions: shiftSaves, paper: shiftPaper, restaurantName, midnightClose: data?.settings.shift_midnight_close === 1 });
 
   const handleLogout = async () => {
     try {

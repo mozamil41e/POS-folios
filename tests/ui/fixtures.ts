@@ -200,6 +200,7 @@ export const SETTINGS: OrganizationSettings = {
   print_name_en: 1,
   print_cashier: 1,
   public_link_enabled: 1,
+  shift_midnight_close: 0,
 };
 
 /** The drawer's open shift (owner, 2026-12-16), as the till reads it: no figures before the close (the blind count). */
@@ -220,6 +221,7 @@ export const SHIFT: Shift = {
   card_terminal_total: null,
   card_difference: null,
   notes: '',
+  expired: false,
   figures: null,
 };
 

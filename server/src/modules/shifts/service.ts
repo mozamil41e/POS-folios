@@ -1,5 +1,5 @@
 import { AUDIT_ACTIONS, SHIFT_STATUSES } from '../../../../shared/constants.ts';
-import { riyadhDate } from '../../../../shared/dates.ts';
+import { riyadhDate, riyadhToday } from '../../../../shared/dates.ts';
 import { roundMoney } from '../../../../shared/money.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
@@ -12,6 +12,7 @@ import { withTransaction } from '../../db/transaction.ts';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.ts';
 import { valueOrThrow } from '../../shared/validation.ts';
 import { changesBetween, recordAudit, type Actor } from '../audit/service.ts';
+import * as settingsRepo from '../settings/repository.ts';
 import * as repo from './repository.ts';
 
 /**
@@ -35,22 +36,43 @@ import * as repo from './repository.ts';
 
 const SHIFT_REQUIRED = 'Open a shift from the till first: nothing is sold or returned without one.';
 
-/** The open shift, locked until the caller's transaction ends; 409 SHIFT_REQUIRED without one. */
+/**
+ * The midnight close (owner, 2026-12-20, a switch in the settings, off by
+ * default): with it on, a shift opened on an earlier Riyadh day has ended. It
+ * takes no sale, credit note or cash voucher until the cashier counts it,
+ * closes it and opens a new one, so every shift stays inside one business
+ * day, as the invoices' dates do. Its withdrawals, deposits and close still
+ * work. With it off, shifts work as before.
+ */
+async function closesAtMidnight(q: Executor): Promise<boolean> {
+  const settings = await settingsRepo.settings.get(q);
+  return settings?.shift_midnight_close === 1;
+}
+
+/** Opened on an earlier Riyadh day than `today` and still open. */
+const pastItsDay = (shift: repo.StoredShift, today: string): boolean => shift.status === SHIFT_STATUSES.OPEN && shift.business_date < today;
+
+/** The open shift, locked until the caller's transaction ends; 409 SHIFT_REQUIRED without one, SHIFT_EXPIRED when it has ended. */
 export async function requireOpenShift(trx: Executor): Promise<number> {
   const open = await repo.shifts.findOpen(trx, { forUpdate: true });
   if (!open) throw new ConflictError('SHIFT_REQUIRED', SHIFT_REQUIRED);
+  if (pastItsDay(open, riyadhToday()) && (await closesAtMidnight(trx))) {
+    throw new ConflictError('SHIFT_EXPIRED', `Shift ${open.shift_number} ended at midnight: close it and open a new one.`, { shift_number: open.shift_number });
+  }
   return open.id;
 }
 
 /**
  * The shift a new voucher belongs to (decision 5): a cash voucher dated today
- * (Riyadh) goes into the open shift, locked like a sale; anything else, or no
- * open shift, into none.
+ * (Riyadh) goes into the open shift, locked like a sale; anything else, no
+ * open shift, or one that ended at midnight (it is counted as it was), into none.
  */
 export async function shiftForCashVoucher(trx: Executor, voucher: { payment_channel: string; voucher_date: string }, today: string): Promise<number | null> {
   if (voucher.payment_channel !== 'cash' || voucher.voucher_date !== today) return null;
   const open = await repo.shifts.findOpen(trx, { forUpdate: true });
-  return open?.id ?? null;
+  if (!open) return null;
+  if (pastItsDay(open, today) && (await closesAtMidnight(trx))) return null;
+  return open.id;
 }
 
 /** The figures from what the shift's documents add up to, each rounded once. */
@@ -116,6 +138,8 @@ async function toShifts(q: Executor, rows: readonly repo.StoredShift[], canSeeOp
     q,
     rows.flatMap((r) => [r.opened_by, r.closed_by])
   );
+  const today = riyadhToday();
+  const midnight = rows.some((r) => pastItsDay(r, today)) && (await closesAtMidnight(q));
   const shifts: Shift[] = [];
   for (const row of rows) {
     shifts.push({
@@ -135,6 +159,7 @@ async function toShifts(q: Executor, rows: readonly repo.StoredShift[], canSeeOp
       card_terminal_total: row.card_terminal_total,
       card_difference: row.card_difference,
       notes: row.notes,
+      expired: midnight && pastItsDay(row, today),
       figures: await figuresOf(q, row, canSeeOpen),
     });
   }

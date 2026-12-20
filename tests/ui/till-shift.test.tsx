@@ -260,3 +260,32 @@ describe('the blind close', () => {
     expect(screen.getByText('الوردية ⁨SHF-2026-00007⁩')).toBeTruthy();
   });
 });
+
+// The midnight close (owner, 2026-12-20): the server marks the shift expired
+// once its day is over while the settings' switch is on.
+describe('the shift that ended at midnight', () => {
+  it('turns the bar red, keeps the payment buttons off, and asks for a new shift right after the close', async () => {
+    const calls = renderTill({ current: { ...SHIFT, expired: true } });
+    expect(screen.getByRole('alert').textContent).toContain('انتهى يوم الوردية ⁨SHF-2026-00007⁩ عند منتصف الليل');
+    sell();
+    expect(payCash().disabled).toBe(true);
+    expect(screen.getByText('أغلق وردية الأمس وافتح وردية جديدة لتفعيل أزرار الدفع')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'إغلاق الوردية' }));
+    const form = screen.getByRole('dialog', { name: /إغلاق الوردية/ });
+    fireEvent.change(within(form).getByLabelText('النقد المعدود في الدرج'), { target: { value: '330' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'إغلاق الوردية' }));
+    const confirm = await screen.findByRole('dialog', { name: 'إغلاق الوردية SHF-2026-00007؟' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'إغلاق الوردية' }));
+    const report = await screen.findByRole('dialog', { name: 'تقرير الوردية' });
+    expect(calls.onClose).toHaveBeenCalledWith(SHIFT.id, 330, null);
+    fireEvent.click(within(report).getByRole('button', { name: 'تم' }));
+
+    // The new shift's window comes up by itself, unlike an ordinary close.
+    const open = await screen.findByRole('dialog', { name: 'فتح وردية جديدة' });
+    fireEvent.change(within(open).getByLabelText('الفكّة الافتتاحية'), { target: { value: '330' } });
+    fireEvent.click(within(open).getByRole('button', { name: 'فتح وردية' }));
+    await waitFor(() => expect(payCash().disabled).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

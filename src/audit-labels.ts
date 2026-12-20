@@ -235,6 +235,7 @@ export const FIELD_LABELS: Record<string, FieldLabel> = {
   print_name_en: { label: { ar: 'الاسم الإنجليزي في الإيصال', en: 'English name on receipt' }, value: yesNo },
   print_cashier: { label: { ar: 'الكاشير في الإيصال', en: 'Cashier on receipt' }, value: yesNo },
   public_link_enabled: { label: { ar: 'رابط الفاتورة العام', en: 'Public invoice link' }, value: yesNo },
+  shift_midnight_close: { label: { ar: 'إغلاق الوردية عند منتصف الليل', en: 'Shift closed at midnight' }, value: yesNo },
   logo: {
     label: { ar: 'الشعار', en: 'Logo' },
     value: choices({ updated: { ar: 'تغيّر', en: 'changed' }, removed: { ar: 'حُذف', en: 'removed' } }),

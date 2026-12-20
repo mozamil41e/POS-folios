@@ -172,6 +172,8 @@ export interface OrganizationSettingsTable {
   print_cashier: Generated<number>;
   /** 0: no QR printed, and the public invoice page answers that the link is not available. */
   public_link_enabled: Generated<number>;
+  /** 1: a shift opened on an earlier Riyadh day takes no sale after midnight (migration 018, owner 2026-12-20). */
+  shift_midnight_close: Generated<number>;
 }
 
 export interface ProductsTable {
@@ -513,7 +515,7 @@ export const TABLE_COLUMNS = {
   invoice_items: ['id', 'invoice_id', 'product_id', 'sku', 'name_ar', 'name_en', 'unit_ar', 'qty', 'unit_price', 'discount', 'tax_rate', 'tax_category', 'line_subtotal', 'line_vat', 'line_total', 'unit_cost'],
   invoices: ['id', 'uuid', 'invoice_number', 'invoice_type_code', 'invoice_subtype', 'payment_method', 'cash_amount', 'card_amount', 'order_type', 'customer_id', 'customer_name', 'customer_vat', 'subtotal', 'discount_total', 'vat_total', 'grand_total', 'related_invoice_number', 'created_at', 'business_date', 'created_by', 'seller_name_ar', 'seller_name_en', 'seller_vat_number', 'seller_cr_number', 'seller_street_ar', 'seller_building_no', 'seller_city_ar', 'seller_postal_code', 'seller_country_code', 'shift_id'],
   login_attempts: ['email', 'failed_count', 'window_started_at', 'locked_until'],
-  organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size', 'logo', 'logo_type', 'logo_updated_at', 'print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled'],
+  organization_settings: ['id', 'name_ar', 'name_en', 'vat_number', 'cr_number', 'street_ar', 'building_no', 'city_ar', 'postal_code', 'country_code', 'public_base_url', 'thermal_width_mm', 'auto_print_receipt', 'font_size', 'table_page_size', 'logo', 'logo_type', 'logo_updated_at', 'print_vat_number', 'print_cr_number', 'print_address', 'print_name_en', 'print_cashier', 'public_link_enabled', 'shift_midnight_close'],
   product_images: ['product_id', 'image_type', 'data', 'updated_at'],
   products: ['id', 'sku', 'name_ar', 'name_en', 'category_ar', 'category_en', 'unit_ar', 'unit_en', 'cost_price', 'sell_price', 'tax_rate', 'tax_category', 'stock_qty', 'min_stock_alert', 'expiry_date', 'active', 'created_at', 'updated_at', 'category_id', 'kind', 'image_updated_at', 'sort_order', 'base_unit_id'],
   product_units: ['id', 'product_id', 'unit_id', 'factor', 'weighed', 'is_default'],

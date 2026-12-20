@@ -250,7 +250,8 @@ describe.skipIf(!server)('schema v1 on MySQL / MariaDB (R3.2)', () => {
     expect([...DEFAULT_ROLES[0].permissions, ...addedSince002].sort()).toEqual([...ALL_PERMISSION_KEYS].sort());
     // The logo columns came later (005) and start empty; the receipt's switches (008) start on.
     const receiptSwitches = { print_vat_number: 1, print_cr_number: 1, print_address: 1, print_name_en: 1, print_cashier: 1, public_link_enabled: 1 };
-    expect(settings).toEqual([{ ...DEFAULT_SETTINGS, logo: null, logo_type: null, logo_updated_at: null, ...receiptSwitches }]);
+    // The shift's midnight close (018) starts off.
+    expect(settings).toEqual([{ ...DEFAULT_SETTINGS, logo: null, logo_type: null, logo_updated_at: null, ...receiptSwitches, shift_midnight_close: 0 }]);
   });
 
   describe('constraints', () => {

@@ -47,6 +47,7 @@ export interface SettingsInput {
   print_name_en: 0 | 1;
   print_cashier: 0 | 1;
   public_link_enabled: 0 | 1;
+  shift_midnight_close: 0 | 1;
 }
 
 /** The receipt's switches (owner, 2026-12-12): 1 shown, 0 hidden. */
@@ -141,6 +142,7 @@ const settingsFieldsFor = (kept?: SettingsDefaults) =>
   print_name_en: choice('print_name_en', [0, 1] as const, flag),
   print_cashier: choice('print_cashier', [0, 1] as const, flag),
   public_link_enabled: choice('public_link_enabled', [0, 1] as const, flag),
+  shift_midnight_close: choice('shift_midnight_close', [0, 1] as const, flag),
   });
 
 /** The settings' fields (the API documentation's shape). */
@@ -173,6 +175,8 @@ export function parseSettings(raw: Raw, current: SettingsDefaults): Parsed<Setti
     table_page_size: sent('table_page_size', PAGE_SIZE_LIST.includes(current.table_page_size) ? current.table_page_size : 10),
     // The receipt's switches (owner, 2026-12-12): not sent, the stored one (on when unknown).
     ...Object.fromEntries(RECEIPT_SWITCHES.map((key) => [key, sent(key, current[key] === 0 ? 0 : 1)])),
+    // The shift's midnight close (owner, 2026-12-20): not sent, the stored one (off when unknown).
+    shift_midnight_close: sent('shift_midnight_close', current.shift_midnight_close === 1 ? 1 : 0),
   });
   if (!parsed.success) return { ok: false, problems: problemsOf(parsed.error) };
 

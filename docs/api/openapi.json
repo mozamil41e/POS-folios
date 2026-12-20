@@ -555,7 +555,8 @@
                   "print_address": {},
                   "print_name_en": {},
                   "print_cashier": {},
-                  "public_link_enabled": {}
+                  "public_link_enabled": {},
+                  "shift_midnight_close": {}
                 }
               },
               "example": {
@@ -8790,7 +8791,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: IDEMPOTENCY_KEY_REQUIRED, INVALID_IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED, INVALID_DOCUMENT_TYPE, VALIDATION_FAILED, DISCOUNT_NOT_ALLOWED, CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, CUSTOMER_VAT_INVALID, SHIFT_REQUIRED, INVALID_QTY, PRODUCT_NOT_FOUND, PRODUCT_NOT_SELLABLE, INSUFFICIENT_STOCK, INVALID_SPLIT, AMOUNT_TOO_LARGE.",
+            "description": "Error codes: IDEMPOTENCY_KEY_REQUIRED, INVALID_IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED, INVALID_DOCUMENT_TYPE, VALIDATION_FAILED, DISCOUNT_NOT_ALLOWED, CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, CUSTOMER_VAT_INVALID, SHIFT_REQUIRED, SHIFT_EXPIRED, INVALID_QTY, PRODUCT_NOT_FOUND, PRODUCT_NOT_SELLABLE, INSUFFICIENT_STOCK, INVALID_SPLIT, AMOUNT_TOO_LARGE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9356,7 +9357,7 @@
             }
           },
           "4XX": {
-            "description": "Error codes: SHIFT_REQUIRED, INVOICE_NOT_FOUND, NOT_A_SALES_INVOICE, ALREADY_RETURNED.",
+            "description": "Error codes: SHIFT_REQUIRED, SHIFT_EXPIRED, INVOICE_NOT_FOUND, NOT_A_SALES_INVOICE, ALREADY_RETURNED.",
             "content": {
               "application/json": {
                 "schema": {

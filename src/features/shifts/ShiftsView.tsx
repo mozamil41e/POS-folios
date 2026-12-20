@@ -95,7 +95,11 @@ export function ShiftsView({ lang, pageSize = 10, paper, restaurantName, loadShi
         s.closed_at ? (
           formatDateTime(s.closed_at, lang)
         ) : (
-          <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">{w.stillOpen}</span>
+          s.expired ? (
+            <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-300">{w.expiredOpen}</span>
+          ) : (
+            <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">{w.stillOpen}</span>
+          )
         ),
     },
     { key: 'expected', header: w.colExpected, align: 'end', className: 'font-mono tabular-nums', cell: (s) => (s.figures ? money(s.figures.expected_cash) : '—') },

@@ -99,6 +99,8 @@ describe('saving settings', () => {
         'print_name_en',
         'print_cashier',
         'public_link_enabled',
+        // The shift's midnight close (owner, 2026-12-20).
+        'shift_midnight_close',
       ].sort()
     );
   });

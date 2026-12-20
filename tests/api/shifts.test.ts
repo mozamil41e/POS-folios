@@ -308,7 +308,7 @@ describe.skipIf(!server)('migration 017 on a database that already has roles and
       await sql`INSERT INTO vouchers (voucher_number, voucher_type, payment_channel, party_name, amount, voucher_date, created_at)
                 VALUES ('PAY-2026-00001', 'payment', 'cash', 'قديم', 10, '2026-12-01', NOW(3))`.execute(db.kysely);
 
-      expect(await migrateToLatest(db.kysely)).toEqual(['017-shifts']);
+      expect(await migrateToLatest(db.kysely)).toEqual(['017-shifts', '018-shift-midnight-close']);
       const roles = (await sql<{ slug: string; permissions_json: string }>`SELECT slug, permissions_json FROM roles`.execute(db.kysely)).rows;
       const permissionsOf = (slug: string) => JSON.parse(roles.find((r) => r.slug === slug)?.permissions_json ?? '[]') as string[];
       expect(permissionsOf('waiter')).toEqual(['pos.access', 'pos.hold', 'shifts.operate']);

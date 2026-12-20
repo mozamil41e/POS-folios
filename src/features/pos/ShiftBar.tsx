@@ -59,6 +59,28 @@ export function ShiftBar({ lang, shift }: { lang: Language; shift: TillShift }) 
         </button>
       </div>
     );
+  } else if (current.expired) {
+    // The midnight close (owner, 2026-12-20): no sale until it is counted and closed.
+    bar = (
+      <div className={`${BAR} border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40`} role="alert">
+        <div className="min-w-0">
+          <div className="text-sm font-bold text-red-800 dark:text-red-200">{w.shiftExpired(current.shift_number)}</div>
+          <div className="text-xs text-red-700 dark:text-red-300">{w.shiftExpiredHint}</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            // After the close, the open window comes up by itself for the new shift.
+            setAsking('auto');
+            setClosing(current);
+          }}
+          className={`${BAR_BUTTON} text-white bg-red-600 hover:bg-red-700 active:bg-red-800`}
+        >
+          <Lock className="w-4 h-4" />
+          {w.closeShift}
+        </button>
+      </div>
+    );
   } else {
     bar = (
       <div className={`${BAR} border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40`}>

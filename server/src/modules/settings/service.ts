@@ -87,4 +87,5 @@ const SETTINGS_FIELDS = [
   'print_name_en',
   'print_cashier',
   'public_link_enabled',
+  'shift_midnight_close',
 ] as const;

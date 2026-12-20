@@ -270,7 +270,7 @@ describe.skipIf(!server)('migration 015 on a database that already has products 
       const read = async () => (await sql`SELECT id, product_id, type, qty_delta, balance_after, unit_cost FROM stock_movements ORDER BY id`.execute(db.kysely)).rows;
       const kept = await read();
 
-      expect(await migrateToLatest(db.kysely)).toEqual(['015-waste', '016-order-type', '017-shifts']);
+      expect(await migrateToLatest(db.kysely)).toEqual(['015-waste', '016-order-type', '017-shifts', '018-shift-midnight-close']);
       expect(await read()).toEqual(kept);
       const reasons = (await sql<{ n: number }>`SELECT COUNT(*) AS n FROM stock_movements WHERE waste_reason IS NOT NULL`.execute(db.kysely)).rows;
       expect(Number(reasons[0]?.n)).toBe(0);

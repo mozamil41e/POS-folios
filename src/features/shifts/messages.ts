@@ -16,6 +16,10 @@ const ar = {
   shiftLoadFailed: 'تعذّر معرفة الوردية المفتوحة',
   retry: 'إعادة المحاولة',
   payNeedsShift: 'افتح وردية أولاً لتفعيل أزرار الدفع',
+  // The midnight close (owner, 2026-12-20)
+  shiftExpired: (number: string) => `انتهى يوم الوردية ⁨${number}⁩ عند منتصف الليل`,
+  shiftExpiredHint: 'عُدّ الدرج وأغلق الوردية، ثم افتح وردية جديدة لمتابعة البيع',
+  payShiftExpired: 'أغلق وردية الأمس وافتح وردية جديدة لتفعيل أزرار الدفع',
   // Opening
   openTitle: 'فتح وردية جديدة',
   openHint: 'عُدّ النقد الموجود في الدرج الآن واكتبه. اكتب 0 إن لم تكن فيه فكّة.',
@@ -103,6 +107,7 @@ const ar = {
   empty: 'لا توجد ورديات في هذه الفترة',
   listFailed: 'تعذّر تحميل الورديات',
   stillOpen: 'مفتوحة',
+  expiredOpen: 'مفتوحة من أمس: تُغلق قبل البيع',
   // Withdrawal and deposit
   movementTitle: 'سحب من الدرج أو إيداع فيه',
   movementHint: 'حركة نقد على الوردية المفتوحة (مثل إيداع في البنك أو فكّة إضافية)، وليست سند صرف ولا تُحسب مصروفاً.',
@@ -137,6 +142,9 @@ const en: typeof ar = {
   shiftLoadFailed: 'Could not find out which shift is open',
   retry: 'Retry',
   payNeedsShift: 'Open a shift first to use the payment buttons',
+  shiftExpired: (number: string) => `Shift ⁨${number}⁩ ended at midnight`,
+  shiftExpiredHint: 'Count the drawer and close the shift, then open a new one to keep selling',
+  payShiftExpired: "Close yesterday's shift and open a new one to use the payment buttons",
   openTitle: 'Open a new shift',
   openHint: 'Count the cash in the drawer now and type it. Type 0 if there is no change.',
   openingFloat: 'Opening float',
@@ -220,6 +228,7 @@ const en: typeof ar = {
   empty: 'No shifts in this period',
   listFailed: 'Could not load the shifts',
   stillOpen: 'Open',
+  expiredOpen: 'Open since yesterday: close it before selling',
   movementTitle: 'Take cash out of the drawer or put it in',
   movementHint: 'A cash movement on the open shift (a bank deposit, more change). Not a payment voucher, never an expense.',
   withdrawal: 'Withdrawal',

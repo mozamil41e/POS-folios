@@ -101,7 +101,14 @@ export function PosTerminalView({
         return sold;
       }
     : onCheckout;
-  const payBlockedReason = tillShift && tillShift.status === 'ready' && !tillShift.current ? shiftMessages[lang].payNeedsShift : undefined;
+  const payBlockedReason =
+    tillShift && tillShift.status === 'ready'
+      ? !tillShift.current
+        ? shiftMessages[lang].payNeedsShift
+        : tillShift.current.expired
+          ? shiftMessages[lang].payShiftExpired
+          : undefined
+      : undefined;
   const sale = useCart({ lang, customers, canDiscount, onCheckout: checkout, onHoldCart, onNotify });
   const [showHeldDrawer, setShowHeldDrawer] = useState(false);
   const [showNewCustomer, setShowNewCustomer] = useState(false);

@@ -54,6 +54,11 @@ const ar = {
   publicLinkOn: 'تفعيل رابط الفاتورة العام ورمز QR',
   publicLinkHint:
     'عند إيقافه: لا يُطبع رمز QR، وتختفي أزرار نسخ الرابط وفتحه، وتجيب صفحة الفاتورة العامة بأن الفاتورة غير متاحة، حتى للإيصالات المطبوعة من قبل. تشغيله من جديد يعيد الروابط القديمة للعمل.',
+  // The shift's midnight close (owner, 2026-12-20)
+  shiftTitle: 'الورديات',
+  shiftMidnightClose: 'إغلاق الوردية إجبارياً عند منتصف الليل',
+  shiftMidnightHint:
+    'عند تشغيله: إن بقيت وردية مفتوحة بعد الساعة 12 ليلاً يتوقف البيع حتى يعدّ الكاشير الدرج ويغلقها ثم يفتح وردية جديدة، فتبقى كل وردية داخل يوم واحد مثل تاريخ الفواتير. عند إيقافه تبقى الوردية مفتوحة حتى تُغلق.',
   // Backups (R8.6)
   backupTitle: 'النسخ الاحتياطي',
   backupHint:
@@ -119,6 +124,10 @@ const en: typeof ar = {
   publicLinkOn: 'Turn on the public invoice link and QR code',
   publicLinkHint:
     'When off: no QR code is printed, the copy and open link buttons disappear, and the public invoice page answers that the invoice is not available, even for receipts printed before. Turning it on again makes the old links work again.',
+  shiftTitle: 'Shifts',
+  shiftMidnightClose: 'Close the shift at midnight',
+  shiftMidnightHint:
+    "When on: a shift still open after 12 midnight stops sales until the cashier counts the drawer, closes it and opens a new shift, so every shift stays inside one day, as the invoices' dates do. When off, the shift stays open until it is closed.",
   backupTitle: 'Backup',
   backupHint:
     "A copy of all the restaurant's data in one file: invoices, products, purchases, vouchers, customers, users and settings. Download it at least once a week and keep it off this device (Google Drive or a USB stick). Hostinger keeps its own copies for the last 7 days only.",

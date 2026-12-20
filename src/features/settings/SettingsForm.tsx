@@ -15,7 +15,7 @@ const PAGE_SIZES = [5, 10, 20, 50] as const;
 
 /** Remounts the form (fresh draft) when the saved settings change; replaces the effect that copied them in (R4.6e). */
 export const settingsFormKey = (s: OrganizationSettings) =>
-  [s.name_ar, s.name_en, s.vat_number, s.cr_number, s.street_ar, s.city_ar, s.public_base_url, s.thermal_width_mm, s.auto_print_receipt, s.font_size, s.table_page_size, s.print_vat_number, s.print_cr_number, s.print_address, s.print_name_en, s.print_cashier, s.public_link_enabled].join('|');
+  [s.name_ar, s.name_en, s.vat_number, s.cr_number, s.street_ar, s.city_ar, s.public_base_url, s.thermal_width_mm, s.auto_print_receipt, s.font_size, s.table_page_size, s.print_vat_number, s.print_cr_number, s.print_address, s.print_name_en, s.print_cashier, s.public_link_enabled, s.shift_midnight_close].join('|');
 
 interface SettingsFormProps {
   lang: Language;
@@ -48,6 +48,7 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
     auto_print_receipt: settings.auto_print_receipt === 1,
     font_size: settings.font_size || ('medium' satisfies FontSizeLevel),
     table_page_size: settings.table_page_size || 10,
+    shift_midnight_close: settings.shift_midnight_close === 1,
   }));
   const [receipt, setReceipt] = useState(() => receiptChoicesOf(settings));
   const [saving, setSaving] = useState(false);
@@ -63,7 +64,7 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
     if (!ok) return;
     setSaving(true);
     try {
-      await onSave({ ...form, public_base_url: form.public_base_url.trim().replace(/\/+$/, ''), auto_print_receipt: form.auto_print_receipt ? 1 : 0, ...receiptPayload(receipt) });
+      await onSave({ ...form, public_base_url: form.public_base_url.trim().replace(/\/+$/, ''), auto_print_receipt: form.auto_print_receipt ? 1 : 0, shift_midnight_close: form.shift_midnight_close ? 1 : 0, ...receiptPayload(receipt) });
     } finally {
       setSaving(false);
     }
@@ -184,6 +185,16 @@ export function SettingsForm({ lang, settings, onSave, onUploadLogo, onRemoveLog
         </div>
 
         <ReceiptOptions choices={receipt} onChange={(key, on) => setReceipt((prev) => ({ ...prev, [key]: on }))} />
+
+        {/* The shift's midnight close (owner, 2026-12-20): off by default, shifts as before. */}
+        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">{t.shiftTitle}</h3>
+          <label className="flex items-start gap-2.5 min-h-10 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 cursor-pointer text-xs">
+            <input type="checkbox" checked={form.shift_midnight_close} onChange={(e) => set('shift_midnight_close', e.target.checked)} className="mt-0.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700" />
+            <span>{t.shiftMidnightClose}</span>
+          </label>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">{t.shiftMidnightHint}</p>
+        </div>
 
         <div className="flex justify-end pt-2">
           <button type="submit" disabled={saving} className={PRIMARY_BUTTON}>

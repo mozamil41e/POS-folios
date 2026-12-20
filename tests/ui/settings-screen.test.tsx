@@ -108,6 +108,7 @@ describe('the settings form', () => {
         print_name_en: 1,
         print_cashier: 1,
         public_link_enabled: 1,
+        shift_midnight_close: 0,
       })
     );
   });
@@ -128,6 +129,17 @@ describe('the settings form', () => {
         expect.objectContaining({ print_vat_number: 0, print_cr_number: 1, print_address: 0, print_name_en: 1, print_cashier: 1, public_link_enabled: 0 })
       )
     );
+  });
+
+  // The shift's midnight close (owner, 2026-12-20): off by default.
+  it('turns the midnight close of the shift on', async () => {
+    const { onUpdateSettings } = renderSettings();
+    const box = screen.getByRole('checkbox', { name: 'إغلاق الوردية إجبارياً عند منتصف الليل' }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.getByText(/يتوقف البيع حتى يعدّ الكاشير الدرج/)).toBeTruthy();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(onUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ shift_midnight_close: 1 })));
   });
 
   // The owner's formats (2026-12-06; the server refuses the same).

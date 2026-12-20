@@ -283,6 +283,15 @@ export function describeApiError(body: ApiErrorBody | null | undefined, lang: La
     // Shifts (owner, 2026-12-16): nothing is sold or returned without an open shift.
     case 'SHIFT_REQUIRED':
       return isAr ? 'افتح وردية من شاشة الكاشير أولاً: لا بيع ولا مرتجع بلا وردية مفتوحة' : 'Open a shift from the till first: nothing is sold or returned without one';
+    // The midnight close (owner, 2026-12-20): the shift opened yesterday takes no sale until it is closed.
+    case 'SHIFT_EXPIRED':
+      return typeof body.shift_number === 'string'
+        ? isAr
+          ? `انتهى يوم الوردية ${body.shift_number} عند منتصف الليل: أغلقها وافتح وردية جديدة`
+          : `Shift ${body.shift_number} ended at midnight: close it and open a new one`
+        : isAr
+          ? 'انتهى يوم الوردية عند منتصف الليل: أغلقها وافتح وردية جديدة'
+          : 'The shift ended at midnight: close it and open a new one';
     case 'SHIFT_ALREADY_OPEN':
       return typeof body.shift_number === 'string'
         ? isAr

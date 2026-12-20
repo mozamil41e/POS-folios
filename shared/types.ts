@@ -50,6 +50,12 @@ export interface OrganizationSettings {
   print_cashier: number;
   /** 0: no QR or link anywhere, and the public invoice page is not available (owner, 2026-12-12, option 4a). */
   public_link_enabled: number;
+  /**
+   * 1: the shift closes at midnight (owner, 2026-12-20): a shift opened on an
+   * earlier Riyadh day takes no sale or credit note until it is closed and a
+   * new one opened. 0 (the default): shifts work as before.
+   */
+  shift_midnight_close: number;
 }
 
 /** A product category (R1.11c). Products keep a copy of its names for display. */
@@ -1280,6 +1286,11 @@ export interface Shift {
   /** The terminal's total − card_expected; null when no total was typed. */
   card_difference: number | null;
   notes: string;
+  /**
+   * Still open after the midnight of its day while the settings' midnight close
+   * is on (owner, 2026-12-20): no sale until it is closed and a new one opened.
+   */
+  expired: boolean;
   /** null for the open shift when the reader may not see it (the blind count). */
   figures: ShiftFigures | null;
 }

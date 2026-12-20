@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { riyadhToday } from '../../../shared/dates';
 import { hasPermission } from '../../../shared/permissions';
 import type { AuthUser, Shift, ShiftDetails } from '../../../shared/types';
 import type { ShiftsActions } from './actions';
@@ -37,8 +39,10 @@ export function useTillShift(options: {
   actions: Pick<ShiftsActions, 'loadCurrentShift' | 'openShift' | 'closeShift'>;
   paper: ShiftPaper;
   restaurantName: string;
+  /** The settings' midnight close (owner, 2026-12-20). */
+  midnightClose: boolean;
 }): TillShift {
-  const { user, enabled, actions, paper, restaurantName } = options;
+  const { user, enabled, actions, paper, restaurantName, midnightClose } = options;
   const canOperate = hasPermission(user, 'shifts.operate');
   const client = useQueryClient();
   const query = useQuery({
@@ -55,6 +59,29 @@ export function useTillShift(options: {
     enabled: enabled && canOperate,
     retry: false,
   });
+  // The midnight close (owner, 2026-12-20): the server says when the shift has
+  // ended (`expired`). Checked once a minute, so the bar turns at midnight
+  // without a reload, and asked at once when the switch changes. Never on every
+  // answer: should the server and the switch disagree, it asks once a minute,
+  // not in a loop.
+  const refetch = query.refetch;
+  const active = enabled && canOperate;
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => {
+      const shift = client.getQueryData<Shift | null>(SHIFT_KEYS.current);
+      if (!shift) return;
+      const stale = midnightClose ? !shift.expired && shift.business_date < riyadhToday() : shift.expired;
+      if (stale) void refetch();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [active, client, midnightClose, refetch]);
+  const switchSeen = useRef(midnightClose);
+  useEffect(() => {
+    if (switchSeen.current === midnightClose) return;
+    switchSeen.current = midnightClose;
+    if (active && client.getQueryData(SHIFT_KEYS.current)) void refetch();
+  }, [active, client, midnightClose, refetch]);
   const settle = (shift: Shift | null) => {
     client.setQueryData(SHIFT_KEYS.current, shift);
     void client.invalidateQueries({ queryKey: SHIFT_KEYS.list });

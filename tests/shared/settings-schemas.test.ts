@@ -23,6 +23,7 @@ const CURRENT: SettingsDefaults = {
   print_name_en: 1,
   print_cashier: 1,
   public_link_enabled: 1,
+  shift_midnight_close: 0,
 };
 
 describe('parseSettings', () => {

@@ -32,6 +32,7 @@ const COLUMNS = [
   'print_name_en',
   'print_cashier',
   'public_link_enabled',
+  'shift_midnight_close',
 ] as const;
 
 const fontSize = (value: string): FontSizeLevel => (value === 'small' || value === 'large' ? value : 'medium');
