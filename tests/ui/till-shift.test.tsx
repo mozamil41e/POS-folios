@@ -263,13 +263,13 @@ describe('the blind close', () => {
 
 // The midnight close (owner, 2026-12-20): the server marks the shift expired
 // once its day is over while the settings' switch is on.
-describe('the shift that ended at midnight', () => {
+describe('the shift whose day is over', () => {
   it('turns the bar red, keeps the payment buttons off, and asks for a new shift right after the close', async () => {
     const calls = renderTill({ current: { ...SHIFT, expired: true } });
-    expect(screen.getByRole('alert').textContent).toContain('انتهى يوم الوردية ⁨SHF-2026-00007⁩ عند منتصف الليل');
+    expect(screen.getByRole('alert').textContent).toContain('انتهى يوم الوردية ⁨SHF-2026-00007⁩');
     sell();
     expect(payCash().disabled).toBe(true);
-    expect(screen.getByText('أغلق وردية الأمس وافتح وردية جديدة لتفعيل أزرار الدفع')).toBeTruthy();
+    expect(screen.getByText('أغلق الوردية السابقة وافتح وردية جديدة لتفعيل أزرار الدفع')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'إغلاق الوردية' }));
     const form = screen.getByRole('dialog', { name: /إغلاق الوردية/ });

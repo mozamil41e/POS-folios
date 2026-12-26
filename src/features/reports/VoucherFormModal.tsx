@@ -81,6 +81,7 @@ export function VoucherFormModal({ lang, voucher }: VoucherFormModalProps) {
                 onChange={(e) => change({ voucher_date: e.target.value })}
                 className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
               />
+              {form.payment_channel === 'cash' && <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">{w.cashDateHint}</p>}
             </div>
           </div>
 

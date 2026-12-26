@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { riyadhToday } from '../../../shared/dates';
 import { hasPermission } from '../../../shared/permissions';
+import { shiftHasEnded } from '../../../shared/shifts';
 import type { AuthUser, Shift, ShiftDetails } from '../../../shared/types';
 import type { ShiftsActions } from './actions';
 import type { ShiftPaper } from './ShiftReport';
@@ -59,8 +59,9 @@ export function useTillShift(options: {
     enabled: enabled && canOperate,
     retry: false,
   });
-  // The midnight close (owner, 2026-12-20): the server says when the shift has
-  // ended (`expired`). Checked once a minute, so the bar turns at midnight
+  // The server says when the shift has ended (`expired`): at midnight with the
+  // settings' switch on (owner, 2026-12-20), at the next noon with it off (owner,
+  // 2026-12-23). Checked once a minute, so the bar turns red then
   // without a reload, and asked at once when the switch changes. Never on every
   // answer: should the server and the switch disagree, it asks once a minute,
   // not in a loop.
@@ -71,8 +72,7 @@ export function useTillShift(options: {
     const timer = window.setInterval(() => {
       const shift = client.getQueryData<Shift | null>(SHIFT_KEYS.current);
       if (!shift) return;
-      const stale = midnightClose ? !shift.expired && shift.business_date < riyadhToday() : shift.expired;
-      if (stale) void refetch();
+      if (shift.expired !== shiftHasEnded(shift.business_date, midnightClose)) void refetch();
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [active, client, midnightClose, refetch]);

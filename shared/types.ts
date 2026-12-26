@@ -53,7 +53,8 @@ export interface OrganizationSettings {
   /**
    * 1: the shift closes at midnight (owner, 2026-12-20): a shift opened on an
    * earlier Riyadh day takes no sale or credit note until it is closed and a
-   * new one opened. 0 (the default): shifts work as before.
+   * new one opened. 0 (the default): the shift goes on past midnight, and its
+   * sales, returns and cash vouchers count on the day it was opened, until 12 noon (2026-12-23).
    */
   shift_midnight_close: number;
 }
@@ -1287,8 +1288,9 @@ export interface Shift {
   card_difference: number | null;
   notes: string;
   /**
-   * Still open after the midnight of its day while the settings' midnight close
-   * is on (owner, 2026-12-20): no sale until it is closed and a new one opened.
+   * Still open past its end (shared/shifts.ts): midnight with the settings'
+   * midnight close on, the next noon with it off. No sale until it is closed
+   * and a new one opened.
    */
   expired: boolean;
   /** null for the open shift when the reader may not see it (the blind count). */

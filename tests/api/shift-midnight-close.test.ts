@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { riyadhToday } from '../../shared/dates.ts';
 import { bearer, createTestApp, registerFirstAdmin, type TestApp } from '../helpers/app.ts';
@@ -11,6 +11,8 @@ import { bearer, createTestApp, registerFirstAdmin, type TestApp } from '../help
 //   Yesterday's shift: float 100, one cash sale of 2 juices = 46 (before the switch).
 //   After midnight, with the switch on: a withdrawal of 20, then the close:
 //   expected cash = 100 + 46 − 20 = 126; counted 126 → no difference.
+// The clock stays at 01:00 in Riyadh: with the switch off a shift goes on only
+// until 12 noon (owner, 2026-12-23, shift-past-midnight.test.ts).
 
 let t: TestApp;
 let token: string;
@@ -39,6 +41,8 @@ const yesterday = () => {
 };
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-24T01:00:00+03:00'));
   t = await createTestApp({ demoData: false });
   token = await registerFirstAdmin(t.app, { shift: false });
   // A save of the settings needs the restaurant's name and VAT number.
@@ -49,7 +53,10 @@ beforeAll(async () => {
   // Midnight has passed: the shift now belongs to yesterday.
   await t.run('UPDATE shifts SET business_date = ? WHERE id = ?', [yesterday(), oldShift]);
 });
-afterAll(() => t.cleanup());
+afterAll(async () => {
+  vi.useRealTimers();
+  await t.cleanup();
+});
 
 describe('with the switch off (the default)', () => {
   it('is off in a new database and in the settings answer', async () => {

@@ -27,18 +27,21 @@ export async function createVoucher(raw: Raw, actor: Actor): Promise<number> {
   const input = valueOrThrow(parseVoucher(raw, today));
   // Number and row in one transaction (R1.8): no duplicates, no gaps on failure.
   return withTransaction(async (trx) => {
-    // A cash voucher dated today is money in or out of the drawer: it goes into
-    // the open shift (owner, 2026-12-16, decision 5). An earlier date, a bank
-    // voucher or no open shift: in no drawer, and never refused for it.
-    const shiftId = await shiftForCashVoucher(trx, input, today);
+    // A cash voucher dated within the open shift is money in or out of its
+    // drawer (owner, 2026-12-16, decision 5) and counts on the day the shift was
+    // opened, also after midnight (owner, 2026-12-23). An earlier date, a bank
+    // voucher or no open shift: in no drawer, dated as typed, never refused for it.
+    const shift = await shiftForCashVoucher(trx, input);
+    const voucherDate = shift?.business_date ?? input.voucher_date;
     const voucherNumber = await nextDocumentNumber(trx, input.voucher_type === 'receipt' ? 'RCV' : 'PAY');
     const createdAt = new Date().toISOString();
     const id = await repo.vouchers.insert(trx, {
       ...input,
+      voucher_date: voucherDate,
       voucher_number: voucherNumber,
       created_at: createdAt,
       created_by: actor.user.id,
-      shift_id: shiftId,
+      shift_id: shift?.id ?? null,
     });
     await recordAudit(
       trx,
@@ -52,7 +55,7 @@ export async function createVoucher(raw: Raw, actor: Actor): Promise<number> {
           payment_channel: input.payment_channel,
           amount: input.amount,
           party_name: input.party_name,
-          voucher_date: input.voucher_date,
+          voucher_date: voucherDate,
         },
       },
       createdAt

@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { AUDIT_ACTIONS, DOCUMENT_TYPES, INVOICE_EXPORT_LIMIT, INVOICE_KINDS, holdsStock, isSellable } from '../../../../shared/constants.ts';
-import { riyadhDate } from '../../../../shared/dates.ts';
 import { INPUT_LIMITS } from '../../../../shared/schemas/common.ts';
 import { roundMoney, saleLineAmounts, saleTotals } from '../../../../shared/money.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
@@ -134,9 +133,8 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
       // No sale without an open shift (owner, 2026-12-16, decision 3). Its row
       // stays locked until this sale is saved, so the close counts it or the
       // sale is refused: never lost between the two.
-      const shiftId = await requireOpenShift(trx);
-      const now = new Date();
-      const createdAt = now.toISOString();
+      const shift = await requireOpenShift(trx);
+      const createdAt = new Date().toISOString();
       const invoiceNumber = await nextDocumentNumber(trx, 'INV');
 
       // Every product of the cart locked in id order before any is read (R3.3):
@@ -237,9 +235,10 @@ export async function checkout(raw: Raw, actor: Actor, idempotencyKey: string | 
       grand_total: totals.total,
       related_invoice_number: null,
       created_at: createdAt,
-      business_date: riyadhDate(now),
+      // The day the shift was opened, also after midnight (owner, 2026-12-23).
+      business_date: shift.business_date,
       created_by: actor.user.id,
-      shift_id: shiftId,
+      shift_id: shift.id,
       ...(await currentSeller(trx)),
     });
     for (const line of lines) await repo.invoices.insertItem(trx, { ...line, invoice_id: id });
@@ -290,7 +289,7 @@ export async function creditNote(sourceId: number, actor: Actor): Promise<Saved>
     // A credit note gives money back from the drawer: refused without an open
     // shift, and counted in it whichever shift sold the invoice (owner,
     // 2026-12-16, decision 5). Locked first, as in a sale.
-    const shiftId = await requireOpenShift(trx);
+    const shift = await requireOpenShift(trx);
     // Locked (R3.3): two credit notes for the same invoice wait for each other.
     const source = await repo.invoices.findById(trx, sourceId, { forUpdate: true });
     if (!source) throw new NotFoundError('INVOICE_NOT_FOUND', 'Original invoice not found.');
@@ -310,8 +309,7 @@ export async function creditNote(sourceId: number, actor: Actor): Promise<Saved>
     // Credit notes have their own sequence (R1.8).
     const invoiceNumber = await nextDocumentNumber(trx, 'CN');
     const { id: _sourceId, ...copy } = source;
-    const now = new Date();
-    const createdAt = now.toISOString();
+    const createdAt = new Date().toISOString();
     const id = await repo.invoices.insert(trx, {
       ...copy,
       uuid: crypto.randomUUID(),
@@ -319,10 +317,11 @@ export async function creditNote(sourceId: number, actor: Actor): Promise<Saved>
       invoice_type_code: DOCUMENT_TYPES.CREDIT_NOTE,
       related_invoice_number: source.invoice_number,
       created_at: createdAt,
-      // Owner's option (a): a return counts on the day it is issued.
-      business_date: riyadhDate(now),
+      // Owner's option (a): a return counts on the day it is issued, which is
+      // the day of the shift that gave the money back (owner, 2026-12-23).
+      business_date: shift.business_date,
       created_by: actor.user.id,
-      shift_id: shiftId,
+      shift_id: shift.id,
       // A new document, issued now: the restaurant as it is today (R3.4).
       ...(await currentSeller(trx)),
     });

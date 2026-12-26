@@ -1,9 +1,10 @@
 import { AUDIT_ACTIONS, SHIFT_STATUSES } from '../../../../shared/constants.ts';
-import { riyadhDate, riyadhToday } from '../../../../shared/dates.ts';
+import { riyadhDate } from '../../../../shared/dates.ts';
 import { roundMoney } from '../../../../shared/money.ts';
 import type { Raw } from '../../../../shared/schemas/common.ts';
 import type { PageRequest } from '../../../../shared/schemas/pagination.ts';
 import { parseCloseShift, parseOpenShift, parseShiftMovement, parseShiftNote, type ShiftFilter } from '../../../../shared/schemas/shifts.ts';
+import { shiftHasEnded } from '../../../../shared/shifts.ts';
 import type { AuthUser, Shift, ShiftDetails, ShiftFigures } from '../../../../shared/types.ts';
 import { isDuplicateKey } from '../../db/errors.ts';
 import { kysely, type Executor } from '../../db/kysely.ts';
@@ -24,9 +25,13 @@ import * as repo from './repository.ts';
  *   requireOpenShift() inside its transaction, which locks the shift's row, so
  *   a sale and the close never cross: a sale saved before the close counts in
  *   it, one after it is refused.
- * - A cash voucher dated the day it is made goes into the open shift
- *   (shiftForCashVoucher); an earlier date, a bank voucher, or no open shift:
- *   in no drawer.
+ * - A shift goes on past midnight, and everything in it counts on the day it
+ *   was opened (owner, 2026-12-23): its sales, credit notes and cash vouchers
+ *   take its business_date, so a day's reports add up to its shifts.
+ *   created_at stays the real moment, as printed on the receipt.
+ * - A cash voucher dated from the day the shift was opened to today goes into
+ *   the open shift (shiftForCashVoucher); an earlier date, a bank voucher, or
+ *   no open shift: in no drawer.
  * - The close is a blind count: the cashier types what is in the drawer before
  *   the expected amount is shown (the open shift's figures go only to
  *   shifts.manage). The close keeps every figure as it was, so a voucher voided
@@ -37,42 +42,50 @@ import * as repo from './repository.ts';
 const SHIFT_REQUIRED = 'Open a shift from the till first: nothing is sold or returned without one.';
 
 /**
- * The midnight close (owner, 2026-12-20, a switch in the settings, off by
- * default): with it on, a shift opened on an earlier Riyadh day has ended. It
- * takes no sale, credit note or cash voucher until the cashier counts it,
- * closes it and opens a new one, so every shift stays inside one business
- * day, as the invoices' dates do. Its withdrawals, deposits and close still
- * work. With it off, shifts work as before.
+ * A shift that has ended (shiftHasEnded) takes no sale, credit note or cash
+ * voucher until the cashier counts it, closes it and opens a new one; its
+ * withdrawals, deposits and close still work. The settings' midnight close
+ * (owner, 2026-12-20, off by default) ends it at midnight, so every shift stays
+ * inside one calendar day. With it off, the shift goes on through the night, its
+ * documents counting on the day it was opened, until 12 noon (owner, 2026-12-23).
  */
 async function closesAtMidnight(q: Executor): Promise<boolean> {
   const settings = await settingsRepo.settings.get(q);
   return settings?.shift_midnight_close === 1;
 }
 
-/** Opened on an earlier Riyadh day than `today` and still open. */
-const pastItsDay = (shift: repo.StoredShift, today: string): boolean => shift.status === SHIFT_STATUSES.OPEN && shift.business_date < today;
+const hasEnded = async (q: Executor, shift: repo.StoredShift): Promise<boolean> =>
+  shift.status === SHIFT_STATUSES.OPEN && shiftHasEnded(shift.business_date, await closesAtMidnight(q));
+
+/** What a document made in a shift keeps of it: its id, and the day it counts on (the day the shift was opened). */
+export interface DocumentShift {
+  id: number;
+  business_date: string;
+}
 
 /** The open shift, locked until the caller's transaction ends; 409 SHIFT_REQUIRED without one, SHIFT_EXPIRED when it has ended. */
-export async function requireOpenShift(trx: Executor): Promise<number> {
+export async function requireOpenShift(trx: Executor): Promise<DocumentShift> {
   const open = await repo.shifts.findOpen(trx, { forUpdate: true });
   if (!open) throw new ConflictError('SHIFT_REQUIRED', SHIFT_REQUIRED);
-  if (pastItsDay(open, riyadhToday()) && (await closesAtMidnight(trx))) {
-    throw new ConflictError('SHIFT_EXPIRED', `Shift ${open.shift_number} ended at midnight: close it and open a new one.`, { shift_number: open.shift_number });
+  if (await hasEnded(trx, open)) {
+    throw new ConflictError('SHIFT_EXPIRED', `The day of shift ${open.shift_number} is over: close it and open a new one.`, { shift_number: open.shift_number });
   }
-  return open.id;
+  return { id: open.id, business_date: open.business_date };
 }
 
 /**
- * The shift a new voucher belongs to (decision 5): a cash voucher dated today
- * (Riyadh) goes into the open shift, locked like a sale; anything else, no
- * open shift, or one that ended at midnight (it is counted as it was), into none.
+ * The shift a new voucher belongs to (decision 5): a cash voucher dated from
+ * the day the shift was opened to today (Riyadh; one day before midnight, both
+ * days after it, owner 2026-12-23) goes into the open shift, locked like a
+ * sale; anything else, no open shift, or one that has ended (it is counted as
+ * it was), into none. The caller dates it on the shift's day.
  */
-export async function shiftForCashVoucher(trx: Executor, voucher: { payment_channel: string; voucher_date: string }, today: string): Promise<number | null> {
-  if (voucher.payment_channel !== 'cash' || voucher.voucher_date !== today) return null;
+export async function shiftForCashVoucher(trx: Executor, voucher: { payment_channel: string; voucher_date: string }): Promise<DocumentShift | null> {
+  if (voucher.payment_channel !== 'cash') return null;
   const open = await repo.shifts.findOpen(trx, { forUpdate: true });
-  if (!open) return null;
-  if (pastItsDay(open, today) && (await closesAtMidnight(trx))) return null;
-  return open.id;
+  if (!open || voucher.voucher_date < open.business_date) return null;
+  if (await hasEnded(trx, open)) return null;
+  return { id: open.id, business_date: open.business_date };
 }
 
 /** The figures from what the shift's documents add up to, each rounded once. */
@@ -138,8 +151,6 @@ async function toShifts(q: Executor, rows: readonly repo.StoredShift[], canSeeOp
     q,
     rows.flatMap((r) => [r.opened_by, r.closed_by])
   );
-  const today = riyadhToday();
-  const midnight = rows.some((r) => pastItsDay(r, today)) && (await closesAtMidnight(q));
   const shifts: Shift[] = [];
   for (const row of rows) {
     shifts.push({
@@ -159,7 +170,7 @@ async function toShifts(q: Executor, rows: readonly repo.StoredShift[], canSeeOp
       card_terminal_total: row.card_terminal_total,
       card_difference: row.card_difference,
       notes: row.notes,
-      expired: midnight && pastItsDay(row, today),
+      expired: await hasEnded(q, row),
       figures: await figuresOf(q, row, canSeeOpen),
     });
   }

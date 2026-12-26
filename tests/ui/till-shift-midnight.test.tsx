@@ -5,10 +5,14 @@ import { useTillShift } from '../../src/features/shifts/useTillShift.ts';
 import type { Shift } from '../../shared/types.ts';
 import { cashier, SHIFT, withQueries } from './fixtures.ts';
 
-// The midnight close (owner, 2026-12-20): the till asks for its shift again
-// once a minute while the shift's day is over, so the bar turns red at midnight
-// without a reload; and at once when the settings' switch changes. SHIFT is
-// dated 2026-12-16, an earlier day than any day these tests run on.
+// The till asks for its shift again once a minute when the shift has ended, so
+// the bar turns red without a reload: at midnight with the settings' switch on
+// (owner, 2026-12-20), at the next noon with it off (owner, 2026-12-23); and at
+// once when the switch changes. SHIFT is dated 2026-12-16; the clock is set.
+const clock = (riyadhTime: string) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(new Date(`${riyadhTime}:00+03:00`));
+};
 
 afterEach(() => {
   vi.useRealTimers();
@@ -39,7 +43,7 @@ function renderTill(answers: Shift[], midnightClose: boolean) {
 
 describe('the till after midnight', () => {
   it('asks again after a minute when the switch is on, then stops once the server says expired', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    clock('2026-12-17T00:05');
     const { result, loadCurrentShift } = renderTill([SHIFT, { ...SHIFT, expired: true }], true);
     await settle();
     expect(result.current.current?.id).toBe(SHIFT.id);
@@ -59,8 +63,24 @@ describe('the till after midnight', () => {
     expect(loadCurrentShift).toHaveBeenCalledTimes(2);
   });
 
-  it('never asks again with the switch off, and asks at once when it is turned on', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  it('with the switch off, asks only once 12 noon has come', async () => {
+    clock('2026-12-17T11:50');
+    const { result, loadCurrentShift } = renderTill([SHIFT, { ...SHIFT, expired: true }], false);
+    await settle();
+    await act(async () => {
+      vi.advanceTimersByTime(9 * 60_000);
+    });
+    expect(loadCurrentShift).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    await settle();
+    expect(result.current.current?.expired).toBe(true);
+    expect(loadCurrentShift).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask again in the night with the switch off, and asks at once when it is turned on', async () => {
+    clock('2026-12-17T00:05');
     const { result, rerender, loadCurrentShift } = renderTill([SHIFT, { ...SHIFT, expired: true }], false);
     await settle();
     expect(result.current.current?.id).toBe(SHIFT.id);

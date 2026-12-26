@@ -92,6 +92,8 @@ const ar = {
   cashDrawer: 'نقدي (درج الكاشير)',
   bankTransfer: 'بنك / تحويل',
   date: 'التاريخ',
+  // After midnight (owner, 2026-12-23): the server dates it on the shift's day.
+  cashDateHint: 'سند نقدي أثناء وردية مفتوحة من أمس يُحسب ليوم فتح الوردية',
   party: 'الجهة / اسم المستفيد أو المسدد',
   partyPlaceholder: 'مثال: إيجار المحل / تغذية صندوق',
   amount: 'المبلغ (ر.س)',
@@ -187,6 +189,7 @@ const en: typeof ar = {
   cashDrawer: 'Cash Drawer',
   bankTransfer: 'Bank Transfer',
   date: 'Date',
+  cashDateHint: "A cash voucher made in a shift still open from yesterday counts on the day the shift was opened",
   party: 'Party / Description',
   partyPlaceholder: 'e.g. Store Rent / Cash Deposit',
   amount: 'Amount (SAR)',
